@@ -1,8 +1,23 @@
 # Clear402
 
-A loopback HTTP 402 pilot for a service that accepts Clear Mint Notes through
+A Mainstay family HTTP 402 pilot for a service that accepts Clear Mint Notes through
 a dedicated Safebox-Acorn receiving wallet. The service needs no mint secrets,
 operator credentials or access to Clear's database.
+
+## Docker deployment
+
+[Documentation](https://trbouma.github.io/clear402/) · [Deployment guide](website/deployment.md) · [Mainstay family](website/family.md)
+
+Docker Compose uses [deploy/routes.yaml](deploy/routes.yaml) for Compute Credits and Clear Credits
+from https://clear.safebox.dev at 1 CMU per question with gemma3:1b.
+Supply a dedicated initialized Acorn receiver, its home relay and a reachable
+Ollama endpoint. Follow the deployment guide before starting the container.
+The local chat and health check use http://127.0.0.1:3341/ and /health.
+Keep the receipts volume and the same wallet across restarts.
+
+Build the documentation with `python -m pip install -r requirements-docs.txt`
+and `mkdocs build --strict`. GitHub Actions publishes the docs on main and
+checks the application image separately.
 
 ## Run locally
 

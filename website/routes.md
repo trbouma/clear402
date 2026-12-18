@@ -1,0 +1,49 @@
+# Mint and model routes
+
+The Docker example accepts **Compute Credits** (default) and **Clear Credits** as separate routes from
+[clear.safebox.dev](https://clear.safebox.dev/v1/keysets). A question costs
+one CMU and goes to `gemma3:1b`. Verify the issuer and terms independently
+before using the route. The mint advertises several other units, each with
+its own keyset and purpose.
+
+```yaml
+# Public mint metadata from https://clear.safebox.dev/v1/keysets
+routes:
+  # Compute Credits
+  - mint: https://clear.safebox.dev
+    unit: cmu-00e2540cd47e5c91
+    keyset: "016cd89a1ea8e7f2bb099c983eca5471a3f521e0ef3c6b08f47d20ed495afb8b18"
+    model: "gemma3:1b"
+    price: 1
+  # Clear Credits
+  - mint: https://clear.safebox.dev
+    unit: cmu-000051c14ceac8ee
+    keyset: "016b09b41b6d290f9a5b6a6f96a98aa7f89b313dbc40a6ef33c68f669ebcf4e41b"
+    model: "gemma3:1b"
+    price: 1
+```
+
+## Change the offer
+
+Copy `deploy/routes.yaml` to `routes.yaml` and set
+`CLEAR402_ROUTES=./routes.yaml` in `.env`. Add one entry per mint and unit
+pair. Recreate the container with `docker compose up -d --force-recreate --wait`.
+Keep the previous settings available until pending receipts are reconciled.
+
+| Field | What to check |
+| --- | --- |
+| mint | Exact HTTPS URL without a trailing slash. Loopback HTTP is available for local tests. |
+| unit | Canonical CMU from an active, zero-fee entry in the mint's public keysets. |
+| keyset | Quoted full ID from that same entry. Preserve the leading zero. |
+| model | Installed model name and tag on the configured Ollama server. |
+| price | Positive whole number of units per request. |
+
+The first entry is the default. A unique mint and unit select one model.
+The chat displays a selector when several routes exist. Switching starts
+a fresh chat. A friendly label is display metadata that can change or
+disappear. Clear402 continues checking the configured identity and amount.
+
+One cashuB token can contain multiple matching Cashu proofs. For a price of
+three, proofs for two and one can pay together. Mixing mints, units or
+keysets is unsupported. The gateway gives no change. Keep tokens within
+the 8192-character header limit.

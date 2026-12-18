@@ -1,0 +1,6 @@
+**
+!pyproject.toml
+!clear402/
+!clear402/*.py
+!clear402/chat.html
+!clear402/logo.svg

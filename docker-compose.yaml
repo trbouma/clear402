@@ -1,0 +1,36 @@
+services:
+  clear402:
+    image: ${CLEAR402_IMAGE:-clear402:local}
+    build: .
+    init: true
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    ports:
+      - "127.0.0.1:${CLEAR402_PORT:-3341}:3341"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      CLEAR402_ROUTES: /app/routes.yaml
+      CLEAR402_NSEC_FILE: /run/secrets/receiver
+      CLEAR402_RELAY: "${CLEAR402_RELAY:?Set the receiving wallet home relay in .env}"
+      CLEAR402_OLLAMA_URL: "${CLEAR402_OLLAMA_URL:-http://host.docker.internal:11434}"
+    secrets: [receiver]
+    volumes:
+      - receipts:/app/data
+      - type: bind
+        source: ${CLEAR402_ROUTES:-./deploy/routes.yaml}
+        target: /app/routes.yaml
+        read_only: true
+        bind:
+          create_host_path: false
+    stop_grace_period: 110s
+volumes:
+  receipts:
+secrets:
+  receiver:
+    file: ./private/receiver.nsec

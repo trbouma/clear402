@@ -1,4 +1,4 @@
-"""Single-resource Clear402 pilot."""
+"""Clear402 payment gateway for the Mainstay family."""
 
 import asyncio
 import hashlib
@@ -7,12 +7,57 @@ import os
 import re
 import sqlite3
 from contextlib import closing
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
 from .routes import Policy as Policy
 from .routes import load_routes
+
+try:
+    VERSION = version("clear402")
+except PackageNotFoundError:
+    VERSION = "0.1.0"
+
+
+def receiver_key():
+    path = os.getenv("CLEAR402_NSEC_FILE")
+    if path and os.getenv("CLEAR402_NSEC"):
+        raise ValueError("Configure only one receiving wallet key source")
+    key = Path(path).read_text().strip() if path else os.environ["CLEAR402_NSEC"]
+    if not key.startswith("nsec1"):
+        raise ValueError("Expected a receiving wallet nsec")
+    return key
+
+
+def ollama_url():
+    base = os.getenv("CLEAR402_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
+    url = urlsplit(base)
+    if (
+        url.scheme not in {"http", "https"}
+        or not url.hostname
+        or url.username is not None
+        or url.query
+        or url.fragment
+        or url.port == 0
+    ):
+        raise ValueError("Expected an HTTP(S) Ollama base URL without credentials")
+    return base
+
+
+def bind_receiver(database, public_key):
+    # A retry must never move an existing purchase to another receiving wallet.
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS receiver (id INTEGER PRIMARY KEY CHECK(id=1), pubkey TEXT NOT NULL)"
+        )
+        db.execute("INSERT OR IGNORE INTO receiver VALUES (1, ?)", (public_key,))
+        if db.execute("SELECT pubkey FROM receiver WHERE id=1").fetchone() != (
+            public_key,
+        ):
+            raise ValueError("Receipt database belongs to a different receiving wallet")
 
 
 def digest(value):
@@ -23,7 +68,7 @@ async def generate(model, message):
     async with (
         ClientSession(timeout=ClientTimeout(total=90)) as client,
         client.post(
-            "http://127.0.0.1:11434/api/chat",
+            ollama_url() + "/api/chat",
             json={
                 "model": model,
                 "stream": False,
@@ -304,6 +349,33 @@ def create_app(policy, wallet, database, *, routes=None, infer=generate, names=N
             headers={"Cache-Control": "no-store"},
         )
 
+    async def health(request):
+        return web.json_response(
+            {"status": "ok", "service": "clear402", "version": VERSION}
+        )
+
+    async def info(request):
+        return web.json_response(
+            {
+                "name": "Clear402",
+                "version": VERSION,
+                "description": "HTTP 402 gateway for Clear Mint Notes and Ollama",
+                "capabilities": ["cashuB", "chat", "exact-payment"],
+                "routes": [describe(p) for p in routes],
+            }
+        )
+
+    async def logo(request):
+        return web.FileResponse(Path(__file__).with_name("logo.svg"))
+
+    async def headers(request, response):
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers.setdefault("Cache-Control", "no-store")
+
+    app.on_response_prepare.append(headers)
+    app.router.add_get("/health", health)
+    app.router.add_get("/info", info)
+    app.router.add_get("/logo.svg", logo)
     app.router.add_get("/", home)
     app.router.add_get("/api/terms", terms)
     app.router.add_post("/api/chat", paid)
@@ -315,20 +387,23 @@ def create_app(policy, wallet, database, *, routes=None, infer=generate, names=N
 async def startup():
     from acorn.acorn import Acorn
 
+    ollama_url()
     routes = load_routes()
     policy = next(iter(routes))
     relay = os.environ["CLEAR402_RELAY"]
     wallet = Acorn(
-        nsec=os.environ["CLEAR402_NSEC"],
+        nsec=receiver_key(),
         relays=[relay],
         home_relay=relay,
         mints=list(dict.fromkeys(p.mint for p in routes)),
     )
     await wallet.load_data()
+    database = os.getenv("CLEAR402_DB", "receipts.sqlite3")
+    bind_receiver(database, wallet.pubkey_hex)
     return create_app(
         policy,
         wallet,
-        os.getenv("CLEAR402_DB", "receipts.sqlite3"),
+        database,
         routes=routes,
         names=await load_names(routes),
     )
@@ -336,4 +411,9 @@ async def startup():
 
 def main():
     os.umask(0o077)
-    web.run_app(startup(), host="127.0.0.1", port=3341, access_log=None)
+    web.run_app(
+        startup(),
+        host=os.getenv("CLEAR402_HOST", "127.0.0.1"),
+        port=3341,
+        access_log=None,
+    )

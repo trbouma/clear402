@@ -4,7 +4,7 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f8f9f6;color:#172f2a;font:16px/1.55 system-ui,sans-serif}
 header,section,footer,.row{display:flex;align-items:center;gap:12px}header{background:white;border-bottom:1px solid #dee6df;padding:16px 5%;font-size:20px;letter-spacing:-.7px}
-.logo{width:33px;height:33px;border:8px solid #097858;border-right-color:#98e7c1;border-radius:50%}
+.logo{width:38px;height:38px}header a{font-size:13px;color:#146250;letter-spacing:0}header{flex-wrap:wrap}header strong{display:grid;line-height:1.25}header strong span{font-size:11px;letter-spacing:.09em;text-transform:uppercase;color:#486862}input:focus-visible,button:focus-visible,a:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #bf6030;outline-offset:3px}
 small,label{font-size:13px;color:#526862;letter-spacing:0}
 header small{margin-left:auto}main{margin:auto;max-width:800px;padding:32px 20px;display:flex;flex-direction:column;min-height:calc(100dvh - 75px)}
 h1{font-size:28px;letter-spacing:-1px;line-height:1.15;margin:0 0 3px}
@@ -27,7 +27,7 @@ footer{justify-content:space-between}#status{font-size:14px;color:#705318;margin
 #log small{display:block;text-align:right;color:#087657}details{font-size:13px;margin:8px 0;overflow-wrap:anywhere}
 [hidden]{display:none!important}@media(max-width:520px){main{padding:20px 14px}h1{font-size:22px}.agent{max-width:100%}header{font-size:18px}.pill{padding:6px 9px}header small{font-size:12px}}
 </style>
-<header><span class="logo"></span><strong>Clear402</strong><small id="balance">Pay per message</small></header>
+<header><img class="logo" src="logo.svg" alt=""><strong>Clear402<span>Mainstay family</span></strong><a href="health" id="health">Gateway status</a><a href="info">Routes</a><a href="https://trbouma.github.io/clear402/">Docs</a><small id="balance">Pay per message</small></header>
 <main><section><div><h1>Agent chat</h1><small>Local Ollama · <span id="model">Loading…</span></small></div><span class="pill" id="price">Loading price…</span></section>
 <label id="chooser" hidden>Payment route · changing routes starts a new chat<select id="routes"></select></label>
 <div id="log" aria-live="polite"><div class="agent">Ask a question. Each new message requires payment in Clear Mint Notes. You’ll see the price before you pay.</div>
@@ -55,10 +55,12 @@ function refresh(){
 }
 function bubble(kind,text){let el=document.createElement('div');el.className=kind;el.textContent=text;$('log').append(el);return el}
 async function init(){
- let response=await fetch('/api/terms'+suffix);if(!response.ok)throw Error();price=await response.json();$('model').textContent=price.model;
+ const health=await fetch('health');
+ $('health').textContent=health.ok?'Gateway online':'Gateway unavailable';
+ let response=await fetch('api/terms'+suffix);if(!response.ok)throw Error();price=await response.json();$('model').textContent=price.model;
  if(location.hash.startsWith('#demo=')){
-  const key=location.hash.slice(6); history.replaceState(null,'','/');
-  const res=await fetch('/demo-notes',{method:'POST',headers:{'X-Demo':key}});
+  const key=location.hash.slice(6); history.replaceState(null,'',location.pathname);
+  const res=await fetch('demo-notes',{method:'POST',headers:{'X-Demo':key}});
   if(res.ok){notes=await res.json();demo=true}
  }
  suffix=routeURL(price);
@@ -68,7 +70,7 @@ async function init(){
    $('routes').add(new Option(label,routeURL(p)));
   }
   $('routes').value=suffix;
-  $('routes').onchange=()=>location.assign('/'+$('routes').value);
+  $('routes').onchange=()=>location.assign($('routes').value);
   $('chooser').hidden=false;
  }
  const name=price.friendly_name||price.unit;
@@ -80,7 +82,7 @@ async function init(){
 init().catch(()=>$('status').textContent='Unable to load the current price. Reload to try again.');
 for(const b of $('ideas').children)b.onclick=()=>{box.value=b.textContent;box.focus()};
 box.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();form.requestSubmit()}};
-function post(extra){return fetch('/api/chat'+suffix,{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',...extra},body:JSON.stringify({message:pending.message})})}
+function post(extra){return fetch('api/chat'+suffix,{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',...extra},body:JSON.stringify({message:pending.message})})}
 form.onsubmit=async e=>{
  e.preventDefault();if(pending||!price||!box.value.trim())return;
  $('routes').disabled=true;pending={message:box.value.trim(),id:crypto.randomUUID()};$('send').disabled=box.disabled=true;

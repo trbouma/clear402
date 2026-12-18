@@ -8,3 +8,7 @@ __pycache__/
 build/
 dist/
 /routes.yaml
+!.env.example
+/site/
+/private/
+/data/

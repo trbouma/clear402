@@ -1,0 +1,51 @@
+site_name: Clear402
+site_description: Pay for individual AI requests with Clear Mint Notes.
+site_url: https://trbouma.github.io/clear402/
+repo_url: https://github.com/trbouma/clear402
+repo_name: trbouma/clear402
+
+docs_dir: website
+site_dir: site
+
+theme:
+  name: material
+  language: en
+  font: false
+  logo: assets/logo.svg
+  favicon: assets/logo.svg
+  features:
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Use dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Use light mode
+
+nav:
+  - Home: index.md
+  - Docker deployment: deployment.md
+  - Mint and model routes: routes.md
+  - HTTP API and retries: api.md
+  - Mainstay family: family.md
+
+markdown_extensions:
+  - attr_list
+  - md_in_html
+  - admonition
+  - pymdownx.superfences
+
+extra_css:
+  - stylesheets/extra.css

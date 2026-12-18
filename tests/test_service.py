@@ -325,3 +325,55 @@ async def test_priced_route(route_file, tmp_path):
         for _ in range(2):
             assert (await post(h)).status == 200
         infer.assert_awaited_once_with("second", "hi")
+
+
+@pytest.mark.asyncio
+async def test_family_endpoints(tmp_path):
+    w = wallet()
+    async with client(w, tmp_path) as c:
+        health = await c.get("/health")
+        assert health.headers["X-Content-Type-Options"] == "nosniff"
+        assert (await health.json())["service"] == "clear402"
+        info = await (await c.get("/info")).json()
+        assert info["routes"][0]["price"] == 1
+        assert (await c.get("/logo.svg")).status == 200
+        w.stage_pasted_clear_token.assert_not_called()
+
+
+def test_receiver_binding(tmp_path):
+    from clear402 import bind_receiver
+
+    database = tmp_path / "receipts"
+    bind_receiver(database, "first")
+    bind_receiver(database, "first")
+    with pytest.raises(ValueError, match="different receiving wallet"):
+        bind_receiver(database, "second")
+    bind_receiver(database, "first")
+
+
+def test_deployment_config(monkeypatch, tmp_path):
+    from pathlib import Path
+
+    from clear402 import ollama_url, receiver_key
+
+    monkeypatch.setenv(
+        "CLEAR402_ROUTES",
+        str(Path(__file__).resolve().parents[1] / "deploy/routes.yaml"),
+    )
+    routes = load_routes()
+    assert len(routes) == 2
+    assert len({p.keyset for p in routes}) == 2
+    assert all(p.mint == "https://clear.safebox.dev" for p in routes)
+    monkeypatch.setenv("CLEAR402_OLLAMA_URL", "http://ollama:11434/")
+    assert ollama_url() == "http://ollama:11434"
+    monkeypatch.setenv("CLEAR402_OLLAMA_URL", "file:///tmp")
+    with pytest.raises(ValueError):
+        ollama_url()
+    path = tmp_path / "receiver"
+    path.write_text("nsec1fixture\n")
+    monkeypatch.setenv("CLEAR402_NSEC_FILE", str(path))
+    monkeypatch.delenv("CLEAR402_NSEC", raising=False)
+    assert receiver_key() == "nsec1fixture"
+    monkeypatch.setenv("CLEAR402_NSEC", "conflict")
+    with pytest.raises(ValueError):
+        receiver_key()

@@ -1,0 +1,14 @@
+# Public mint metadata from https://clear.safebox.dev/v1/keysets
+routes:
+  # Compute Credits
+  - mint: https://clear.safebox.dev
+    unit: cmu-00e2540cd47e5c91
+    keyset: "016cd89a1ea8e7f2bb099c983eca5471a3f521e0ef3c6b08f47d20ed495afb8b18"
+    model: "gemma3:1b"
+    price: 1
+  # Clear Credits
+  - mint: https://clear.safebox.dev
+    unit: cmu-000051c14ceac8ee
+    keyset: "016b09b41b6d290f9a5b6a6f96a98aa7f89b313dbc40a6ef33c68f669ebcf4e41b"
+    model: "gemma3:1b"
+    price: 1
