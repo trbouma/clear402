@@ -1,0 +1,150 @@
+# Clear402
+
+A loopback HTTP 402 pilot for a service that accepts Clear Mint Notes through
+a dedicated Safebox-Acorn receiving wallet. The service needs no mint secrets,
+operator credentials or access to Clear's database.
+
+## Run locally
+
+Use Python 3.12, Git, and an initialized disposable Acorn wallet. Use a single
+process and a wallet dedicated to this service. Keep its home relay available.
+
+```sh
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e '.[test]'
+python -m pytest
+```
+
+## Configure routes
+
+Copy `routes.example.yaml` to `routes.yaml` in the working directory of the
+server and client. Replace the examples with trusted mint identities and
+installed local Ollama models. A single route looks like this.
+
+```yaml
+routes:
+  - mint: https://mint.example.com
+    unit: cmu-0011223344556677
+    keyset: "01abababababababababababababababababababababababababababababababab"
+    model: "gemma3:1b"
+    price: 3
+```
+
+- Copy the canonical unit and full keyset ID from the same active zero-fee
+  entry at the trusted mint's `/v1/keysets`. Quote IDs to preserve leading zeros.
+  Use HTTPS or loopback HTTP and omit the trailing slash.
+- Add one entry per mint and CMU pair. The first is the default for the chat,
+  the API and the command-line client. All fields are required. The chat
+  publishes these settings, so keep credentials out of this file.
+- Price is a positive integer in that CMU per request. One cashuB token can
+  contain several proofs from the configured keyset, such as 2 + 1 for a
+  price of 3. The sum and Acorn receipt must match exactly. No change is
+  returned. Choose prices the mint can issue within the 8192-character token limit.
+- Restart after editing. Set `CLEAR402_ROUTES` to select another file.
+  A missing explicitly selected file or invalid configuration stops startup.
+  The YAML file replaces all environment routes. Without either file setting
+  or local file, the legacy CLEAR402_MINT, CLEAR402_UNIT, CLEAR402_KEYSET,
+  CLEAR402_MODEL and CLEAR402_EXTRA_ROUTES settings still work with a default
+  price of one. Local `routes.yaml` is ignored by Git.
+
+## Start the service
+
+On the server only, set CLEAR402_RELAY to the wallet's home relay URL and
+inject CLEAR402_NSEC privately from the receiving wallet. Never use a
+treasurer or mint service key. CLEAR402_DB defaults to receipts.sqlite3 in
+the working directory. Keep this database with the wallet across restarts.
+
+```sh
+clear402
+```
+
+In a second terminal with the environment activated and public settings set:
+
+```sh
+curl -i http://127.0.0.1:3341/api/free
+curl -i http://127.0.0.1:3341/api/paid
+clear402-client
+```
+
+The client checks the pilot challenge before prompting for a disposable
+exact-price cashuB token exported from a separate payer wallet. Retain the token
+and retry ID privately until the result is known. The client does not update
+the payer's wallet. No automatic spending or change is supported.
+
+## Contract and limitations
+
+The paid GET returns 402 with an X-Cashu creqA request. Retry with X-Cashu
+containing the token and an Idempotency-Key of 16–128 letters, digits, dashes
+or underscores. This extra header and exact payment constraint are pilot
+extensions to [NUT-24](https://github.com/cashubtc/nuts/blob/main/24.md).
+The client only recognizes this server's encoded challenge.
+
+The server checks mint, unit, full keyset and price before staging a receipt.
+Acorn swaps the proofs and credits its Clear balance. Successful retries with
+the same token and key return the stored result. SQLite holds hashes, Acorn
+receipt IDs and results. Acorn manages bearer material separately.
+
+- 400 indicates a malformed request or policy mismatch.
+- 409 indicates a conflicting operation, token or receipt.
+- 503 indicates uncertain acceptance or wallet failure. Retry only with the
+  same token and key. Reconcile unresolved receipts in Acorn before paying
+  again. A failed response does not establish that the transfer failed.
+
+The GET demo returns fixed content. It does not implement exactly-once execution
+of downstream services, automatic reconciliation, or a general reverse proxy.
+Keep it local with disposable value. Tests use Acorn's token decoder and
+simulate wallet acceptance. A live mint and relay exercise is still required.
+
+
+## Chat demo
+
+Run `../safebox-acorn/.venv/bin/python demo.py` from this checkout on macOS
+with sibling clear and safebox-acorn checkouts, both virtual environments
+installed, and nak on PATH. The launcher opens a loopback chat with five
+disposable payments, a temporary Clear mint, Acorn wallets and an
+in-memory relay. Keep the tab open. Reloading loses unused demo notes.
+Stop with Ctrl+C. Restart the launcher for fresh demo value.
+
+The regular clear402 server also serves the chat at / with manual token
+entry. Only the disposable launcher provides a one-time demo wallet handoff.
+POST /api/chat takes a JSON message of up to 500 characters. Each new
+message receives a 402 challenge. Confirm the displayed price to send that question to local Ollama. The request hash binds the text, route, policy and retry
+ID. Retry uncertain payments in the same tab. Each request sends only the current question and a fixed system instruction.
+
+## Model routing
+
+Start Ollama on 127.0.0.1:11434 and check the configured models are installed
+before paying. The regular service runs on 3341. Choose a route in the chat
+to start a new conversation. GET /api/terms lists public routes and the
+selected price and challenge. Use the same `?unit=cmu-...` on /, /api/terms,
+/api/paid and /api/chat. Include the URL-encoded `mint` query parameter when
+a unit appears at several mints. Ambiguous selections fail before payment.
+Clients cannot specify a model in the request. Only a matching Acorn
+acceptance allows inference. Model replies are stored locally and may
+contain information from the prompt.
+
+The disposable demo generates its own temporary routes.yaml with one local
+mint. It defaults to gemma3:1b and 1 CMU. Override with CLEAR402_MODEL and
+CLEAR402_DEMO_PRICE. For a live check with two paid messages, retries and a
+replay attempt, run the following with a free demo port.
+
+```sh
+CLEAR402_DEMO_PRICE=3 ../safebox-acorn/.venv/bin/python demo.py --check
+```
+
+HTTP 502 means acceptance succeeded but no answer was saved. Keep the retry
+ID for manual reconciliation. The server blocks duplicate inference after a
+timeout or crash. There is no automatic refund. Keep route settings stable
+while reconciling pending requests. This is a single-process pilot.
+
+## Accepted Mint Notes and display names
+
+Each route explicitly allows one mint URL, CMU unit and full keyset ID for
+one model. At startup Clear402 reads /v1/keysets once from each configured
+mint. It displays the friendly name only for a unique matching unit and
+keyset. A missing or ambiguous label falls back to the unit. Restart to
+refresh names. Names never authorize payments or select a model.
+
+The disposable launcher publishes Clear Inference Credits. Set
+CLEAR402_DEMO_PORT to run a second demo alongside the default on 3342.

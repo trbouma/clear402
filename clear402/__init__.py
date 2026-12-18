@@ -1,0 +1,339 @@
+"""Single-resource Clear402 pilot."""
+
+import asyncio
+import hashlib
+import json
+import os
+import re
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+
+from aiohttp import ClientError, ClientSession, ClientTimeout, web
+
+from .routes import Policy as Policy
+from .routes import load_routes
+
+
+def digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+async def generate(model, message):
+    async with (
+        ClientSession(timeout=ClientTimeout(total=90)) as client,
+        client.post(
+            "http://127.0.0.1:11434/api/chat",
+            json={
+                "model": model,
+                "stream": False,
+                "options": {"num_predict": 384},
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": "Answer briefly. This is Clear402. Each question requires payment in Clear Mint Notes accepted by Acorn after HTTP 402. Repeating the same paid request returns the saved response.",
+                    },
+                    {"role": "user", "content": message},
+                ],
+            },
+            allow_redirects=False,
+        ) as response,
+    ):
+        response.raise_for_status()
+        body = await response.json()
+        text = body["message"]["content"]
+        if not body.get("done") or not isinstance(text, str) or not text.strip():
+            raise ValueError("Incomplete model response")
+        return text.strip()
+
+
+async def load_names(routes):
+    """Read display metadata once per configured mint, never from submitted tokens."""
+    names = {}
+    async with ClientSession(timeout=ClientTimeout(total=3)) as client:
+        for mint in dict.fromkeys(p.mint for p in routes):
+            try:
+                async with client.get(
+                    mint + "/v1/keysets", allow_redirects=False
+                ) as response:
+                    if response.status != 200:
+                        continue
+                    raw = bytearray()
+                    async for chunk in response.content.iter_chunked(8192):
+                        raw.extend(chunk)
+                        if len(raw) > 262144:
+                            break
+                    if len(raw) > 262144:
+                        continue
+            except (ClientError, TimeoutError, ValueError):
+                continue
+            try:
+                payload = json.loads(raw)
+            except (ValueError, RecursionError):
+                continue
+            rows = payload.get("keysets") if isinstance(payload, dict) else None
+            if not isinstance(rows, list):
+                continue
+            for policy in routes:
+                if policy.mint != mint:
+                    continue
+                matches = [
+                    r
+                    for r in rows
+                    if isinstance(r, dict)
+                    and r.get("unit") == policy.unit
+                    and r.get("id") == policy.keyset
+                ]
+                if len(matches) != 1:
+                    continue
+                for field in ("friendly_name", "friendly_alias", "friendly_unit_alias"):
+                    value = matches[0].get(field)
+                    if (
+                        isinstance(value, str)
+                        and value.isprintable()
+                        and 0 < len(value.strip()) <= 120
+                    ):
+                        names[policy] = value.strip()
+                        break
+    return names
+
+
+def create_app(policy, wallet, database, *, routes=None, infer=generate, names=None):
+    default = policy
+    routes = dict(routes) if routes is not None else {default: "gemma3:1b"}
+    if default not in routes or len({(p.mint, p.unit) for p in routes}) != len(routes):
+        raise ValueError("Expected one route per mint and unit including the default")
+
+    def select(request):
+        if any(len(request.query.getall(k, [])) > 1 for k in ("unit", "mint")):
+            return None
+        unit = request.query.get("unit")
+        mint = request.query.get("mint")
+        if unit is None and mint is None:
+            return default
+        matches = [
+            p for p in routes if p.unit == unit and (mint is None or p.mint == mint)
+        ]
+        return matches[0] if len(matches) == 1 else None
+
+    app = web.Application(client_max_size=8192)
+    lock = asyncio.Lock()
+    with closing(sqlite3.connect(database)) as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS purchases (
+            operation TEXT PRIMARY KEY, payment TEXT UNIQUE NOT NULL,
+            event TEXT UNIQUE, result TEXT)""")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS dispatches (
+            operation TEXT PRIMARY KEY, model TEXT NOT NULL)""")
+
+    async def settle(operation, token, message, policy):
+        payment = digest(token)
+        with closing(sqlite3.connect(database)) as db:
+            with db:
+                db.execute(
+                    "INSERT OR IGNORE INTO purchases VALUES (?, ?, NULL, NULL)",
+                    (operation, payment),
+                )
+                row = db.execute(
+                    "SELECT event, result FROM purchases WHERE operation=? AND payment=?",
+                    (operation, payment),
+                ).fetchone()
+            if row is None:
+                return reply(409, "Operation or payment already bound")
+            event, result = row
+            if result:
+                return reply(200, result)
+            if db.execute(
+                "SELECT 1 FROM dispatches WHERE operation=?", (operation,)
+            ).fetchone():
+                return reply(
+                    502,
+                    "Payment accepted. Model outcome uncertain. Keep your retry ID for reconciliation.",
+                )
+            resuming = bool(event)
+            if not event:
+                staged = await wallet.stage_pasted_clear_token(token)
+                event = staged["event_id"]
+                if staged.get("status") != "pending" or not event:
+                    return reply(409, "Receipt unavailable")
+                with db:
+                    db.execute(
+                        "UPDATE purchases SET event=? WHERE operation=?",
+                        (event, operation),
+                    )
+            receipt = await wallet.accept_pending_clear_receipt(event)
+            if not resuming and receipt.get("already_accepted"):
+                with db:
+                    db.execute(
+                        "UPDATE purchases SET event=NULL WHERE operation=?",
+                        (operation,),
+                    )
+                return reply(409, "Receipt already accepted")
+            if (
+                receipt.get("accepted") is not True
+                or receipt.get("status") != "OK"
+                or receipt.get("event_id") != event
+                or receipt.get("amount") != policy.price
+                or receipt.get("mint") != policy.mint
+                or receipt.get("unit") != policy.unit
+            ):
+                return reply(503, "Pending reconciliation")
+            model = routes[policy]
+            if message and model:
+                # Never resend an ambiguous inference after a crash or timeout.
+                with db:
+                    db.execute(
+                        "INSERT INTO dispatches VALUES (?, ?)", (operation, model)
+                    )
+                try:
+                    result = await infer(model, message)
+                except Exception:  # noqa: BLE001 - avoid exposing provider errors
+                    return reply(
+                        502,
+                        "Payment accepted. Model unavailable. Keep your retry ID for reconciliation.",
+                    )
+            else:
+                result = "Access granted"
+            with db:
+                db.execute(
+                    "UPDATE purchases SET result=? WHERE operation=?",
+                    (result, operation),
+                )
+            return reply(200, result)
+
+    def reply(status, detail, **headers):
+        return web.json_response(
+            {"detail": detail},
+            status=status,
+            headers={"Cache-Control": "no-store", **headers},
+        )
+
+    async def paid(request):
+        policy = select(request)
+        if policy is None:
+            return reply(400, "Unsupported CMU")
+        message = None
+        if request.method == "POST":
+            try:
+                data = await request.json()
+                if not isinstance(data, dict) or set(data) != {"message"}:
+                    raise ValueError
+                message = data["message"]
+                if not isinstance(message, str) or not 1 <= len(message.strip()) <= 500:
+                    raise ValueError
+                message = message.strip()
+            except (KeyError, TypeError, ValueError):
+                return reply(400, "Enter a message of up to 500 characters")
+        tokens = request.headers.getall("X-Cashu", [])
+        if not tokens:
+            return reply(
+                402, f"{policy.price} CMU required", **{"X-Cashu": policy.challenge()}
+            )
+        keys = request.headers.getall("Idempotency-Key", [])
+        if (
+            len(tokens) != 1
+            or len(keys) != 1
+            or not re.fullmatch(r"[a-zA-Z0-9_-]{16,128}", keys[0])
+        ):
+            return reply(400, "Supply one token and one Idempotency-Key")
+        try:
+            policy.validate(tokens[0])
+        except (ValueError, TypeError, IndexError, AttributeError):
+            return reply(
+                400,
+                "Expected a cashuB token matching the mint, CMU, keyset and exact price",
+            )
+        operation = digest(
+            json.dumps(
+                [
+                    request.method,
+                    request.path,
+                    policy.mint,
+                    policy.unit,
+                    policy.keyset,
+                    keys[0],
+                ]
+                + (
+                    [policy.price] if policy.price != 1 else []
+                )  # Keep legacy retry hashes.
+                + ([message] if message else [])
+                + ([routes[policy]] if message and routes[policy] else [])
+            )
+        )
+        async with lock:
+            try:
+                return await settle(operation, tokens[0], message, policy)
+            except sqlite3.IntegrityError:
+                return reply(409, "Receipt already bound")
+            except Exception:  # noqa: BLE001 - never disclose wallet errors
+                return reply(503, "Pending reconciliation")
+
+    async def free(request):
+        return reply(200, "Free resource")
+
+    async def home(request):
+        return web.Response(
+            text=Path(__file__).with_name("chat.html").read_text(),
+            content_type="text/html",
+            headers={
+                "Cache-Control": "no-store",
+                "Content-Security-Policy": "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+            },
+        )
+
+    def describe(policy):
+        return {
+            "mint": policy.mint,
+            "unit": policy.unit,
+            "keyset": policy.keyset,
+            "model": routes[policy],
+            "friendly_name": (names or {}).get(policy),
+            "price": policy.price,
+        }
+
+    async def terms(request):
+        policy = select(request)
+        if policy is None:
+            return reply(400, "Unsupported CMU")
+        return web.json_response(
+            {
+                **describe(policy),
+                "routes": [describe(p) for p in routes],
+                "challenge": policy.challenge(),
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    app.router.add_get("/", home)
+    app.router.add_get("/api/terms", terms)
+    app.router.add_post("/api/chat", paid)
+    app.router.add_get("/api/free", free)
+    app.router.add_get("/api/paid", paid, allow_head=False)
+    return app
+
+
+async def startup():
+    from acorn.acorn import Acorn
+
+    routes = load_routes()
+    policy = next(iter(routes))
+    relay = os.environ["CLEAR402_RELAY"]
+    wallet = Acorn(
+        nsec=os.environ["CLEAR402_NSEC"],
+        relays=[relay],
+        home_relay=relay,
+        mints=list(dict.fromkeys(p.mint for p in routes)),
+    )
+    await wallet.load_data()
+    return create_app(
+        policy,
+        wallet,
+        os.getenv("CLEAR402_DB", "receipts.sqlite3"),
+        routes=routes,
+        names=await load_names(routes),
+    )
+
+
+def main():
+    os.umask(0o077)
+    web.run_app(startup(), host="127.0.0.1", port=3341, access_log=None)

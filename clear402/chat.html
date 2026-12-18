@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clear402 · Agent chat</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f8f9f6;color:#172f2a;font:16px/1.55 system-ui,sans-serif}
+header,section,footer,.row{display:flex;align-items:center;gap:12px}header{background:white;border-bottom:1px solid #dee6df;padding:16px 5%;font-size:20px;letter-spacing:-.7px}
+.logo{width:33px;height:33px;border:8px solid #097858;border-right-color:#98e7c1;border-radius:50%}
+small,label{font-size:13px;color:#526862;letter-spacing:0}
+header small{margin-left:auto}main{margin:auto;max-width:800px;padding:32px 20px;display:flex;flex-direction:column;min-height:calc(100dvh - 75px)}
+h1{font-size:28px;letter-spacing:-1px;line-height:1.15;margin:0 0 3px}
+section{justify-content:space-between;border-bottom:1px solid #dce4de;padding-bottom:22px}
+.pill{background:#e1f3e9;color:#116348;font-weight:600;padding:7px 13px;border-radius:25px;font-size:13px;overflow-wrap:anywhere;text-align:center;max-width:55%}
+select{display:block;width:100%;padding:9px;border-radius:8px;border:1px solid #becfc6;background:white}#chooser{margin-top:14px}
+#log{flex:1;padding:16px 0;overflow-wrap:anywhere}
+.agent,.user,#gate{border-radius:17px;max-width:88%;padding:16px 20px;margin:12px 0;background:white;border:1px solid #dce4de}
+.agent{white-space:pre-wrap}.agent:before{content:'✦   Assistant';display:block;font-size:13px;font-weight:700;color:#087657;margin-bottom:6px}
+.user{margin-left:auto;background:#133f35;color:white;width:fit-content;white-space:pre-wrap}
+button,input,textarea,select{font:inherit;color:inherit}
+button{border-radius:10px;background:#087657;color:white;border:0;padding:10px 16px;font-weight:600;cursor:pointer;font-size:14px}
+button:disabled{opacity:.55;cursor:default}button:hover:enabled{filter:brightness(.94)}
+#ideas{display:flex;gap:8px;flex-wrap:wrap}#ideas button,#cancel{background:transparent;color:#22604e;border:1px solid #bbd2c7;font-weight:500}
+#gate{background:#fff9e9;border-color:#e8cf93;max-width:100%}#gate b{color:#865400}#terms{display:block;overflow-wrap:anywhere;margin:6px 0 12px}
+form{background:white;padding:14px;border:1px solid #becfc6;border-radius:18px;box-shadow:0 4px 14px #15352808}
+textarea,input{width:100%;resize:none;border:none;background:transparent;padding:5px}
+input{background:white;border:1px solid #dac89e;border-radius:7px;margin:8px 0 12px}
+footer{justify-content:space-between}#status{font-size:14px;color:#705318;margin:8px 0}
+#log small{display:block;text-align:right;color:#087657}details{font-size:13px;margin:8px 0;overflow-wrap:anywhere}
+[hidden]{display:none!important}@media(max-width:520px){main{padding:20px 14px}h1{font-size:22px}.agent{max-width:100%}header{font-size:18px}.pill{padding:6px 9px}header small{font-size:12px}}
+</style>
+<header><span class="logo"></span><strong>Clear402</strong><small id="balance">Pay per message</small></header>
+<main><section><div><h1>Agent chat</h1><small>Local Ollama · <span id="model">Loading…</span></small></div><span class="pill" id="price">Loading price…</span></section>
+<label id="chooser" hidden>Payment route · changing routes starts a new chat<select id="routes"></select></label>
+<div id="log" aria-live="polite"><div class="agent">Ask a question. Each new message requires payment in Clear Mint Notes. You’ll see the price before you pay.</div>
+<div id="ideas"><button>How does 402 work?</button><button>Write a short haiku</button><button>Can I pay twice?</button></div></div>
+<div id="gate" hidden><b>HTTP 402 · Payment required</b><small id="terms"></small><details><summary>Mint and keyset</summary><div id="identity"></div></details>
+<label id="manual">Exact-price cashuB token<input id="token" type="password" autocomplete="off" spellcheck="false"></label>
+<div class="row"><button id="pay">Pay</button><button id="cancel">Cancel</button></div>
+<details><summary>Retry ID</summary><span id="retry"></span></details></div>
+<div id="status" role="status"></div>
+<form><textarea aria-label="Message" required maxlength="500" placeholder="Ask the Assistant…" rows="2"></textarea>
+<footer><small id="spent">0 CMU spent in this chat</small><button id="send" disabled>Send ↑</button></footer></form></main>
+<script>
+const query=new URLSearchParams(location.search);
+let suffix='?'+query.toString();
+function routeURL(p){return '?'+new URLSearchParams({mint:p.mint,unit:p.unit})}
+const $=id=>document.getElementById(id), box=document.querySelector('textarea'), form=document.querySelector('form');
+let notes=[], pending, price, total=0, demo=false;
+function refresh(){
+ $('balance').textContent=demo?notes.length*price.price+' CMU left':'Pay per message';
+ $('spent').textContent=total+' CMU spent in this chat';
+ $('routes').disabled=!!pending;
+ $('send').disabled=!!pending||!price; box.disabled=!!pending;
+ $('gate').hidden=!pending; $('manual').hidden=notes.length>0;
+ window.scrollTo(0,document.body.scrollHeight);
+}
+function bubble(kind,text){let el=document.createElement('div');el.className=kind;el.textContent=text;$('log').append(el);return el}
+async function init(){
+ let response=await fetch('/api/terms'+suffix);if(!response.ok)throw Error();price=await response.json();$('model').textContent=price.model;
+ if(location.hash.startsWith('#demo=')){
+  const key=location.hash.slice(6); history.replaceState(null,'','/');
+  const res=await fetch('/demo-notes',{method:'POST',headers:{'X-Demo':key}});
+  if(res.ok){notes=await res.json();demo=true}
+ }
+ suffix=routeURL(price);
+ if(price.routes.length>1){
+  for(const p of price.routes){
+   const label=[p.friendly_name||p.unit,p.price+' CMU',p.model,p.mint,p.friendly_name?p.unit:''].filter(Boolean).join(' · ');
+   $('routes').add(new Option(label,routeURL(p)));
+  }
+  $('routes').value=suffix;
+  $('routes').onchange=()=>location.assign('/'+$('routes').value);
+  $('chooser').hidden=false;
+ }
+ const name=price.friendly_name||price.unit;
+ $('price').textContent=name+' · '+price.price+' CMU / message';
+ $('terms').textContent=name+' · '+price.price+' CMU → '+price.model+' · '+price.mint;
+ $('identity').textContent=[price.mint,price.unit,price.keyset].join(' · ');
+ refresh()
+}
+init().catch(()=>$('status').textContent='Unable to load the current price. Reload to try again.');
+for(const b of $('ideas').children)b.onclick=()=>{box.value=b.textContent;box.focus()};
+box.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();form.requestSubmit()}};
+function post(extra){return fetch('/api/chat'+suffix,{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',...extra},body:JSON.stringify({message:pending.message})})}
+form.onsubmit=async e=>{
+ e.preventDefault();if(pending||!price||!box.value.trim())return;
+ $('routes').disabled=true;pending={message:box.value.trim(),id:crypto.randomUUID()};$('send').disabled=box.disabled=true;
+ $('ideas').hidden=true;$('status').textContent='Checking price…';
+ try{
+  let res=await post({});
+  if(res.status!==402||res.headers.get('X-Cashu')!==price.challenge)throw Error();
+  pending.el=bubble('user',pending.message);box.value='';$('retry').textContent=pending.id;
+  $('status').textContent='';$('cancel').disabled=false;$('pay').textContent='Pay '+price.price+' CMU';
+ }catch{pending=null;$('status').textContent='Could not verify the price. No payment sent.'}
+ refresh()
+};
+$('cancel').onclick=()=>{box.value=pending.message;pending.el.remove();pending=null;$('token').value='';$('status').textContent='';refresh();box.focus()};
+$('pay').onclick=async()=>{
+ const token=notes[0]||$('token').value.trim(); if(!token.startsWith('cashuB')){$('status').textContent='Enter a cashuB token.';return}
+ $('cancel').disabled=$('token').disabled=$('pay').disabled=true;$('status').textContent='Confirming payment, then waiting for the model…';
+ try{
+  let res=await post({'X-Cashu':token,'Idempotency-Key':pending.id});
+  if(res.status===502){
+   if(notes.length)notes.shift();total+=price.price;pending.el.after(document.createElement('small'));pending.el.nextSibling.textContent=price.price+' CMU accepted · No answer';
+   bubble('agent',(await res.json()).detail+' Retry ID '+pending.id);pending=null;$('status').textContent='';$('token').value='';return
+  }
+  if(res.status===400){$('cancel').disabled=false;$('status').textContent='Token does not match the required mint, unit or price.';return}
+  if(res.status===409){$('status').textContent='Payment already bound. Check the wallet before trying another note.';$('cancel').disabled=false;return}
+  if(!res.ok)throw Error();
+  let answer=await res.json();if(notes.length)notes.shift();total+=price.price;
+  pending.el.after(document.createElement('small'));pending.el.nextSibling.textContent='✓ '+price.price+' CMU paid · HTTP 200';
+  bubble('agent',price.model+' · '+answer.detail);pending=null;$('status').textContent='';$('token').value='';
+ }catch{$('status').textContent='Payment uncertain. Keep this tab open and retry the same request.';$('pay').textContent='Retry same payment'}
+ finally{$('pay').disabled=false;$('token').disabled=$('cancel').disabled&&!!pending;refresh();if(!pending)box.focus()}
+};
+</script></html>

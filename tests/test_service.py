@@ -1,0 +1,327 @@
+import base64
+from unittest.mock import AsyncMock
+
+import cbor2
+import pytest
+from aiohttp.test_utils import TestClient, TestServer
+
+from clear402 import Policy, create_app
+from clear402.routes import load_routes
+
+policy = Policy("https://mint.example", "cmu-0011223344556677", "01" + "ab" * 32)
+
+
+def headers(secret="test", amount=1, keyset=policy.keyset, **changes):
+    body = {
+        "m": policy.mint,
+        "u": policy.unit,
+        "t": [
+            {
+                "i": bytes.fromhex(keyset),
+                "p": [{"a": amount, "s": secret, "c": b"\x02" + b"x" * 32}],
+            }
+        ],
+        **changes,
+    }
+    return {
+        "Idempotency-Key": "a" * 32,
+        "X-Cashu": "cashuB" + base64.urlsafe_b64encode(cbor2.dumps(body)).decode(),
+    }
+
+
+def wallet():
+    w = AsyncMock()
+    w.stage_pasted_clear_token.return_value = {"event_id": "abc", "status": "pending"}
+    w.accept_pending_clear_receipt.return_value = {
+        "accepted": True,
+        "event_id": "abc",
+        "amount": 1,
+        "unit": policy.unit,
+        "mint": policy.mint,
+        "status": "OK",
+        "already_accepted": False,
+    }
+    return w
+
+
+def client(w, tmp_path):
+    return TestClient(
+        TestServer(
+            create_app(
+                policy, w, tmp_path / "db", infer=AsyncMock(return_value="HTTP 402")
+            )
+        )
+    )
+
+
+@pytest.mark.asyncio
+async def test_challenge_and_policy(tmp_path):
+    w = wallet()
+    async with client(w, tmp_path) as c:
+        assert (await c.get("/api/free")).status == 200
+        r = await c.get("/api/paid")
+        assert r.status == 402
+        assert cbor2.loads(base64.urlsafe_b64decode(r.headers["X-Cashu"][5:])) == {
+            "a": 1,
+            "m": [policy.mint],
+            "u": policy.unit,
+        }
+        for h in [
+            headers(u="sat"),
+            headers(m="https://wrong.example"),
+            headers(amount=2),
+            headers(keyset="01" + "cd" * 32),
+            {**headers(), "X-Cashu": "cashuBbroken"},
+        ]:
+            assert (await c.get("/api/paid", headers=h)).status == 400
+        w.stage_pasted_clear_token.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_retry_and_binding(tmp_path):
+    w = wallet()
+    async with client(w, tmp_path) as c:
+        assert (await c.get("/api/paid", headers=headers())).status == 200
+    async with client(w, tmp_path) as c:
+        assert (await c.get("/api/paid", headers=headers())).status == 200
+        for h in [headers("other"), {**headers(), "Idempotency-Key": "b" * 32}]:
+            assert (await c.get("/api/paid", headers=h)).status == 409
+    w.accept_pending_clear_receipt.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_uncertain_result(tmp_path):
+    w = wallet()
+    w.accept_pending_clear_receipt.side_effect = TimeoutError()
+    async with client(w, tmp_path) as c:
+        assert (await c.get("/api/paid", headers=headers())).status == 503
+    w.accept_pending_clear_receipt.side_effect = None
+    w.accept_pending_clear_receipt.return_value["already_accepted"] = True
+    async with client(w, tmp_path) as c:
+        assert (await c.get("/api/paid", headers=headers())).status == 200
+    w.stage_pasted_clear_token.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_existing_receipt_is_not_a_new_purchase(tmp_path):
+    w = wallet()
+    w.stage_pasted_clear_token.return_value["status"] = "accepted"
+    async with client(w, tmp_path) as c:
+        assert (await c.get("/api/paid", headers=headers())).status == 409
+    w.accept_pending_clear_receipt.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_chat_binds_paid_message(tmp_path):
+    w = wallet()
+    async with client(w, tmp_path) as c:
+        assert "Agent chat" in await (await c.get("/")).text()
+        first = {"message": "How does 402 work?"}
+        other = {"message": "Which mint?"}
+        for msg in [first, other]:
+            assert (await c.post("/api/chat", json=msg)).status == 402
+        w.stage_pasted_clear_token.assert_not_called()
+        assert (
+            await c.post("/api/chat", json={"message": " "}, headers=headers())
+        ).status == 400
+        for _ in range(2):
+            r = await c.post("/api/chat", json=first, headers=headers())
+            assert r.status == 200 and "HTTP 402" in (await r.json())["detail"]
+        assert (await c.post("/api/chat", json=other, headers=headers())).status == 409
+        assert (await c.get("/api/paid", headers=headers())).status == 409
+        w.accept_pending_clear_receipt.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_route_only_after_matching_receipt(tmp_path):
+    other = Policy(policy.mint, "cmu-0022222222222222", "01" + "cd" * 32)
+    w = wallet()
+    infer = AsyncMock(return_value="test answer")
+    app = create_app(
+        policy, w, tmp_path / "db", routes={policy: "a", other: "b"}, infer=infer
+    )
+    async with TestClient(TestServer(app)) as c:
+        url = "/api/chat?unit=" + other.unit
+        msg = {"message": "hi"}
+        h = headers(u=other.unit, keyset=other.keyset)
+        assert (await c.post(url, json=msg)).status == 402
+        assert (await c.post(url, json=msg, headers=headers())).status == 400
+        assert (await c.post(url, json={**msg, "model": "a"}, headers=h)).status == 400
+        assert (await c.post(url, json=msg, headers=h)).status == 503
+        infer.assert_not_awaited()
+        w.accept_pending_clear_receipt.return_value["unit"] = other.unit
+        for _ in range(2):
+            assert (await c.post(url, json=msg, headers=h)).status == 200
+        infer.assert_awaited_once_with("b", "hi")
+
+
+@pytest.mark.asyncio
+async def test_timeout_after_payment(tmp_path):
+    w = wallet()
+    infer = AsyncMock(side_effect=TimeoutError())
+    for _ in range(2):
+        app = create_app(policy, w, tmp_path / "db", infer=infer)
+        async with TestClient(TestServer(app)) as c:
+            r = await c.post("/api/chat", json={"message": "hi"}, headers=headers())
+            assert r.status == 502
+    infer.assert_awaited_once()
+    w.accept_pending_clear_receipt.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_labels_require_exact_identity():
+    from aiohttp import web
+
+    from clear402 import load_names
+
+    rows = [
+        {"unit": policy.unit, "id": "01" + "ff" * 32, "friendly_name": "Wrong"},
+        {"unit": "cmu-ffffffffffffffff", "id": policy.keyset, "friendly_name": "Wrong"},
+    ]
+
+    async def keysets(request):
+        return web.json_response({"keysets": rows})
+
+    app = web.Application()
+    app.router.add_get("/v1/keysets", keysets)
+    async with TestServer(app) as server:
+        route = Policy(
+            str(server.make_url("/")).rstrip("/"), policy.unit, policy.keyset
+        )
+        assert await load_names([route]) == {}
+        rows.append(
+            {
+                "unit": route.unit,
+                "id": route.keyset,
+                "friendly_name": "Inference credits",
+            }
+        )
+        names = await load_names([route])
+        assert names == {route: "Inference credits"}
+        rows.append(rows[-1])
+        assert await load_names([route]) == {}
+
+
+@pytest.fixture
+def route_file(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("CLEAR402_ROUTES", raising=False)
+    return tmp_path / "routes.yaml"
+
+
+def route_entry(**kwargs):
+    return {**vars(policy), "model": "first", **kwargs}
+
+
+def write_routes(path, *entries):
+    import yaml
+
+    path.write_text(yaml.safe_dump({"routes": list(entries)}))
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"price": True},
+        {"price": 0},
+        {"price": -1},
+        {"price": 1.5},
+        {"price": "3"},
+        {"price": 2**53},
+        {"model": "  "},
+        {"keyset": 123},
+        {"unit": "Credits"},
+        {"mint": "http://example.org"},
+        {"extra": 1},
+    ],
+)
+def test_bad_entry(route_file, changes):
+    write_routes(route_file, route_entry(**changes))
+    with pytest.raises(ValueError):
+        load_routes()
+
+
+def test_yaml_precedence_and_fail_closed(route_file, monkeypatch):
+    monkeypatch.setenv("CLEAR402_MINT", policy.mint)
+    monkeypatch.setenv("CLEAR402_UNIT", policy.unit)
+    monkeypatch.setenv("CLEAR402_KEYSET", policy.keyset)
+    assert load_routes() == {policy: "gemma3:1b"}
+    write_routes(route_file, route_entry())
+    assert load_routes() == {policy: "first"}
+    write_routes(route_file, route_entry(), route_entry(price=2, model="second"))
+    with pytest.raises(ValueError, match="Duplicate"):
+        load_routes()
+    for content in [
+        "routes: []",
+        "routes: [",
+        "routes: []\nroutes: []",
+        "routes: [{}]",
+        "routes: !!python/object:bad {}",
+    ]:
+        route_file.write_text(content)
+        with pytest.raises(ValueError):
+            load_routes()
+    monkeypatch.setenv("CLEAR402_ROUTES", "custom.yaml")
+    with pytest.raises(FileNotFoundError):
+        load_routes()
+    write_routes(route_file.with_name("custom.yaml"), route_entry())
+    assert load_routes() == {policy: "first"}
+
+
+@pytest.mark.asyncio
+async def test_priced_route(route_file, tmp_path):
+    mint = "https://second.example"
+    write_routes(
+        route_file, route_entry(), route_entry(mint=mint, price=3, model="second")
+    )
+    routes = load_routes()
+    w = wallet()
+    infer = AsyncMock(return_value="ok")
+    app = create_app(policy, w, tmp_path / "db", routes=routes, infer=infer)
+    async with TestClient(TestServer(app)) as c:
+        assert (await c.get("/api/terms", params={"unit": policy.unit})).status == 400
+        assert (await (await c.get("/api/terms")).json())["price"] == 1
+        query = {"mint": mint, "unit": policy.unit}
+        terms = await (await c.get("/api/terms", params=query)).json()
+        assert [r["price"] for r in terms["routes"]] == [1, 3]
+        assert terms["model"] == "second" and terms["price"] == 3
+
+        async def post(h=None):
+            return await c.post(
+                "/api/chat", params=query, json={"message": "hi"}, headers=h
+            )
+
+        challenge = await post()
+        assert challenge.status == 402
+        assert challenge.headers["X-Cashu"] == terms["challenge"]
+        assert cbor2.loads(base64.urlsafe_b64decode(terms["challenge"][5:])) == {
+            "a": 3,
+            "m": [mint],
+            "u": policy.unit,
+        }
+
+        def group(amount, secret, key=policy.keyset):
+            return {
+                "i": bytes.fromhex(key),
+                "p": [{"a": amount, "s": secret, "c": b"\x02" + b"x" * 32}],
+            }
+
+        a, b = group(1, "a"), group(2, "b")
+        for h in [
+            headers(m=mint),
+            headers(m=mint, amount=4),
+            headers(t=[a, b]),
+            headers(m=mint, t=[a, group(2, "b", "01" + "cd" * 32)]),
+            headers(m=mint, t=[a, group(2, "a")]),
+        ]:
+            assert (await post(h)).status == 400
+        w.stage_pasted_clear_token.assert_not_awaited()
+        h = headers(m=mint, t=[{"i": a["i"], "p": a["p"] + b["p"]}])
+        receipt = w.accept_pending_clear_receipt.return_value
+        receipt.update(mint=mint)
+        assert (await post(h)).status == 503
+        infer.assert_not_awaited()
+        receipt.update(amount=3)
+        for _ in range(2):
+            assert (await post(h)).status == 200
+        infer.assert_awaited_once_with("second", "hi")

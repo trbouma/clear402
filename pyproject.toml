@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "clear402"
+version = "0.1.0"
+description = "Local HTTP 402 pilot receiving Clear Mint Notes through Acorn"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+  "safebox-acorn @ git+https://github.com/trbouma/safebox-acorn.git@0049de5cec63d04016011adbde4fd65b2b63e93d",
+  "aiohttp>=3.12,<4",
+  "PyYAML>=6,<7",
+  "cbor2>=5.6.5,<6",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "pytest-asyncio>=0.25"]
+
+[project.scripts]
+clear402 = "clear402:main"
+clear402-client = "clear402.client:main"
+
+[tool.setuptools]
+packages = ["clear402"]
+
+[tool.setuptools.package-data]
+clear402 = ["chat.html"]

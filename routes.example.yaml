@@ -1,0 +1,13 @@
+# Copy to routes.yaml and replace BOTH example identities before starting.
+# The first entry is the default. Quote full keyset IDs to preserve leading zeros.
+routes:
+  - mint: https://mint.example.com
+    unit: cmu-0011223344556677
+    keyset: "01abababababababababababababababababababababababababababababababab"
+    model: "gemma3:1b"
+    price: 1
+  - mint: https://research.example.com
+    unit: cmu-008899aabbccddee
+    keyset: "01cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+    model: "llama3.2:latest"
+    price: 3

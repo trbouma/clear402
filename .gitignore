@@ -1,0 +1,10 @@
+.venv/
+.env*
+*.sqlite3*
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+/routes.yaml
