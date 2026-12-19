@@ -32,7 +32,7 @@ Choose a route and ask a question. HTTP 402 tells your wallet which unit and amo
 
 ### 2. Pay with Mint Notes
 
-When [QR checkout](deployment.md#oakgate-qr-checkout) is available, scan the code with OakGate Wallet and approve once. You can also paste an exact-price token.
+When [QR checkout](deployment.md#oakgate-qr-checkout) is available, scan the code with OakGate Wallet and approve once. You can also paste an exact-price token or, when [Lightning](deployment.md#lightning-checkout) is enabled, scan a 21-sat invoice with your Lightning wallet.
 
 </div>
 <div class="clear-card" markdown>

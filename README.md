@@ -29,6 +29,14 @@ payment before Clear402 runs the question. The QR contains a payment request
 and no question text. Existing HTTP 402 clients and pasted tokens keep their
 original payment and retry flow.
 
+## Pay 21 sats with Lightning
+
+Set `CLEAR402_LIGHTNING=1` to offer Lightning alongside Clear payments.
+Choose **Pay with Lightning · 21 sats** and scan the invoice with a Lightning
+wallet. Clear402 uses [the Safebox mint](https://mint.safebox.dev) and
+starts the question once the receiver confirms the credit. See the
+[deployment instructions](website/deployment.md#lightning-checkout).
+
 ## Public admin page
 
 Open `/admin` from the chat for a read-only view of configured models, prices

@@ -3457,4 +3457,4 @@ test = ["pytest", "pytest-asyncio"]
 [metadata]
 lock-version = "2.0"
 python-versions = ">=3.11,<3.14"
-content-hash = "b200164169ba9ab6fd4ed5999cc26e61b2c855d8b000294db3e1ffadb1343091"
+content-hash = "b1478d541735dae405ef64cea2fc97186424429c2100bfc74cad9013fe64d52f"

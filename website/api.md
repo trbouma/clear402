@@ -103,3 +103,19 @@ reconciles the bound receipt or resumes a queued paid question. An interrupted
 model call has an uncertain outcome and goes to `review`. For `review` or
 `expired` after sending funds, keep the reference and follow the
 [operator guidance](deployment.md#oakgate-qr-checkout).
+
+## Optional Lightning payments
+
+When terms include `"lightning_sats": 21`, send `POST /api/qr/lightning`
+with the selected route query and a fresh private `X-Clear402-Checkout`
+header as above. For example, send the following JSON for the default model.
+
+```json
+{"message":"Write a short haiku","model":"gemma3:1b","sats":21}
+```
+
+Use the model label from terms. The server fixes the amount, mint and
+recipient. The response matrix encodes the BOLT11 invoice. Render it with
+the same QR rules and use the same status and retry endpoints. Only a
+confirmed wallet credit starts inference. Keep using the original payment
+method and checkout secret for recovery.

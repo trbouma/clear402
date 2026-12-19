@@ -14,6 +14,7 @@ import qrcode
 from acorn.payment_request import decode_payment_request
 from aiohttp import ClientConnectorError, web
 
+from . import lightning as ln
 from .routes import Policy
 from .settlement import matches
 
@@ -55,7 +56,17 @@ def exact(item, row, policy, *, preview=False):
 
 
 class Checkout:
-    def __init__(self, database, wallet, wallet_lock, cipher, routes, infer, stub):
+    def __init__(
+        self,
+        database,
+        wallet,
+        wallet_lock,
+        cipher,
+        routes,
+        infer,
+        stub,
+        lightning_mint="",
+    ):
         self.database = database
         self.wallet = wallet
         self.lock = wallet_lock
@@ -77,6 +88,8 @@ class Checkout:
                 CREATE INDEX IF NOT EXISTS qr_queue ON qr_orders(state, due);
             """)
 
+        self.lightning = ln.Lightning(self, lightning_mint) if lightning_mint else None
+
     def connect(self):
         db = sqlite3.connect(self.database)
         db.row_factory = sqlite3.Row
@@ -95,18 +108,35 @@ class Checkout:
         state = row["state"]
         remaining = row["created"] + WINDOW - int(time.time())
         result = {"state": state, "reference": row["request_id"]}
+        if row["request_id"].startswith("ln-"):
+            result["lightning_sats"] = ln.SATS
+            if state == "waiting":
+                with closing(self.connect()) as db:
+                    info = (
+                        db.execute(
+                            "SELECT mint,deadline FROM lightning_quotes WHERE id=?",
+                            (row["id"],),
+                        ).fetchone()
+                        if self.lightning
+                        else None
+                    )
+                if not info or info["mint"] != self.lightning.mint:
+                    return web.json_response({**result, "state": "review"})
+                remaining = min(remaining, info["deadline"] - int(time.time()))
         if state == "waiting":
             if not self.configured(row):
                 return web.json_response({**result, "state": "review"})
             result["seconds"] = max(0, remaining)
             if show and remaining > 0:
                 result["message"] = self.read(row["id"], row["payload"])
-                result["matrix"] = matrix(row["code"])
+                result["matrix"] = matrix(
+                    row["code"].upper() if "lightning_sats" in result else row["code"]
+                )
         if state == "complete":
             result["detail"] = self.read("answer:" + row["id"], row["answer"])
         return web.json_response(result)
 
-    async def create(self, request, policy):
+    async def create(self, request, policy, *, lightning=False):
         key = checkout_key(request)
         try:
             data = await request.json()
@@ -117,19 +147,31 @@ class Checkout:
         except (ValueError, KeyError, TypeError, AttributeError):
             raise web.HTTPBadRequest() from None
         model = self.routes[policy]
-        if type(data.get("price")) is not int or data != {
+        if type(data.get("sats" if lightning else "price")) is not int or data != {
             "message": message,
-            "price": policy.price,
-            "keyset": policy.keyset,
+            **(
+                {"sats": ln.SATS}
+                if lightning
+                else {"price": policy.price, "keyset": policy.keyset}
+            ),
             "model": "Scripted reply" if self.stub else model,
         }:
             raise web.HTTPConflict()
+        if lightning:
+            if self.lightning.creating.locked():
+                raise web.HTTPTooManyRequests()
+            async with self.lightning.creating:
+                return await self.reserve(key, policy, message, model, lightning=True)
+        return await self.reserve(key, policy, message, model, lightning=False)
+
+    async def reserve(self, key, policy, message, model, *, lightning):
         terms = json.dumps(asdict(policy))
         with closing(self.connect()) as db, db:
             row = db.execute("SELECT * FROM qr_orders WHERE id=?", (key,)).fetchone()
             if row:
                 if (
-                    row["terms"] != terms
+                    row["request_id"].startswith("ln-") != lightning
+                    or row["terms"] != terms
                     or row["model"] != model
                     or row["stub"] != self.stub
                     or not row["payload"]
@@ -139,33 +181,45 @@ class Checkout:
                 return self.response(row, show=True)
             if (
                 db.execute(
-                    "SELECT count(*) FROM qr_orders WHERE state IN ('waiting','accepting','paid','running')"
+                    """SELECT count(*) FROM qr_orders
+                    WHERE state IN ('waiting','accepting','paid','running')
+                    AND (request_id LIKE 'ln-%') = ?""",
+                    (lightning,),
                 ).fetchone()[0]
                 >= 64
             ):
                 raise web.HTTPTooManyRequests()
-            try:
-                code = self.wallet.create_payment_request(
-                    policy.price,
-                    unit=policy.unit,
-                    mint=policy.mint,
-                    single_use=True,
-                    description="Clear402 chat",
-                    relays=[self.wallet.home_relay],
-                    encoding="B",
-                )
-                decoded = decode_payment_request(code)
-                if not (
-                    decoded.payment_id
-                    and decoded.single_use
-                    and decoded.amount == policy.price
-                    and decoded.mints == (policy.mint,)
-                    and decoded.unit == policy.unit
-                    and decoded.transports
-                ):
-                    raise ValueError
-            except (ValueError, TypeError, OverflowError):
-                raise web.HTTPServiceUnavailable() from None
+            if lightning:
+                try:
+                    code, quote, reference, deadline = ln.validate(
+                        await ln.new_invoice(self.lightning.mint)
+                    )
+                except Exception:  # noqa: BLE001 - reject malformed or unavailable mint responses
+                    raise web.HTTPServiceUnavailable() from None
+            else:
+                try:
+                    code = self.wallet.create_payment_request(
+                        policy.price,
+                        unit=policy.unit,
+                        mint=policy.mint,
+                        single_use=True,
+                        description="Clear402 chat",
+                        relays=[self.wallet.home_relay],
+                        encoding="B",
+                    )
+                    decoded = decode_payment_request(code)
+                    if not (
+                        decoded.payment_id
+                        and decoded.single_use
+                        and decoded.amount == policy.price
+                        and decoded.mints == (policy.mint,)
+                        and decoded.unit == policy.unit
+                        and decoded.transports
+                    ):
+                        raise ValueError
+                except (ValueError, TypeError, OverflowError):
+                    raise web.HTTPServiceUnavailable() from None
+                reference = decoded.payment_id
             try:
                 db.execute(
                     """INSERT INTO qr_orders
@@ -173,7 +227,7 @@ class Checkout:
                     VALUES (?,?,?,?,?,?,?,?,'waiting')""",
                     (
                         key,
-                        decoded.payment_id,
+                        reference,
                         int(time.time()),
                         terms,
                         model,
@@ -182,13 +236,27 @@ class Checkout:
                         self.seal(key, message),
                     ),
                 )
+                if lightning:
+                    db.execute(
+                        "INSERT INTO lightning_quotes(id,mint,quote,deadline) VALUES (?,?,?,?)",
+                        (
+                            key,
+                            self.lightning.mint,
+                            self.seal("quote:" + key, quote),
+                            deadline,
+                        ),
+                    )
+                    db.execute(
+                        "UPDATE qr_orders SET event=? WHERE id=?",
+                        ("ln-" + digest(quote), key),
+                    )
+                saved = db.execute(
+                    "SELECT * FROM qr_orders WHERE id=?", (key,)
+                ).fetchone()
             except sqlite3.IntegrityError:
                 raise web.HTTPConflict() from None
-            self.wake.set()
-            return self.response(
-                db.execute("SELECT * FROM qr_orders WHERE id=?", (key,)).fetchone(),
-                show=True,
-            )
+        self.wake.set()
+        return self.response(saved, show=True)
 
     async def status(self, request):
         key = checkout_key(request)
@@ -214,6 +282,8 @@ class Checkout:
         tasks = [
             asyncio.create_task(self.run(fn)) for fn in (self.collect, self.dispatch)
         ]
+        if self.lightning:
+            tasks.append(asyncio.create_task(self.run(self.lightning.collect)))
         try:
             yield
         finally:
@@ -242,11 +312,11 @@ class Checkout:
             with db:
                 db.execute(
                     """UPDATE qr_orders SET state='expired',payload=NULL,code=''
-                              WHERE state='waiting' AND created<=?""",
+                              WHERE state='waiting' AND request_id NOT LIKE 'ln-%' AND created<=?""",
                     (now - WINDOW - GRACE,),
                 )
             row = db.execute(
-                "SELECT * FROM qr_orders WHERE state='accepting' AND due<=? ORDER BY due,created LIMIT 1",
+                "SELECT * FROM qr_orders WHERE state='accepting' AND request_id NOT LIKE 'ln-%' AND due<=? ORDER BY due,created LIMIT 1",
                 (now,),
             ).fetchone()
             if row:
@@ -278,7 +348,9 @@ class Checkout:
 
             waiting = {
                 r["request_id"]: r
-                for r in db.execute("SELECT * FROM qr_orders WHERE state='waiting'")
+                for r in db.execute(
+                    "SELECT * FROM qr_orders WHERE state='waiting' AND request_id NOT LIKE 'ln-%'"
+                )
             }
             if not waiting:
                 return False

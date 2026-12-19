@@ -86,6 +86,33 @@ Keep the same receiver key and back up the database. Finish pending orders
 before changing routes, changing modes or disabling QR. Setting
 `CLEAR402_QR=0` and recreating the service stops QR processing.
 
+## Lightning checkout
+
+Set `CLEAR402_LIGHTNING=1` in the service’s `.env` and run
+`./refresh-app.sh` on an existing deployment. Keep `CLEAR402_QR=1` to offer
+OakGate Clear QR alongside Lightning. The two switches are independent.
+Verify `lightning_sats` is 21 on `GET /api/terms`. Preview mode accepts
+no payments. Both Ollama and paid-stub modes collect real sats.
+
+Every chat route costs 21 sats when paid with Lightning. The gateway
+requests a Bitcoin mainnet BOLT11 invoice from `https://mint.safebox.dev`
+only after the user chooses Lightning. It checks the amount and expiry,
+shows the invoice for up to five minutes and continues checking the mint
+through invoice expiry plus a two-minute grace period. Refreshing the same
+tab recovers the order. Closing the tab cannot cancel an invoice.
+
+The existing receiving Acorn claims the paid quote as sat-denominated
+Cashu proofs. The gateway checks the matching incoming wallet credit before
+running the question, even with early replies enabled. The Clear admin
+balances cover CMUs only. Check sats in the receiving Acorn.
+
+The gateway creates the Lightning quote table automatically. Preserve the
+receipts database, receiver key and relay. Use one process and rate-limit
+`POST /api/qr/lightning` at the proxy. Keep payment headers, quote IDs and
+invoices out of logs. Finish open orders before disabling the feature.
+If payment was sent but the answer is missing, keep the reference and
+reconcile the mint quote and wallet history before paying again.
+
 ## Early chat replies
 
 Set `CLEAR402_EARLY_REPLY=1` in the deployment's `.env` and recreate

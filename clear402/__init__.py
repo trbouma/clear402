@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
 from .admin import admin_handler
+from .lightning import MINT, SATS
 from .routes import Policy as Policy
 from .routes import load_routes
 from .settlement import SettlementQueue, fingerprint, matches, receiver_cipher
@@ -170,7 +171,9 @@ def create_app(
     cipher=None,
     early=False,
     qr=False,
+    lightning=False,
 ):
+    lightning_mint = MINT if lightning else ""
     if preview and paid_stub:
         raise ValueError("Choose only one test mode")
     default = policy
@@ -504,6 +507,7 @@ def create_app(
                 "preview": preview,
                 "early_reply": early,
                 **({"qr": True} if qr else {}),
+                **({"lightning_sats": SATS} if lightning_mint else {}),
                 "challenge": None if preview else policy.challenge(),
             },
             headers={"Cache-Control": "no-store"},
@@ -544,7 +548,7 @@ def create_app(
         response.headers.setdefault("Cache-Control", "no-store")
 
     app.on_response_prepare.append(headers)
-    if qr:
+    if qr or lightning_mint:
         from .qr import Checkout
 
         if preview or cipher is None or wallet is None or database == ":memory:":
@@ -554,17 +558,29 @@ def create_app(
             return sample_reply(message) if paid_stub else await infer(model, message)
 
         checkout = Checkout(
-            database, wallet, wallet_lock, cipher, routes, qr_infer, paid_stub
+            database,
+            wallet,
+            wallet_lock,
+            cipher,
+            routes,
+            qr_infer,
+            paid_stub,
+            lightning_mint,
         )
 
         async def qr_create(request):
             policy = select(request)
             if policy is None or request.headers.getall("X-Cashu", []):
                 raise web.HTTPBadRequest()
-            return await checkout.create(request, policy)
+            return await checkout.create(
+                request, policy, lightning=request.match_info.route.name == "lightning"
+            )
 
         app.cleanup_ctx.append(checkout.lifecycle)
-        app.router.add_post("/api/qr", qr_create)
+        if qr:
+            app.router.add_post("/api/qr", qr_create)
+        if lightning:
+            app.router.add_post("/api/qr/lightning", qr_create, name="lightning")
         app.router.add_get("/api/qr", checkout.status, allow_head=False)
         app.router.add_post("/api/qr/retry", checkout.status)
 
@@ -607,11 +623,15 @@ async def startup():
         ollama_url()
     relay = os.environ["CLEAR402_RELAY"]
     secret = receiver_key()
+    lightning = os.getenv("CLEAR402_LIGHTNING") == "1"
+    mints = list(dict.fromkeys(p.mint for p in routes))
+    if lightning and MINT not in mints:
+        mints.append(MINT)
     wallet = Acorn(
         nsec=secret,
         relays=[relay],
         home_relay=relay,
-        mints=list(dict.fromkeys(p.mint for p in routes)),
+        mints=mints,
     )
     await wallet.load_data()
     database = os.getenv("CLEAR402_DB", "receipts.sqlite3")
@@ -624,6 +644,7 @@ async def startup():
         cipher=receiver_cipher(secret),
         early=os.getenv("CLEAR402_EARLY_REPLY") == "1",
         qr=os.getenv("CLEAR402_QR") == "1",
+        lightning=lightning,
         routes=routes,
         names=await load_names(routes),
     )
