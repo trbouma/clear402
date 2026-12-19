@@ -143,7 +143,7 @@ selected price and challenge. Use the same `?unit=cmu-...` on /, /api/terms,
 /api/paid and /api/chat. Include the URL-encoded `mint` query parameter when
 a unit appears at several mints. Ambiguous selections fail before payment.
 Clients cannot specify a model in the request. Clear402 checks every proof with the configured mint before inference.
-Only a matching Acorn receipt releases the answer. Model replies are stored locally and may
+By default a matching Acorn receipt releases the answer. With `CLEAR402_EARLY_REPLY=1`, chat returns the answer while payment is pending. Model replies are stored locally and may
 contain information from the prompt.
 
 The disposable demo generates its own temporary routes.yaml with one local
@@ -155,10 +155,10 @@ replay attempt, run the following with a free demo port.
 CLEAR402_DEMO_PRICE=3 ../safebox-acorn/.venv/bin/python demo.py --check
 ```
 
-Clear402 checks the mint's spent list again after generation, then asks
+In the default mode Clear402 checks the mint's spent list again after generation, then asks
 Acorn to accept the token. An unspent result neither authenticates a proof
 nor reserves it. Invalid or concurrently spent proofs can consume inference
-time. Keep rate limits on public deployments. A model failure returns 502
+time. With early replies they can also receive the answer without payment. See [settlement settings](website/deployment.md#early-chat-replies). Keep rate limits on public deployments. A model failure returns 502
 before settlement. The gateway saves pending answers privately so a retry
 can finish a wallet operation without repeating generation. Keep the same
 token, message, route and retry ID. See [recovery](website/api.md).

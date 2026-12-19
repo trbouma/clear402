@@ -51,6 +51,35 @@ a quote. Confirming payment spends the supplied Mint Notes. Health covers
 the gateway process and local initialization. Test external dependencies
 separately before accepting value.
 
+## Early chat replies
+
+Set `CLEAR402_EARLY_REPLY=1` in the deployment's `.env` and recreate
+the service to release chat answers after one mint state check and
+generation. Confirm `early_reply` on `/health`. The default is 0.
+The operator bears the loss if a proof is invalid or spent elsewhere.
+The spent list cannot confirm ownership or authenticity. Limit access and
+request rates on public deployments. Set the flag back to 0 and recreate
+to wait for payment again. Existing jobs will continue to settle.
+
+The single worker stores encrypted tokens in the receipts database using
+a key derived from the existing receiver secret. Preserve both across
+restarts. Successful jobs clear the encrypted payload. Saved answers and
+proof fingerprints remain for retry and reuse checks. After five failed
+attempts the worker marks a job for manual review. Check counts locally.
+
+```sh
+docker compose exec -T clear402 python -c '
+import os, sqlite3
+db = sqlite3.connect(os.environ["CLEAR402_DB"])
+print(db.execute("SELECT state, count(*) FROM settlement_jobs GROUP BY state").fetchall())'
+```
+
+Reconcile jobs marked `review` with the Acorn receipt journal and mint
+before attempting recovery. Do not remove the volume or solicit a second
+payment for an uncertain receipt. To test without live funds, run
+`CLEAR402_EARLY_REPLY=1 ../safebox-acorn/.venv/bin/python demo.py --check`
+in the local demo environment.
+
 ## Refresh the gateway
 
 For an existing deployment, use the same checkout and deployment settings

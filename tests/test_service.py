@@ -553,3 +553,98 @@ async def test_chat_orders_checks_inference_then_settlement(tmp_path, mint_check
         "stage",
         "accept",
     ]
+
+
+@pytest.mark.asyncio
+async def test_early_answer_before_wallet_and_duplicate_proof(tmp_path, mint_check):
+    import asyncio
+
+    from clear402.settlement import receiver_cipher
+
+    w = wallet()
+    release = asyncio.Event()
+    started = asyncio.Event()
+
+    async def accept(event):
+        started.set()
+        await release.wait()
+        return wallet().accept_pending_clear_receipt.return_value
+
+    w.accept_pending_clear_receipt.side_effect = accept
+    infer = AsyncMock(return_value="answer")
+    app = create_app(
+        policy,
+        w,
+        tmp_path / "db",
+        infer=infer,
+        early=True,
+        cipher=receiver_cipher("test"),
+    )
+    async with TestClient(TestServer(app)) as c:
+
+        async def post(h):
+            return await c.post("/api/chat", json={"message": "hi"}, headers=h)
+
+        try:
+            response = await asyncio.wait_for(post(headers()), 2)
+            data = await response.json()
+            assert data["detail"] == "answer" and data["settlement"] == "pending"
+            await asyncio.wait_for(started.wait(), 2)
+            assert await (await post(headers())).json() == data
+            duplicate = headers(d="same proof, different encoding")
+            duplicate["Idempotency-Key"] = "c" * 32
+            assert (await post(duplicate)).status == 409
+            assert (await c.get("/api/settlement")).status == 404
+            assert headers()["X-Cashu"].encode() not in (tmp_path / "db").read_bytes()
+        finally:
+            release.set()
+        for _ in range(50):
+            state = await (
+                await c.get(
+                    "/api/settlement", headers={"X-Clear402-Ticket": data["ticket"]}
+                )
+            ).json()
+            if state["settlement"] == "settled":
+                break
+            await asyncio.sleep(0.01)
+        assert state == {"settlement": "settled"}
+        assert (await (await post(headers())).json())["settlement"] == "settled"
+        infer.assert_awaited_once()
+        mint_check.assert_awaited_once()
+        w.accept_pending_clear_receipt.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_early_recovery_after_restart(tmp_path, mint_check):
+    import asyncio
+    import sqlite3
+    from contextlib import closing
+
+    from clear402.settlement import receiver_cipher
+
+    w = wallet()
+    w.accept_pending_clear_receipt.side_effect = TimeoutError()
+    db = tmp_path / "db"
+    infer = AsyncMock(return_value="answer")
+    cipher = receiver_cipher("test")
+    async with TestClient(
+        TestServer(create_app(policy, w, db, infer=infer, early=True, cipher=cipher))
+    ) as c:
+        response = await c.post("/api/chat", json={"message": "hi"}, headers=headers())
+        assert (await response.json())["settlement"] == "pending"
+    with closing(sqlite3.connect(db)) as con, con:
+        assert con.execute("SELECT attempts FROM settlement_jobs").fetchone() == (1,)
+        con.execute("UPDATE settlement_jobs SET due=0")
+    w.accept_pending_clear_receipt.side_effect = None
+    w.accept_pending_clear_receipt.return_value["already_accepted"] = True
+    async with TestClient(
+        TestServer(create_app(policy, w, db, infer=infer, cipher=cipher))
+    ) as c:
+        await asyncio.sleep(0.05)
+        r = await c.post("/api/chat", json={"message": "hi"}, headers=headers())
+        assert (await r.json())["settlement"] == "settled"
+    with closing(sqlite3.connect(db)) as con:
+        assert con.execute("SELECT payload FROM settlement_jobs").fetchone() == (None,)
+    w.stage_pasted_clear_token.assert_awaited_once()
+    infer.assert_awaited_once()
+    mint_check.assert_awaited_once()

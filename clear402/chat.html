@@ -85,6 +85,9 @@ async function init(){
   $('token').disabled=true;
   $('retry').parentElement.hidden=true;
  }
+ if(price.early_reply){
+  document.querySelector('#gate b').textContent+=' · Settlement follows the answer';
+ }
  const name=price.friendly_name||price.unit;
  $('price').textContent=name+' · '+price.price+' CMU / message';
  $('terms').textContent=name+' · '+price.price+' CMU → '+price.model+' · '+price.mint;
@@ -94,6 +97,25 @@ async function init(){
 init().catch(()=>$('status').textContent='Unable to load the current price. Reload to try again.');
 for(const b of $('ideas').children)b.onclick=()=>{box.value=b.textContent;box.focus()};
 box.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();form.requestSubmit()}};
+async function trackPayment(answer, label, id){
+ const amount=price.price;
+ let state=answer.settlement||'settled';
+ for(let i=0;state==='pending'&&i<60;i++){
+  label.textContent=amount+' CMU · Payment pending · Retry ID '+id;
+  await new Promise(resolve=>setTimeout(resolve,i<5?1000:4000));
+  try{
+   const res=await fetch('api/settlement',{redirect:'error',headers:{'X-Clear402-Ticket':answer.ticket}});
+   if(res.ok)state=(await res.json()).settlement;
+  }catch{ /* A polling failure does not cancel the payment. */ }
+ }
+ if(state==='settled'){
+  total+=amount;
+  label.textContent='✓ '+amount+' CMU paid';
+  $('spent').textContent=total+' CMU spent in this chat';
+ }else{
+  label.textContent='Payment unconfirmed · Keep retry ID '+id+' · Do not pay again';
+ }
+}
 function post(extra){return fetch('api/chat'+suffix,{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',...extra},body:JSON.stringify({message:pending.message})})}
 form.onsubmit=async e=>{
  e.preventDefault();if(pending||!price||!box.value.trim())return;
@@ -122,7 +144,7 @@ $('pay').onclick=async()=>{
   return
  }
  const token=notes[0]||$('token').value.trim(); if(!token.startsWith('cashuB')){$('status').textContent='Enter a cashuB token.';return}
- $('cancel').disabled=$('token').disabled=$('pay').disabled=true;$('status').textContent='Checking Mint Notes, preparing the answer, then confirming payment…';
+ $('cancel').disabled=$('token').disabled=$('pay').disabled=true;$('status').textContent=price.early_reply?'Checking Mint Notes and preparing the answer…':'Checking Mint Notes, preparing the answer, then confirming payment…';
  try{
   let res=await post({'X-Cashu':token,'Idempotency-Key':pending.id});
   if(res.status===502 || res.status===503){
@@ -135,8 +157,8 @@ $('pay').onclick=async()=>{
   if(res.status===400){$('cancel').disabled=false;$('status').textContent='Token does not match the required mint, unit or price.';return}
   if(res.status===409){$('status').textContent=(await res.json()).detail;$('cancel').disabled=false;return}
   if(!res.ok)throw Error();
-  let answer=await res.json();if(notes.length)notes.shift();total+=price.price;
-  pending.el.after(document.createElement('small'));pending.el.nextSibling.textContent='✓ '+price.price+' CMU paid · HTTP 200';
+  let answer=await res.json();if(notes.length)notes.shift();
+  pending.el.after(document.createElement('small'));trackPayment(answer,pending.el.nextSibling,pending.id);
   bubble('agent',price.model+' · '+answer.detail);pending=null;$('status').textContent='';$('token').value='';
  }catch{$('status').textContent='Payment uncertain. Keep this tab open and retry the same request.';$('pay').textContent='Retry same payment'}
  finally{$('pay').disabled=false;$('token').disabled=$('cancel').disabled&&!!pending;refresh();if(!pending)box.focus()}

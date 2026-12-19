@@ -36,9 +36,17 @@ independent. Ollama receives the current question and a system instruction.
 Clear402 verifies the route and exact amount, derives each Cashu proof’s
 Y locally and sends only those identifiers to the configured mint’s
 `/v1/checkstate`. Every proof must be reported UNSPENT. The gateway asks
-the model for a complete answer, saves it privately in SQLite and checks
-the proofs again before staging the token in Acorn. The client receives
-the answer only after a matching wallet receipt.
+the model for a complete answer. By default it checks the proofs again
+and waits for a matching Acorn receipt before releasing the answer.
+
+When `/api/terms` reports `early_reply: true`, chat saves the answer and
+queues the token in a single database transaction. HTTP 200 returns
+`detail`, `ticket` and `settlement`. Only `settled` confirms payment.
+Poll `GET /api/settlement` with the ticket in the `X-Clear402-Ticket`
+header. Keep the ticket private. A `pending` result means the gateway is
+still processing the payment. For `review`, keep the retry ID and contact
+the operator. Do not submit another payment. The paid GET still waits for
+settlement.
 
 The spent list cannot authenticate or reserve a proof. Invalid or competing
 payments may consume model time without producing a sale. Apply rate limits

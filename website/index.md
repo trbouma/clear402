@@ -39,7 +39,7 @@ Export the exact amount from your wallet. Clear402 checks the Mint Notes with th
 
 ### 3. Receive the answer
 
-Acorn settles payment before Clear402 releases the answer. A retry with the original payment and retry ID returns the saved answer.
+With early replies enabled, the chat shows your answer while Acorn settles payment. Watch for confirmation. A retry with the original payment and retry ID returns the saved answer.
 
 </div>
 </div>

@@ -38,8 +38,7 @@ Use the regular Docker Compose file with an initialized receiver, relay and
 persistent receipt volume. Set `CLEAR402_MODE=paid-stub` in `.env` and run
 `docker compose up -d --build --wait`. Verify `/health` and `/api/terms`
 show `paid_stub: true` and `preview: false`. All configured routes now
-spend real Mint Notes. The gateway skips Ollama and saves a sample answer
-after a matching Acorn receipt. Preserve the database when changing modes.
+spend real Mint Notes. The gateway skips Ollama and uses the [configured settlement timing](deployment.md#early-chat-replies) for scripted replies. Preserve the database when changing modes.
 
 Select ImagineIF Credits and verify the quote before running this command
 in the payer's Safebox-Acorn checkout. Each invocation withdraws another unit.

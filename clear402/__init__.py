@@ -15,6 +15,7 @@ from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
 from .routes import Policy as Policy
 from .routes import load_routes
+from .settlement import SettlementQueue, fingerprint, matches, receiver_cipher
 from .states import unspent
 
 try:
@@ -67,7 +68,7 @@ def digest(value):
 
 def sample_reply(message):
     return {
-        "how does 402 work?": "HTTP 402 asks for payment. Clear402 checks the Mint Notes first, generates an answer and releases it once Acorn confirms payment.",
+        "how does 402 work?": "HTTP 402 asks for payment. Clear402 checks the Mint Notes first, generates an answer and asks Acorn to settle payment.",
         "write a short haiku": "One small note of light\nA question crosses the hills\nAn answer comes home",
         "can i pay twice?": "Each new question requires payment. Retrying the same paid request with its original token and retry ID returns the saved answer.",
     }.get(
@@ -165,6 +166,8 @@ def create_app(
     names=None,
     preview=False,
     paid_stub=False,
+    cipher=None,
+    early=False,
 ):
     if preview and paid_stub:
         raise ValueError("Choose only one test mode")
@@ -198,6 +201,36 @@ def create_app(
         db.execute("""CREATE TABLE IF NOT EXISTS pending_answers (
             operation TEXT PRIMARY KEY, answer TEXT NOT NULL)""")
 
+    wallet_lock = asyncio.Lock()
+    queue = None
+    if cipher is not None:
+        queue = SettlementQueue(database, wallet, cipher, wallet_lock)
+        app.cleanup_ctx.append(queue.lifecycle)
+    if early and queue is None:
+        raise ValueError("Early replies require encrypted settlement storage")
+
+    def delivered(db, operation, result):
+        if queue:
+            job = db.execute(
+                "SELECT ticket,state FROM settlement_jobs WHERE operation=?",
+                (operation,),
+            ).fetchone()
+            if job:
+                return web.json_response(
+                    {"detail": result, "ticket": job[0], "settlement": job[1]}
+                )
+        return reply(200, result)
+
+    async def payment_status(request):
+        state = (
+            queue.status(request.headers.get("X-Clear402-Ticket", ""))
+            if queue
+            else None
+        )
+        if not state:
+            return reply(404, "Unknown payment")
+        return web.json_response({"settlement": state})
+
     async def check_notes(policy, proofs):
         try:
             if not await unspent(policy.mint, proofs):
@@ -220,7 +253,7 @@ def create_app(
                 return reply(409, "Operation or payment already bound")
             event, result = row[2:] if row else (None, None)
             if result:
-                return reply(200, result)
+                return delivered(db, operation, result)
             # Older versions dispatched only after payment. Never replay an
             # unresolved legacy dispatch, even when the proof is now spent.
             if db.execute(
@@ -241,6 +274,23 @@ def create_app(
                     503, "Legacy receipt requires reconciliation. Keep your retry ID."
                 )
             else:
+                if queue and any(
+                    db.execute(
+                        "SELECT 1 FROM submitted_proofs WHERE fingerprint=?",
+                        (fingerprint(policy.mint, p.secret),),
+                    ).fetchone()
+                    for p in proofs
+                ):
+                    return reply(409, "Mint Note already submitted")
+                if (
+                    early
+                    and message
+                    and db.execute(
+                        "SELECT count(*) FROM settlement_jobs WHERE state='pending'"
+                    ).fetchone()[0]
+                    >= 32
+                ):
+                    return reply(503, "Settlement backlog. Payment not attempted.")
                 failure = await check_notes(policy, proofs)
                 if failure is not None:
                     return failure
@@ -267,58 +317,71 @@ def create_app(
                             "INSERT INTO purchases VALUES (?, ?, NULL, NULL)",
                             (operation, payment),
                         )
-                    db.execute(
-                        "INSERT INTO pending_answers VALUES (?, ?)", (operation, answer)
-                    )
+                    if early and message:
+                        queue.enqueue(db, operation, token, policy, proofs)
+                        db.execute(
+                            "UPDATE purchases SET result=? WHERE operation=?",
+                            (answer, operation),
+                        )
+                        db.execute(
+                            "INSERT INTO dispatches VALUES (?, ?)",
+                            (operation, routes[policy]),
+                        )
+                    else:
+                        db.execute(
+                            "INSERT INTO pending_answers VALUES (?, ?)",
+                            (operation, answer),
+                        )
+                if early and message:
+                    return delivered(db, operation, answer)
 
-            resuming = bool(event)
-            if not event:
-                if message or saved:
-                    failure = await check_notes(policy, proofs)
-                    if failure is not None:
-                        return failure
-                staged = await wallet.stage_pasted_clear_token(token)
-                event = staged["event_id"]
-                if staged.get("status") != "pending" or not event:
-                    return reply(409, "Receipt unavailable")
-                with db:
-                    db.execute(
-                        "UPDATE purchases SET event=? WHERE operation=?",
-                        (event, operation),
-                    )
-            # Resume a journalled swap directly. Its own success may be the
-            # reason the mint now reports SPENT.
-            receipt = await wallet.accept_pending_clear_receipt(event)
-            if not resuming and receipt.get("already_accepted"):
-                with db:
-                    db.execute(
-                        "UPDATE purchases SET event=NULL WHERE operation=?",
-                        (operation,),
-                    )
-                return reply(409, "Receipt already accepted")
-            if (
-                receipt.get("accepted") is not True
-                or receipt.get("status") != "OK"
-                or receipt.get("event_id") != event
-                or receipt.get("amount") != policy.price
-                or receipt.get("mint") != policy.mint
-                or receipt.get("unit") != policy.unit
-            ):
-                return reply(503, "Pending reconciliation")
+            async with wallet_lock:
+                return await accept(
+                    db, operation, token, message, policy, proofs, event, answer, saved
+                )
+
+    async def accept(
+        db, operation, token, message, policy, proofs, event, answer, saved
+    ):
+        resuming = bool(event)
+        if not event:
+            if message or saved:
+                failure = await check_notes(policy, proofs)
+                if failure is not None:
+                    return failure
+            staged = await wallet.stage_pasted_clear_token(token)
+            event = staged["event_id"]
+            if staged.get("status") != "pending" or not event:
+                return reply(409, "Receipt unavailable")
             with db:
                 db.execute(
-                    "UPDATE purchases SET result=? WHERE operation=?",
-                    (answer, operation),
+                    "UPDATE purchases SET event=? WHERE operation=?",
+                    (event, operation),
                 )
+        # Resume a journalled swap directly. Its own success may be the
+        # reason the mint now reports SPENT.
+        receipt = await wallet.accept_pending_clear_receipt(event)
+        if not resuming and receipt.get("already_accepted"):
+            with db:
                 db.execute(
-                    "DELETE FROM pending_answers WHERE operation=?", (operation,)
+                    "UPDATE purchases SET event=NULL WHERE operation=?",
+                    (operation,),
                 )
-                if message:
-                    db.execute(
-                        "INSERT INTO dispatches VALUES (?, ?)",
-                        (operation, routes[policy]),
-                    )
-            return reply(200, answer)
+            return reply(409, "Receipt already accepted")
+        if not matches(receipt, event, policy):
+            return reply(503, "Pending reconciliation")
+        with db:
+            db.execute(
+                "UPDATE purchases SET result=? WHERE operation=?",
+                (answer, operation),
+            )
+            db.execute("DELETE FROM pending_answers WHERE operation=?", (operation,))
+            if message:
+                db.execute(
+                    "INSERT INTO dispatches VALUES (?, ?)",
+                    (operation, routes[policy]),
+                )
+        return reply(200, answer)
 
     def reply(status, detail, **headers):
         return web.json_response(
@@ -436,6 +499,7 @@ def create_app(
                 **describe(policy),
                 "routes": [describe(p) for p in routes],
                 "preview": preview,
+                "early_reply": early,
                 "challenge": None if preview else policy.challenge(),
             },
             headers={"Cache-Control": "no-store"},
@@ -449,6 +513,7 @@ def create_app(
                 "version": VERSION,
                 "paid_stub": paid_stub,
                 "preview": preview,
+                "early_reply": early,
             }
         )
 
@@ -475,6 +540,7 @@ def create_app(
         response.headers.setdefault("Cache-Control", "no-store")
 
     app.on_response_prepare.append(headers)
+    app.router.add_get("/api/settlement", payment_status)
     app.router.add_get("/health", health)
     app.router.add_get("/info", info)
     app.router.add_get("/logo.svg", logo)
@@ -507,8 +573,9 @@ async def startup():
     if mode == "ollama":
         ollama_url()
     relay = os.environ["CLEAR402_RELAY"]
+    secret = receiver_key()
     wallet = Acorn(
-        nsec=receiver_key(),
+        nsec=secret,
         relays=[relay],
         home_relay=relay,
         mints=list(dict.fromkeys(p.mint for p in routes)),
@@ -521,6 +588,8 @@ async def startup():
         wallet,
         database,
         paid_stub=mode == "paid-stub",
+        cipher=receiver_cipher(secret),
+        early=os.getenv("CLEAR402_EARLY_REPLY") == "1",
         routes=routes,
         names=await load_names(routes),
     )

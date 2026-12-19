@@ -168,11 +168,27 @@ print(json.dumps(issue_units(sys.argv[1],os.environ['LAB_OPERATOR'],int(sys.argv
                     response = await client.post("/api/chat", json=body, headers=h)
                     say("chat", idx + 1, response.status)
                     assert response.status == 200
-                    answer = (await response.json())["detail"]
+                    result = await response.json()
+                    answer = result["detail"]
+                    if early == "1" and not _:
+                        assert result["settlement"] == "pending"
+                        say("Answer returned while payment pending")
                     if _:
                         assert answer == previous
                     previous = answer
                     say("Ollama reply length", len(answer))
+                if early == "1":
+                    for attempt in range(120):
+                        poll = await client.get(
+                            "/api/settlement",
+                            headers={"X-Clear402-Ticket": result["ticket"]},
+                        )
+                        if (await poll.json())["settlement"] == "settled":
+                            say("Payment confirmed in background")
+                            break
+                        await asyncio.sleep(0.5)
+                    else:
+                        raise TimeoutError("Settlement did not finish")
             receiver = wallet(rk)
             await receiver.load_data()
             assert (await receiver.get_clear_balances())[0]["amount"] == 2 * price
@@ -202,8 +218,10 @@ with (
     port_number = int(os.getenv("CLEAR402_DEMO_PORT", "3342"))
     price = int(os.getenv("CLEAR402_DEMO_PRICE", "1"))
     model = os.getenv("CLEAR402_MODEL", "gemma3:1b")
+    early = os.getenv("CLEAR402_EARLY_REPLY", "0")
     os.environ.clear()
     os.environ.update(
+        CLEAR402_EARLY_REPLY=early,
         HOME=tmp,
         PATH="/opt/homebrew/bin:/usr/bin:/bin",
         LAB_OPERATOR=secrets.token_hex(32),

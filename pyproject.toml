@@ -11,6 +11,7 @@ dependencies = [
   "safebox-acorn @ git+https://github.com/trbouma/safebox-acorn.git@0049de5cec63d04016011adbde4fd65b2b63e93d",
   "aiohttp>=3.12,<4",
   "PyYAML>=6,<7",
+  "cryptography>=49,<50",
   "cbor2>=5.6.5,<6",
 ]
 
