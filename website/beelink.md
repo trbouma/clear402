@@ -90,7 +90,7 @@ CLEAR402_ROUTES=./routes.yaml
 
 Copy the mint routes once with `cp -n deploy/routes.yaml routes.yaml`.
 Edit the model tags to match the remote server. Keep the full keysets and
-CMUs separate for Compute Credits, Clear Credits and ImagineIF Credits. The default price
+CMUs separate for Compute Credits, Clear Credits, ImagineIF Credits and Satellite Shares. The default price
 is one unit for either route. Only allow trusted callers to reach the
 model server over the VPN.
 

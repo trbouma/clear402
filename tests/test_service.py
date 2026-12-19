@@ -361,8 +361,16 @@ def test_deployment_config(monkeypatch, tmp_path):
         str(Path(__file__).resolve().parents[1] / "deploy/routes.yaml"),
     )
     routes = load_routes()
-    assert len(routes) == 3
-    assert len({p.keyset for p in routes}) == 3
+    assert len(routes) == 4
+    assert len({p.keyset for p in routes}) == 4
+    satellite = Policy(
+        "https://clear.safebox.dev",
+        "cmu-0026af866936b7f9",
+        "0148b2005de0e4ba8226867f4dc03bb3aedd08562c41de9e174eb1ee0d605ca851",
+        price=1,
+    )
+    assert routes[satellite] == "gemma3:1b"
+    assert next(iter(routes)).unit == "cmu-00e2540cd47e5c91"
     assert all(p.mint == "https://clear.safebox.dev" for p in routes)
     monkeypatch.setenv("CLEAR402_OLLAMA_URL", "http://ollama:11434/")
     assert ollama_url() == "http://ollama:11434"

@@ -1,6 +1,6 @@
 # Mint and model routes
 
-The Docker example accepts **Compute Credits** (default), **Clear Credits** and **ImagineIF Credits** as separate routes from
+The Docker example accepts **Compute Credits** (default), **Clear Credits**, **ImagineIF Credits** and **Satellite Shares** as separate routes from
 [clear.safebox.dev](https://clear.safebox.dev/v1/keysets). A question costs
 one CMU. The live model default is `gemma3:1b`. Paid test mode returns a scripted reply. Verify the issuer and terms independently
 before using the route. The mint advertises several other units, each with
@@ -25,6 +25,12 @@ routes:
   - mint: https://clear.safebox.dev
     unit: cmu-00edb0f368474cc2
     keyset: "01e1d7fa7201104d180a8c8e4f1bc00e0c67b8a662b4e5e8d950914651b3d40dfa"
+    model: "gemma3:1b"
+    price: 1
+  # Satellite Shares
+  - mint: https://clear.safebox.dev
+    unit: cmu-0026af866936b7f9
+    keyset: "0148b2005de0e4ba8226867f4dc03bb3aedd08562c41de9e174eb1ee0d605ca851"
     model: "gemma3:1b"
     price: 1
 ```

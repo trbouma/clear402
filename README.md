@@ -8,7 +8,7 @@ operator credentials or access to Clear's database.
 
 [Documentation](https://trbouma.github.io/clear402/) · [Deployment guide](website/deployment.md) · [Beelink and VPN](website/beelink.md) · [Mainstay family](website/family.md)
 
-Docker Compose uses [deploy/routes.yaml](deploy/routes.yaml) for Compute Credits, Clear Credits and ImagineIF Credits
+Docker Compose uses [deploy/routes.yaml](deploy/routes.yaml) for Compute Credits, Clear Credits, ImagineIF Credits and Satellite Shares
 from https://clear.safebox.dev at 1 CMU per question with gemma3:1b.
 Supply a dedicated initialized Acorn receiver, its home relay and a reachable
 Ollama endpoint. Follow the deployment guide before starting the container.
