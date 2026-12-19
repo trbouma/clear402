@@ -15,9 +15,19 @@ Ollama endpoint. Follow the deployment guide before starting the container.
 The local chat and health check use http://127.0.0.1:3341/ and /health.
 Keep the receipts volume and the same wallet across restarts.
 
-Build the documentation with `python -m pip install -r requirements-docs.txt`
-and `mkdocs build --strict`. GitHub Actions publishes the docs on main and
+Build the documentation with `poetry install --with docs`
+and `poetry run mkdocs build --strict`. GitHub Actions publishes the docs on main and
 checks the application image separately.
+
+## Pay from OakGate
+
+Enable [OakGate QR checkout](website/deployment.md#oakgate-qr-checkout) with
+`CLEAR402_QR=1` and rebuild the gateway. The default is off. Ask a question,
+choose **Pay with OakGate · Show QR**, then scan and approve once in OakGate
+Wallet. Keep the chat tab open. The receiving Acorn confirms the exact Clear
+payment before Clear402 runs the question. The QR contains a payment request
+and no question text. Existing HTTP 402 clients and pasted tokens keep their
+original payment and retry flow.
 
 ## Public admin page
 
@@ -38,15 +48,22 @@ for prerequisites and the timeout option.
 
 ## Run locally
 
-Use Python 3.12, Git, and an initialized disposable Acorn wallet. Use a single
+Use Python 3.12, Poetry 1.8.2, Git, and an initialized disposable Acorn wallet. Use a single
 process and a wallet dedicated to this service. Keep its home relay available.
 
 ```sh
-python3.12 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e '.[test]'
-python -m pytest
+poetry env use python3.12
+poetry install
+poetry run ruff check .
+poetry run python -m pytest -q
 ```
+
+Commit `poetry.lock` alongside `pyproject.toml`. Local installs, CI and the Docker
+builder use the locked versions. Safebox-Acorn tracks its `main` branch.
+Run `poetry update safebox-acorn` to refresh Acorn or `poetry update` to
+refresh all dependencies. Poetry records the resolved Git commit in
+`poetry.lock`. Review the changes and rerun the tests before deploying. The host running `./refresh-app.sh`
+only needs Docker and Git.
 
 ## Configure routes
 
@@ -88,15 +105,15 @@ treasurer or mint service key. CLEAR402_DB defaults to receipts.sqlite3 in
 the working directory. Keep this database with the wallet across restarts.
 
 ```sh
-clear402
+poetry run clear402
 ```
 
-In a second terminal with the environment activated and public settings set:
+In a second terminal with the public settings set, run the client.
 
 ```sh
 curl -i http://127.0.0.1:3341/api/free
 curl -i http://127.0.0.1:3341/api/paid
-clear402-client
+poetry run clear402-client
 ```
 
 The client checks the pilot challenge before prompting for a disposable
@@ -131,9 +148,8 @@ simulate wallet acceptance. A live mint and relay exercise is still required.
 
 ## Chat demo
 
-Run `../safebox-acorn/.venv/bin/python demo.py` from this checkout on macOS
-with sibling clear and safebox-acorn checkouts, both virtual environments
-installed, and nak on PATH. The launcher opens a loopback chat with five
+Run `poetry run python demo.py` from this checkout on macOS
+with the sibling Clear checkout installed in `../clear/.venv` and nak on PATH. The launcher opens a loopback chat with five
 disposable payments, a temporary Clear mint, Acorn wallets and an
 in-memory relay. Keep the tab open. Reloading loses unused demo notes.
 Stop with Ctrl+C. Restart the launcher for fresh demo value.
@@ -162,7 +178,7 @@ CLEAR402_DEMO_PRICE. For a live check with two paid messages, retries and a
 replay attempt, run the following with a free demo port.
 
 ```sh
-CLEAR402_DEMO_PRICE=3 ../safebox-acorn/.venv/bin/python demo.py --check
+CLEAR402_DEMO_PRICE=3 poetry run python demo.py --check
 ```
 
 In the default mode Clear402 checks the mint's spent list again after generation, then asks

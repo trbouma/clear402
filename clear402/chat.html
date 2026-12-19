@@ -25,6 +25,10 @@ textarea,input{width:100%;resize:none;border:none;background:transparent;padding
 input{background:white;border:1px solid #dac89e;border-radius:7px;margin:8px 0 12px}
 footer{justify-content:space-between}#status{font-size:14px;color:#705318;margin:8px 0}
 #log small{display:block;text-align:right;color:#087657}details{font-size:13px;margin:8px 0;overflow-wrap:anywhere}
+#qrstart{margin-bottom:10px}#qrpanel{text-align:center;color:#133f35}
+#qrpanel canvas{width:min(100%,336px);height:auto;image-rendering:pixelated;display:block;margin:10px auto}
+#qrpanel p{margin:6px auto;max-width:42ch}#qrpanel small{display:block;margin-bottom:10px}
+#qrleave{background:transparent;color:#22604e;border:1px solid #bbd2c7}
 [hidden]{display:none!important}@media(max-width:520px){main{padding:20px 14px}h1{font-size:22px}.agent{max-width:100%}header{font-size:18px}.pill{padding:6px 9px}header small{font-size:12px}}
 </style>
 <header><img class="logo" src="logo.svg" alt=""><strong>Clear402<span>Mainstay family</span></strong><a href="health" id="health">Gateway status</a><a href="admin">Admin</a><a href="info">Routes</a><a href="https://trbouma.github.io/clear402/">Docs</a><small id="balance">Checking mode…</small></header>
@@ -33,6 +37,14 @@ footer{justify-content:space-between}#status{font-size:14px;color:#705318;margin
 <div id="log" aria-live="polite"><div class="agent">Ask a question. Review the price before continuing.</div>
 <div id="ideas"><button>How does 402 work?</button><button>Write a short haiku</button><button>Can I pay twice?</button></div></div>
 <div id="gate" hidden><b>HTTP 402 · Payment required</b><small id="terms"></small><details><summary>Mint and keyset</summary><div id="identity"></div></details>
+<button hidden id="qrstart">Pay with OakGate · Show QR</button>
+<div hidden id="qrpanel">
+<strong id="qrtitle">Scan with OakGate</strong>
+<canvas id="qrcode" hidden aria-label="Clear payment request for this question"></canvas>
+<p id="qrnote" role="status"></p><small id="qrref"></small>
+<button id="qrretry" hidden>Retry answer · No new payment</button>
+<button id="qrleave">Close</button>
+</div>
 <label id="manual">Exact-price cashuB token<input id="token" type="text" autocomplete="off" spellcheck="false"></label>
 <div class="row"><button id="pay">Pay</button><button id="cancel">Cancel</button></div>
 <details><summary>Retry ID</summary><span id="retry"></span></details></div>
@@ -50,7 +62,12 @@ function refresh(){
  $('spent').textContent=price?.preview?'Simulated payments only':total+' CMU spent in this chat';
  $('routes').disabled=!!pending;
  $('send').disabled=!!pending||!price; box.disabled=!!pending;
- $('gate').hidden=!pending; $('manual').hidden=price?.preview||notes.length>0;
+ const qr=!!pending?.checkout;
+ $('gate').hidden=!pending; $('manual').hidden=qr||price?.preview||notes.length>0;
+ $('qrstart').hidden=qr||!price?.qr||demo||$('token').disabled;
+ $('qrpanel').hidden=!qr; $('pay').parentElement.hidden=qr;
+ $('retry').parentElement.hidden=qr||price?.preview;
+ if(qr){$('gate').scrollIntoView({block:'center'});return}
  window.scrollTo(0,document.body.scrollHeight);
 }
 function bubble(kind,text){let el=document.createElement('div');el.className=kind;el.textContent=text;$('log').append(el);return el}
@@ -92,8 +109,129 @@ async function init(){
  $('price').textContent=name+' · '+price.price+' CMU / message';
  $('terms').textContent=name+' · '+price.price+' CMU → '+price.model+' · '+price.mint;
  $('identity').textContent=[price.mint,price.unit,price.keyset].join(' · ');
+ gateLabel=document.querySelector('#gate b').textContent;
+ if(price.qr&&!demo){
+  let checkout;
+  try{checkout=sessionStorage.getItem(qrKey())}catch{price.qr=false}
+  if(checkout){
+   pending={checkout,el:bubble('user','Resuming your saved question…')};
+   $('ideas').hidden=true;
+   openQR();requestQR('resume');
+  }
+ }
  refresh()
 }
+const qrKey=()=>'clear402-qr:'+location.pathname+suffix;
+let qrTimer,qrExpiry;
+function openQR(){
+ $('qrcode').hidden=true;$('qrretry').hidden=true;
+ $('qrtitle').textContent='Checking payment request…';
+ $('qrnote').textContent='';$('qrref').textContent='';
+ $('status').textContent='';
+ document.querySelector('#gate b').textContent='OakGate · Pay before the answer';
+ refresh();
+}
+function drawQR(rows){
+ const canvas=$('qrcode'), ctx=canvas.getContext('2d');
+ const size=5;
+ canvas.width=canvas.height=rows.length*size;
+ ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);
+ ctx.fillStyle='black';
+ rows.forEach((line,y)=>{for(let x=0;x<line.length;x++)if(line[x]==='1')ctx.fillRect(x*size,y*size,size,size)});
+ canvas.hidden=false;
+}
+function finishQR(){
+ clearTimeout(qrTimer);clearTimeout(qrExpiry);
+ try{sessionStorage.removeItem(qrKey())}catch{price.qr=false}
+ pending=null;$('token').value='';document.querySelector('#gate b').textContent=gateLabel;
+ refresh();box.focus();
+}
+let gateLabel;
+async function requestQR(action){
+ const order=pending;
+ clearTimeout(qrTimer);$('qrretry').hidden=true;
+ const headers={'X-Clear402-Checkout':order.checkout};
+ const options={headers,redirect:'error',cache:'no-store'};
+ const started=Date.now();
+ const controller=new AbortController();
+ options.signal=controller.signal;
+ const timeout=setTimeout(()=>controller.abort(),15000);
+ let path='api/qr';
+ if(action==='create'){
+  path+=suffix;options.method='POST';headers['Content-Type']='application/json';
+  options.body=JSON.stringify({message:order.message,price:price.price,keyset:price.keyset,model:price.model});
+ }else if(action==='resume')headers['X-Clear402-Show']='1';
+ else if(action==='retry'){path+='/retry';options.method='POST'}
+ try{
+  const res=await fetch(path,options);
+  if(order!==pending)return;
+  if(!res.ok){
+   $('qrcode').hidden=true;
+   if(action==='create'&&[400,409,429,503].includes(res.status)){
+    $('qrtitle').textContent='QR checkout unavailable';
+    $('qrnote').textContent='No QR displayed. Close and check the route or try again later.';
+    return;
+   }
+   if(res.status===404){
+    $('qrtitle').textContent='Checkout unavailable';
+    $('qrnote').textContent='If you paid, check with the operator before paying again.';return;
+   }
+   throw Error();
+  }
+  const data=await res.json();
+  if(order!==pending)return;
+  $('qrref').textContent='Payment reference · '+data.reference;
+  if(data.state==='complete'){
+   bubble('agent',price.model+' · '+data.detail);
+   total+=price.price;$('status').textContent='✓ Payment confirmed · '+data.reference;
+   finishQR();return;
+  }
+  const waiting=data.state==='waiting'&&data.seconds>0;
+  clearTimeout(qrExpiry);
+  if(!waiting)$('qrcode').hidden=true;
+  else{
+   if(data.matrix){
+    order.message=data.message;order.el.textContent=data.message;
+    drawQR(data.matrix);$('gate').scrollIntoView({block:'center'});
+   }
+   qrExpiry=setTimeout(()=>{
+    $('qrcode').hidden=true;$('qrtitle').textContent='QR closed';
+    $('qrnote').textContent='Checking for a payment already sent. Do not pay again.';
+   },Math.max(0,started+data.seconds*1000-Date.now()));
+  }
+  const labels={
+   waiting:waiting?['Scan with OakGate','Open Scan in your wallet. Review and pay once. QR available for '+data.seconds+'s.']:
+    ['QR closed','Checking for payments already sent. Do not pay again.'],
+   accepting:['Checking your payment','Waiting for the receiving wallet to confirm. Do not pay again.'],
+   paid:['Payment confirmed','Your question is queued.'],
+   running:['Payment confirmed','Preparing your answer…'],
+   retry:['Payment confirmed','The model was unreachable. Retry this question without another payment.'],
+   review:['Needs review','Do not pay again. Contact the operator with your payment reference.'],
+   expired:['Payment window closed','If you sent payment, check with the operator before trying again.']
+  };
+  const label=labels[data.state]||labels.review;
+  $('qrtitle').textContent=label[0];$('qrnote').textContent=label[1];
+  $('qrretry').hidden=data.state!=='retry';
+  if(['expired','retry','review'].includes(data.state))return;
+  qrTimer=setTimeout(()=>requestQR('poll'),2500);
+ }catch{
+  if(order!==pending)return;
+  $('qrcode').hidden=true;$('qrtitle').textContent='Reconnecting…';
+  $('qrnote').textContent='Checking this same request. Do not pay again.';
+  qrTimer=setTimeout(()=>requestQR('resume'),5000);
+ }finally{clearTimeout(timeout)}
+}
+$('qrstart').onclick=()=>{
+ if(!pending||pending.checkout||$('pay').disabled)return;
+ const id=crypto.randomUUID().replaceAll('-','');
+ try{sessionStorage.setItem(qrKey(),id)}catch{$('status').textContent='QR checkout requires tab storage.';return}
+ pending.checkout=id;$('token').value='';openQR();requestQR('create');
+};
+$('qrretry').onclick=()=>requestQR('retry');
+$('qrleave').onclick=()=>{
+ if(!confirm('Close this checkout? You will lose access to the answer. Closing cannot stop a payment already sent.'))return;
+ box.value=pending.message||'';pending.el.remove();finishQR();
+};
 init().catch(()=>$('status').textContent='Unable to load the current price. Reload to try again.');
 for(const b of $('ideas').children)b.onclick=()=>{box.value=b.textContent;box.focus()};
 box.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();form.requestSubmit()}};
@@ -144,7 +282,7 @@ $('pay').onclick=async()=>{
   return
  }
  const token=notes[0]||$('token').value.trim(); if(!token.startsWith('cashuB')){$('status').textContent='Enter a cashuB token.';return}
- $('cancel').disabled=$('token').disabled=$('pay').disabled=true;$('status').textContent=price.early_reply?'Checking Mint Notes and preparing the answer…':'Checking Mint Notes, preparing the answer, then confirming payment…';
+ $('qrstart').hidden=true; $('cancel').disabled=$('token').disabled=$('pay').disabled=true;$('status').textContent=price.early_reply?'Checking Mint Notes and preparing the answer…':'Checking Mint Notes, preparing the answer, then confirming payment…';
  try{
   let res=await post({'X-Cashu':token,'Idempotency-Key':pending.id});
   if(res.status===502 || res.status===503){

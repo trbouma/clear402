@@ -1,29 +1,39 @@
-[build-system]
-requires = ["setuptools>=68"]
-build-backend = "setuptools.build_meta"
-
-[project]
+[tool.poetry]
 name = "clear402"
 version = "0.1.0"
 description = "Local HTTP 402 pilot receiving Clear Mint Notes through Acorn"
-requires-python = ">=3.11,<3.14"
-dependencies = [
-  "safebox-acorn @ git+https://github.com/trbouma/safebox-acorn.git@0049de5cec63d04016011adbde4fd65b2b63e93d",
-  "aiohttp>=3.12,<4",
-  "PyYAML>=6,<7",
-  "cryptography>=49,<50",
-  "cbor2>=5.6.5,<6",
-]
+authors = ["Tim Bouma"]
+packages = [{ include = "clear402" }]
 
-[project.optional-dependencies]
-test = ["pytest>=8", "pytest-asyncio>=0.25"]
-
-[project.scripts]
+[tool.poetry.scripts]
 clear402 = "clear402:main"
 clear402-client = "clear402.client:main"
 
-[tool.setuptools]
-packages = ["clear402"]
+[tool.poetry.dependencies]
+python = ">=3.11,<3.14"
+safebox-acorn = { git = "https://github.com/trbouma/safebox-acorn.git", branch = "main" }
+aiohttp = ">=3.12,<4"
+PyYAML = ">=6,<7"
+qrcode = ">=7.4,<9"
+cryptography = ">=49,<50"
+cbor2 = ">=5.6.5,<6"
+pytest = { version = ">=8", optional = true }
+pytest-asyncio = { version = ">=0.25", optional = true }
 
-[tool.setuptools.package-data]
-clear402 = ["chat.html", "admin.html", "logo.svg"]
+[tool.poetry.extras]
+test = ["pytest", "pytest-asyncio"]
+
+[tool.poetry.group.dev.dependencies]
+pytest = ">=8"
+pytest-asyncio = ">=0.25"
+ruff = ">=0.11,<1"
+
+[tool.poetry.group.docs]
+optional = true
+
+[tool.poetry.group.docs.dependencies]
+mkdocs-material = ">=9.6,<10"
+
+[build-system]
+requires = ["poetry-core>=1.9,<3"]
+build-backend = "poetry.core.masonry.api"

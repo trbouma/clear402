@@ -169,6 +169,7 @@ def create_app(
     paid_stub=False,
     cipher=None,
     early=False,
+    qr=False,
 ):
     if preview and paid_stub:
         raise ValueError("Choose only one test mode")
@@ -502,6 +503,7 @@ def create_app(
                 "routes": [describe(p) for p in routes],
                 "preview": preview,
                 "early_reply": early,
+                **({"qr": True} if qr else {}),
                 "challenge": None if preview else policy.challenge(),
             },
             headers={"Cache-Control": "no-store"},
@@ -542,6 +544,30 @@ def create_app(
         response.headers.setdefault("Cache-Control", "no-store")
 
     app.on_response_prepare.append(headers)
+    if qr:
+        from .qr import Checkout
+
+        if preview or cipher is None or wallet is None or database == ":memory:":
+            raise ValueError("QR checkout requires a durable receiving wallet")
+
+        async def qr_infer(model, message):
+            return sample_reply(message) if paid_stub else await infer(model, message)
+
+        checkout = Checkout(
+            database, wallet, wallet_lock, cipher, routes, qr_infer, paid_stub
+        )
+
+        async def qr_create(request):
+            policy = select(request)
+            if policy is None or request.headers.getall("X-Cashu", []):
+                raise web.HTTPBadRequest()
+            return await checkout.create(request, policy)
+
+        app.cleanup_ctx.append(checkout.lifecycle)
+        app.router.add_post("/api/qr", qr_create)
+        app.router.add_get("/api/qr", checkout.status, allow_head=False)
+        app.router.add_post("/api/qr/retry", checkout.status)
+
     app.router.add_get("/api/settlement", payment_status)
     mode_label = "Preview" if preview else "Scripted replies" if paid_stub else "Ollama"
     app.router.add_get(
@@ -597,6 +623,7 @@ async def startup():
         paid_stub=mode == "paid-stub",
         cipher=receiver_cipher(secret),
         early=os.getenv("CLEAR402_EARLY_REPLY") == "1",
+        qr=os.getenv("CLEAR402_QR") == "1",
         routes=routes,
         names=await load_names(routes),
     )

@@ -51,10 +51,45 @@ a quote. Confirming payment spends the supplied Mint Notes. Health covers
 the gateway process and local initialization. Test external dependencies
 separately before accepting value.
 
+## OakGate QR checkout
+
+QR checkout is optional and off by default. Use one gateway process,
+the persistent receipts volume and a dedicated receiver. Its home relay
+must be a public inbox reachable by both OakGate and Clear402. The request
+advertises that relay and the receiver’s public key. Use a trusted WSS relay
+and HTTPS for the chat. Use a Clear route with zero input fees and a current
+keyset that matches the payer’s credits. The QR specifies the mint, unit
+and amount. The gateway also checks the full keyset on receipt.
+
+1. Set `CLEAR402_QR=1` in `.env`. Keep the existing receiver key and routes.
+2. Run `docker compose up -d --build clear402`. Verify `"qr": true` in
+   `GET /api/terms`. Preview mode does not offer QR checkout.
+3. Choose a funded credit type and ask a short question. Check the price,
+   then choose **Pay with OakGate · Show QR**. In OakGate Wallet, scan the
+   code, check the mint and amount, and approve once. Both Ollama and
+   paid-stub modes spend real credits. Paid-stub returns a scripted reply.
+4. Watch for the answer in the same tab. Confirm one receipt in Acorn.
+   Reloading that tab during checkout resumes the same request. Closing
+   the checkout discards browser access and cannot cancel an in-flight payment.
+
+The code displays for five minutes. The gateway checks for delayed delivery
+for two more minutes. A saved image may still be payable later. If you paid
+and see an expiry or review message, **do not pay again**. Give the operator
+the payment reference. Compare it with the Acorn inbox, receipt and incoming
+journal entry before taking action. Late, duplicate and mismatched payments
+require manual reconciliation. There is no automatic refund.
+
+Rate-limit checkout creation at the proxy. Keep the checkout header and
+request bodies out of logs. The gateway limits active orders to 64 and stores
+encrypted pending questions and completed answers in the receipts database.
+Keep the same receiver key and back up the database. Finish pending orders
+before changing routes, changing modes or disabling QR. Setting
+`CLEAR402_QR=0` and recreating the service stops QR processing.
+
 ## Early chat replies
 
 Set `CLEAR402_EARLY_REPLY=1` in the deployment's `.env` and recreate
-the service to release chat answers after one mint state check and
+the service to release pasted-token chat answers after one mint state check and
 generation. Confirm `early_reply` on `/health`. The default is 0.
 The operator bears the loss if a proof is invalid or spent elsewhere.
 The spent list cannot confirm ownership or authenticity. Limit access and
@@ -77,7 +112,7 @@ print(db.execute("SELECT state, count(*) FROM settlement_jobs GROUP BY state").f
 Reconcile jobs marked `review` with the Acorn receipt journal and mint
 before attempting recovery. Do not remove the volume or solicit a second
 payment for an uncertain receipt. To test without live funds, run
-`CLEAR402_EARLY_REPLY=1 ../safebox-acorn/.venv/bin/python demo.py --check`
+`CLEAR402_EARLY_REPLY=1 poetry run python demo.py --check`
 in the local demo environment.
 
 ## Refresh the gateway

@@ -10,7 +10,7 @@ title: Clear402
 
 <p class="clear-tagline">One question. One payment. A model you choose.</p>
 
-<p class="clear-intro">Pay for a single AI request with Clear Mint Notes. The chat shows the issuer, price and model before you decide to spend. The gateway prepares the answer before collecting payment.</p>
+<p class="clear-intro">Pay for a single AI request with Clear Mint Notes. The chat shows the issuer, price and model before you decide to spend.</p>
 
 [Run with Docker](deployment.md){ .md-button .md-button--primary }
 [Choose a mint](routes.md){ .md-button }
@@ -32,14 +32,14 @@ Choose a route and ask a question. HTTP 402 tells your wallet which unit and amo
 
 ### 2. Pay with Mint Notes
 
-Export the exact amount from your wallet. Clear402 checks the Mint Notes with the mint before asking Ollama.
+When [QR checkout](deployment.md#oakgate-qr-checkout) is available, scan the code with OakGate Wallet and approve once. You can also paste an exact-price token.
 
 </div>
 <div class="clear-card" markdown>
 
 ### 3. Receive the answer
 
-With early replies enabled, the chat shows your answer while Acorn settles payment. Watch for confirmation. A retry with the original payment and retry ID returns the saved answer.
+Keep the chat open. A confirmed QR payment starts your question automatically. For pasted tokens, the operator can enable early replies while payment settles.
 
 </div>
 </div>

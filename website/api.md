@@ -71,3 +71,35 @@ directly because its own successful swap may have spent the original proofs.
 A crash before saving the answer can require generating it again. Older
 unresolved paid requests require operator reconciliation. No automatic
 refund is available.
+
+## Optional OakGate QR checkout
+
+When terms include `"qr": true`, the chat can follow the existing HTTP 402
+quote with a separate QR checkout. The original `X-Cashu` challenge, paid
+endpoints and idempotency keys are unchanged. QR always waits for settlement,
+including when early replies are enabled.
+
+Generate a fresh random 16-byte secret per question. Send it as 32 lowercase
+hex characters in `X-Clear402-Checkout` on each call. This secret grants access
+to the question and answer. Keep it out of URLs, QR codes and logs. The chat
+stores it in tab session storage while the order is open.
+
+| Request | Behavior |
+| --- | --- |
+| `POST /api/qr` | Use the same mint and unit query as the quote. Send JSON with the trimmed `message` and the quoted `model`, `price` and `keyset`. A changed quote or conflicting reuse returns 409. |
+| `GET /api/qr` | Poll for `state` and `reference`. Add `X-Clear402-Show: 1` to recover the question and active QR after a reload. |
+| `POST /api/qr/retry` | Resume a paid order in `retry` after a model connection failure. Other states are unchanged. |
+
+Creation returns a single-use NUT-18 Clear request as a square `matrix` of
+binary strings. Render each 1 as black and each 0 as white. Hide the code
+when `seconds` reaches zero or the order leaves `waiting`. Scanning alone
+does nothing. Clear402 matches the request reference, exact price, mint,
+unit and keyset, then checks the Acorn receipt and incoming transaction
+history. The order moves through `accepting`, `paid` and `running`. Read
+`detail` on `complete`. Polling does not repeat inference.
+
+After a timeout, query the same checkout. After a restart the worker
+reconciles the bound receipt or resumes a queued paid question. An interrupted
+model call has an uncertain outcome and goes to `review`. For `review` or
+`expired` after sending funds, keep the reference and follow the
+[operator guidance](deployment.md#oakgate-qr-checkout).

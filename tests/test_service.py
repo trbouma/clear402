@@ -119,9 +119,20 @@ async def test_existing_receipt_is_not_a_new_purchase(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_chat_binds_paid_message(tmp_path):
+@pytest.mark.parametrize("qr", [False, True])
+async def test_chat_binds_paid_message(tmp_path, qr):
+    from clear402.settlement import receiver_cipher
+
     w = wallet()
-    async with client(w, tmp_path) as c:
+    app = create_app(
+        policy,
+        w,
+        tmp_path / "db",
+        infer=AsyncMock(return_value="HTTP 402"),
+        cipher=receiver_cipher("test") if qr else None,
+        qr=qr,
+    )
+    async with TestClient(TestServer(app)) as c:
         assert "Agent chat" in await (await c.get("/")).text()
         first = {"message": "How does 402 work?"}
         other = {"message": "Which mint?"}

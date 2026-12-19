@@ -1,0 +1,239 @@
+import asyncio
+import time
+from contextlib import closing
+from unittest.mock import AsyncMock
+
+import pytest
+from acorn.acorn import Acorn, Keys
+from acorn.payment_request import decode_payment_request
+from aiohttp import ClientConnectorError
+from aiohttp.test_utils import TestClient, TestServer
+
+from clear402 import Policy, create_app
+from clear402.qr import GRACE, WINDOW, Checkout
+from clear402.settlement import receiver_cipher
+
+pytestmark = pytest.mark.asyncio
+policy = Policy("https://mint.example", "cmu-0011223344556677", "01" + "ab" * 32)
+relay = "wss://relay.example.com"
+ticket = {"X-Clear402-Checkout": "a" * 32}
+body = {
+    "message": "A private question",
+    "price": 1,
+    "keyset": policy.keyset,
+    "model": "gemma3:1b",
+}
+event = "c" * 64
+
+
+async def test_disabled(tmp_path):
+    async with TestClient(TestServer(create_app(policy, None, tmp_path / "db"))) as c:
+        assert "qr" not in await (await c.get("/api/terms")).json()
+        assert (await c.post("/api/qr", headers=ticket, json=body)).status == 404
+
+
+@pytest.fixture
+def service(monkeypatch, tmp_path):
+    # Control worker steps deterministically while using real Acorn request encoding.
+    monkeypatch.setattr(Checkout, "run", AsyncMock())
+    w = Acorn(
+        nsec=Keys().private_key_bech32(),
+        home_relay=relay,
+        relays=[relay],
+        mints=[policy.mint],
+    )
+    w.sweep_clear_transfers = AsyncMock(return_value={"previewed": []})
+    w.get_clear_receipts = AsyncMock()
+    w.accept_pending_clear_receipt = AsyncMock()
+    w.get_clear_transaction_history = AsyncMock()
+    infer = AsyncMock(return_value="Private answer")
+
+    def start():
+        app = create_app(
+            policy,
+            w,
+            tmp_path / "db",
+            infer=infer,
+            cipher=receiver_cipher("lab"),
+            early=True,
+            qr=True,
+        )
+        checkout = app.cleanup_ctx[-1].__self__
+        return TestClient(TestServer(app)), checkout
+
+    return start, w, infer
+
+
+async def create(c):
+    r = await c.post("/api/qr", headers=ticket, json=body)
+    assert r.status == 200
+    data = await r.json()
+    assert data["state"] == "waiting"
+    assert len(data["matrix"]) == len(data["matrix"][0])
+    return data["reference"]
+
+
+async def status(c):
+    return await (await c.get("/api/qr", headers=ticket)).json()
+
+
+def payment(w, ref):
+    common = {
+        "payment_request_id": ref,
+        "event_id": event,
+        "amount": 1,
+        "unit": policy.unit,
+        "keyset_ids": [policy.keyset],
+    }
+    item = dict(common, mints=[policy.mint], timestamp=int(time.time()))
+    w.sweep_clear_transfers.return_value = {"previewed": [item]}
+    w.get_clear_receipts.return_value = [
+        dict(common, mint=policy.mint, status="pending")
+    ]
+    w.accept_pending_clear_receipt.return_value = dict(
+        common, mint=policy.mint, accepted=True, status="OK"
+    )
+    w.get_clear_transaction_history.return_value = [
+        {
+            "source_event": event,
+            "direction": "in",
+            "operation": "accept",
+            "mint": policy.mint,
+            "unit": policy.unit,
+            "amount": 1,
+        }
+    ]
+    return item
+
+
+async def test_request_and_http_402(service):
+    start, _, infer = service
+    c, q = start()
+    async with c:
+        terms = await (await c.get("/api/terms")).json()
+        assert terms["qr"] and terms["early_reply"]
+        challenge = await c.post("/api/chat", json={"message": body["message"]})
+        assert (
+            challenge.status == 402
+            and challenge.headers["X-Cashu"] == policy.challenge()
+        )
+        assert (await c.post("/api/qr", json=body)).status == 400
+        assert (
+            await c.post("/api/qr?unit=wrong", headers=ticket, json=body)
+        ).status == 400
+        assert (
+            await c.post("/api/qr", headers=ticket, json=dict(body, price=2))
+        ).status == 409
+        ref = await create(c)
+        assert await create(c) == ref
+        assert (
+            await c.post("/api/qr", headers=ticket, json=dict(body, message="changed"))
+        ).status == 409
+        assert (
+            await c.get("/api/qr", headers={"X-Clear402-Checkout": "b" * 32})
+        ).status == 404
+        assert "matrix" not in await status(c)
+        with closing(q.connect()) as db, db:
+            row = db.execute("select * from qr_orders").fetchone()
+            assert body["message"].encode() not in row["payload"]
+            req = decode_payment_request(row["code"])
+            assert (
+                row["code"].startswith("CREQB")
+                and req.payment_id == ref
+                and req.single_use
+            )
+            assert req.transports[0].transport_type == "nostr"
+        assert not await q.dispatch()
+        infer.assert_not_called()
+
+
+async def test_match_once_and_restart(service):
+    start, w, infer = service
+    c, q = start()
+    async with c:
+        item = payment(w, await create(c))
+        w.sweep_clear_transfers.return_value = {
+            "previewed": [
+                dict(item, **change)
+                for change in (
+                    {"amount": 2},
+                    {"unit": "sat"},
+                    {"mints": ["https://other.example"]},
+                    {"keyset_ids": ["wrong"]},
+                    {"payment_request_id": "unknown"},
+                    {"timestamp": 1},
+                    {"event_id": None},
+                )
+            ]
+        }
+        assert not await q.collect()
+        assert w.sweep_clear_transfers.call_args.kwargs["preview_only"]
+        assert (await status(c))["state"] == "waiting"
+        w.sweep_clear_transfers.return_value = {
+            "previewed": [item, dict(item, event_id="d" * 64)]
+        }
+        assert await q.collect()
+        assert not await q.dispatch()
+        w.accept_pending_clear_receipt.assert_not_called()
+        w.get_clear_receipts.side_effect = [[], w.get_clear_receipts.return_value]
+        assert await q.collect()
+        assert w.sweep_clear_transfers.call_args.kwargs["event_id"] == event
+        assert (await status(c))["state"] == "paid"
+        infer.assert_not_called()
+    c, q = start()
+    async with c:
+        await asyncio.gather(q.dispatch(), q.dispatch())
+        assert (await status(c))["detail"] == "Private answer"
+        assert (await c.post("/api/qr/retry", headers=ticket)).status == 200
+        assert not await q.dispatch()
+        assert not await q.collect()
+        assert (await status(c))["detail"] == "Private answer"
+        infer.assert_awaited_once_with(body["model"], body["message"])
+        w.accept_pending_clear_receipt.assert_awaited_once_with(event)
+
+
+async def test_reconcile_same_receipt_before_inference(service):
+    start, w, infer = service
+    c, q = start()
+    async with c:
+        payment(w, await create(c))
+        await q.collect()
+        history = w.get_clear_transaction_history.return_value
+        w.get_clear_transaction_history.side_effect = [
+            [dict(history[0], amount=9)],
+            history,
+        ]
+        await q.collect()
+        assert (await status(c))["state"] == "accepting"
+        assert not await q.dispatch()
+        w.get_clear_receipts.return_value[0]["status"] = "accepted"
+        with closing(q.connect()) as db, db:
+            db.execute("update qr_orders set due=0")
+        await q.collect()
+        w.accept_pending_clear_receipt.assert_awaited_once()
+        infer.side_effect = [ClientConnectorError(None, OSError()), "Recovered"]
+        await q.dispatch()
+        assert (await status(c))["state"] == "retry"
+        await c.post("/api/qr/retry", headers=ticket)
+        await q.dispatch()
+        assert (await status(c))["detail"] == "Recovered"
+
+
+async def test_expiry_and_interrupted_dispatch(service):
+    start, w, infer = service
+    c, q = start()
+    async with c:
+        await create(c)
+        with closing(q.connect()) as db, db:
+            db.execute("update qr_orders set created=created-?", (WINDOW + GRACE + 1,))
+        assert not await q.collect()
+        assert (await status(c))["state"] == "expired"
+        w.sweep_clear_transfers.assert_not_called()
+        with closing(q.connect()) as db, db:
+            db.execute("update qr_orders set state='running'")
+    c, q = start()
+    async with c:
+        await c.post("/api/qr/retry", headers=ticket)
+        assert (await status(c))["state"] == "review"
+        assert not await q.dispatch()
+        infer.assert_not_called()

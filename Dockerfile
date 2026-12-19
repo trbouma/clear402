@@ -4,10 +4,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     git build-essential autoconf automake libtool pkg-config libffi-dev ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /build
-RUN python -m venv /opt/venv
-COPY pyproject.toml ./
+RUN python -m pip install --no-cache-dir poetry==1.8.2 && python -m venv /opt/venv
+ENV VIRTUAL_ENV=/opt/venv PATH="/opt/venv/bin:$PATH" POETRY_NO_INTERACTION=1
+COPY pyproject.toml poetry.lock ./
+RUN poetry check --lock && poetry install --only main --no-root --no-ansi
 COPY clear402 ./clear402
-RUN /opt/venv/bin/pip install --no-cache-dir . && /opt/venv/bin/pip check
+RUN poetry build --format wheel && python -m pip install --no-deps dist/*.whl && python -m pip check
 
 FROM python:3.12-slim-bookworm
 ENV PATH="/opt/venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \

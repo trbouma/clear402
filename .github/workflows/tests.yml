@@ -14,15 +14,21 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install '.[test]' ruff
-      - run: ruff check .
-      - run: python -m pytest -q
+      - run: python -m pip install poetry==1.8.2
+      - run: poetry check --lock
+      - run: poetry install --no-interaction
+      - run: poetry run ruff check .
+      - run: poetry run python -m pytest -q
       - run: CLEAR402_RELAY=wss://relay.example docker compose config --quiet
       - run: docker build -t clear402:test .
       - name: Check packaged runtime without wallet access
         run: |
           docker run --rm --read-only --tmpfs /tmp clear402:test python -c '
-          import os, clear402
+          import os, clear402, clear402.qr
+          from importlib.util import find_spec
+          from shutil import which
+          assert which("clear402") and which("clear402-client")
+          assert all(find_spec(name) is None for name in ("poetry", "pytest", "ruff", "mkdocs"))
           from acorn.acorn import Acorn
           from pathlib import Path
           assert os.getuid() != 0

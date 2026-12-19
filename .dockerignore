@@ -1,5 +1,6 @@
 **
 !pyproject.toml
+!poetry.lock
 !clear402/
 !clear402/*.py
 !clear402/chat.html
