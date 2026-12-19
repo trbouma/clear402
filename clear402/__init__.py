@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
+from .admin import admin_handler
 from .routes import Policy as Policy
 from .routes import load_routes
 from .settlement import SettlementQueue, fingerprint, matches, receiver_cipher
@@ -307,7 +308,8 @@ def create_app(
                     except Exception:  # noqa: BLE001 - keep upstream errors private
                         return reply(
                             502,
-                            "Model unavailable. Payment not attempted. Keep your token and retry.",
+                            "The AI model is asleep. Clear402 didn’t consume your token. "
+                            "You can copy it back into your wallet.",
                         )
                 # The service lock serializes requests. Bind only after a
                 # successful result so model failures leave the token usable.
@@ -541,6 +543,11 @@ def create_app(
 
     app.on_response_prepare.append(headers)
     app.router.add_get("/api/settlement", payment_status)
+    mode_label = "Preview" if preview else "Scripted replies" if paid_stub else "Ollama"
+    app.router.add_get(
+        "/admin",
+        admin_handler(routes, describe, wallet, wallet_lock, mode_label, early),
+    )
     app.router.add_get("/health", health)
     app.router.add_get("/info", info)
     app.router.add_get("/logo.svg", logo)

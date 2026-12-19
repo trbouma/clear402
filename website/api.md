@@ -20,6 +20,7 @@ disables redirects. The retry header extends the [NUT-24 flow](https://github.co
 
 | Endpoint | Purpose |
 | --- | --- |
+| GET /admin | Public, read-only overview of accepted CMUs, model routes, prices, confirmed receipts and spendable balances |
 | GET /health | Local gateway status and version |
 | GET /info | Public capabilities and configured routes |
 | GET /api/terms | Price, model, identity and challenge |

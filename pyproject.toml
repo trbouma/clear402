@@ -26,4 +26,4 @@ clear402-client = "clear402.client:main"
 packages = ["clear402"]
 
 [tool.setuptools.package-data]
-clear402 = ["chat.html", "logo.svg"]
+clear402 = ["chat.html", "admin.html", "logo.svg"]

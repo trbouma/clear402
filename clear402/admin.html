@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clear402 · Service overview</title>
+<link rel="icon" href="logo.svg">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f8f9f6;color:#172f2a;font:16px/1.5 system-ui,sans-serif}
+header,.brand,.heading,.meta{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{padding:16px 5%;background:white;border-bottom:1px solid #dee6df}
+.brand{line-height:1.25;font-size:20px;letter-spacing:-.7px}
+.brand span{display:block;color:#486862;letter-spacing:.09em;font-size:11px;text-transform:uppercase}
+a,summary{color:#09634e;cursor:pointer}a{font-size:14px;font-weight:600;text-underline-offset:3px}
+header a{margin-left:auto}
+main{max-width:1110px;margin:auto;padding:44px 24px}
+.heading,.meta{justify-content:space-between}
+h1{margin:0;font-size:clamp(26px,4vw,36px);letter-spacing:-.04em}
+h2{font-size:19px;margin:0}
+.badge{background:#def3e9;color:#105841;border-radius:30px;padding:7px 13px;font-size:13px;font-weight:600}
+p,.meta,footer,small{color:#506660;font-size:14px}
+p{margin:8px 0 32px}
+section{background:white;border:1px solid #d7e3dd;border-radius:16px;overflow:hidden}
+section .heading{padding:20px}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:18px 14px;border-top:1px solid #e2eae5}
+thead th{background:#eff4f0;font-size:13px;padding-block:11px;color:#415951}
+th:first-child,td:nth-child(2),th:nth-child(2){text-align:left}
+th:first-child{width:30%;padding-left:20px}td:last-child,th:last-child{padding-right:20px}
+td:nth-child(5){font-weight:700;color:#087657;font-size:17px}
+summary{font-size:15px}
+code,small{display:block;font-weight:400;overflow-wrap:anywhere}
+code{color:#526862;font-size:12px;margin:4px 0;max-width:270px}
+details[open]{margin-bottom:12px}small{margin-top:8px}
+.meta{padding:15px 20px;border-top:1px solid #dee6df}
+footer{max-width:820px;margin-top:22px}footer b{color:#284941}
+a:focus-visible,summary:focus-visible{outline:3px solid #bf6030;outline-offset:2px}
+@media(max-width:820px){
+main{padding:24px 14px}thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+table,tbody,tr,th,td{display:block}
+tr{padding:14px 18px;border-top:1px solid #dee6df}
+th:first-child,td,td:last-child{width:auto;padding:4px 0;border:0}
+td,td:nth-child(2){display:flex;justify-content:space-between;gap:12px;text-align:right;overflow-wrap:anywhere}
+td:before{content:attr(data-label);color:#506660;font-weight:400;font-size:14px;white-space:nowrap}
+}
+</style>
+</head>
+<body>
+<header><div class="brand"><img src="logo.svg" width="38" height="38" alt=""><strong>Clear402<span>Mainstay family</span></strong></div><a href="./">← Agent chat</a></header>
+<main>
+<div class="heading"><h1>Service overview</h1><span class="badge">$mode · $timing</span></div>
+<p>Public, read-only view of the Safebox-Acorn receiving wallet. Expand a currency to see its mint and keyset.</p>
+<section>
+<div class="heading"><h2>Accepted CMUs ($count)</h2><a href="admin">Refresh</a></div>
+<table aria-label="Accepted currencies, configured models and wallet totals">
+<thead><tr><th>Currency</th><th>Model</th><th>Per request</th><th>Receipts</th><th>Collected</th><th>Spendable</th></tr></thead>
+<tbody>$rows</tbody>
+</table>
+<div class="meta"><span>$status</span><span>Refresh interval · 30 seconds</span></div>
+</section>
+<footer><b>Collected</b> counts units from confirmed receipts in the wallet journal, including any later spent or redeemed. <b>Spendable</b> shows the current balance. Pending payments are excluded. Each row uses its own currency.</footer>
+</main>
+</body>
+</html>

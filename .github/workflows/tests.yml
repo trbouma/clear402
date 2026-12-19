@@ -26,6 +26,6 @@ jobs:
           from acorn.acorn import Acorn
           from pathlib import Path
           assert os.getuid() != 0
-          for name in ("chat.html", "logo.svg"):
+          for name in ("chat.html", "admin.html", "logo.svg"):
               assert Path(clear402.__file__).with_name(name).is_file()
           '

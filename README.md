@@ -19,6 +19,16 @@ Build the documentation with `python -m pip install -r requirements-docs.txt`
 and `mkdocs build --strict`. GitHub Actions publishes the docs on main and
 checks the application image separately.
 
+## Public admin page
+
+Open `/admin` from the chat for a read-only view of configured models, prices
+and wallet collections. The page groups confirmed Acorn receipts and current
+balances by exact mint, CMU and keyset. It counts each receipt once, including
+payments made before this page was added. Collection history covers the
+receipts retained in the wallet. Reload to refresh after 30 seconds.
+The page shows the last successful snapshot or dashes on a wallet error.
+Restrict this path at the proxy if these totals should be private.
+
 ## Refresh an existing Docker deployment
 
 Run `./refresh-app.sh` in the deployment checkout. It pulls fast-forward

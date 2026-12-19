@@ -163,14 +163,29 @@ async def test_release_only_after_matching_receipt(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_timeout_before_payment(tmp_path):
+@pytest.mark.parametrize("failure", [TimeoutError, ConnectionRefusedError])
+@pytest.mark.parametrize("early", [False, True])
+async def test_asleep_before_payment(tmp_path, failure, early):
+    from clear402.settlement import receiver_cipher
+
     w = wallet()
-    infer = AsyncMock(side_effect=TimeoutError())
+    infer = AsyncMock(side_effect=failure())
     for _ in range(2):
-        app = create_app(policy, w, tmp_path / "db", infer=infer)
+        app = create_app(
+            policy,
+            w,
+            tmp_path / "db",
+            infer=infer,
+            early=early,
+            cipher=receiver_cipher("test") if early else None,
+        )
         async with TestClient(TestServer(app)) as c:
             r = await c.post("/api/chat", json={"message": "hi"}, headers=headers())
             assert r.status == 502
+            assert (await r.json())["detail"] == (
+                "The AI model is asleep. Clear402 didn’t consume your token. "
+                "You can copy it back into your wallet."
+            )
     assert infer.await_count == 2
     w.stage_pasted_clear_token.assert_not_awaited()
     w.accept_pending_clear_receipt.assert_not_awaited()
