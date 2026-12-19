@@ -29,8 +29,38 @@ disables redirects. The retry header extends the [NUT-24 flow](https://github.co
 | GET /api/paid | Paid test returning fixed content |
 
 Use the same `unit` and URL-encoded `mint` query parameters on terms and
-paid requests. Omitting both selects the default route. Each question is
-independent. Ollama receives the current question and a system instruction.
+paid requests. Omitting both selects the default route. Each question requires a separate payment.
+Without a history field, Ollama receives the current question and a system
+instruction as before.
+
+## Conversation history
+
+For a follow-up, add an optional `history` array to the JSON body of
+`POST /api/chat`, `POST /api/qr` or `POST /api/qr/lightning`. Keep the
+usual pricing and model fields for QR orders. For example, a direct token
+request could use this body.
+
+```json
+{
+  "message": "Which country is it in?",
+  "history": [
+    {"question": "Name a city on the Rideau Canal.", "answer": "Ottawa."}
+  ]
+}
+```
+
+Send complete pairs, oldest first. Each question is limited to 500 characters.
+`GET /api/terms` advertises `history_turns` (default 4) and `history_chars`
+(6,000 across previous questions and answers). Only the gateway sets the
+system instruction and assigns user and assistant roles. History is
+client-supplied context and carries no proof of payment.
+
+Omit history or send an empty array to preserve the original retry identity.
+On a paid retry keep the same pairs in the same order. A changed history
+conflicts with an already bound token or checkout. QR orders save the
+original prompt and context together under encryption until completion
+or expiry. Checkout status never returns the history. The gateway does
+not look up previous chats to supply context.
 
 ## Payment timing
 

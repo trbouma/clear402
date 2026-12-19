@@ -10,39 +10,50 @@ title: Clear402
 
 <p class="clear-tagline">One question. One payment. A model you choose.</p>
 
-<p class="clear-intro">Pay for a single AI request with Clear Mint Notes. The chat shows the issuer, price and model before you decide to spend.</p>
+<p class="clear-intro">Ask a question, review the price and pay with Bitcoin Lightning or Clear credits.</p>
 
-[Run with Docker](deployment.md){ .md-button .md-button--primary }
-[Choose a mint](routes.md){ .md-button }
+[Open the chat](https://compute.safebox.dev/){ .md-button .md-button--primary }
+[Run with Docker](deployment.md){ .md-button }
 [Explore the API](api.md){ .md-button }
 
 </section>
 
-## From a question to an answer
+## Three ways to pay
+
+Press **Send** to see the payment options. Review the price and choose one
+method. You can still cancel before paying.
 
 <div class="clear-grid" markdown>
 <div class="clear-card" markdown>
 
-### 1. Review the price
+### Lightning
 
-Choose a route and ask a question. HTTP 402 tells your wallet which unit and amount the gateway accepts.
+Pay **21 sats** per question. Scan the invoice with your Bitcoin Lightning wallet.
 
-</div>
-<div class="clear-card" markdown>
-
-### 2. Pay with Mint Notes
-
-When [QR checkout](deployment.md#oakgate-qr-checkout) is available, scan the code with OakGate Wallet and approve once. You can also paste an exact-price token or, when [Lightning](deployment.md#lightning-checkout) is enabled, scan a 21-sat invoice with your Lightning wallet.
+[Pay in sats](payments.md#lightning)
 
 </div>
 <div class="clear-card" markdown>
 
-### 3. Receive the answer
+### OakGate Wallet
 
-Keep the chat open. A confirmed QR payment starts your question automatically. For pasted tokens, the operator can enable early replies while payment settles.
+Spend **one Clear credit** on the pilot. Select your credit type and scan the code in OakGate.
+
+[Use a credit](payments.md#oakgate-wallet)
+
+</div>
+<div class="clear-card" markdown>
+
+### Direct token
+
+Paste an **exact-price token** in the chat or have your app send it over HTTP 402.
+
+[Use a token](payments.md#direct-token-payment)
 
 </div>
 </div>
+
+Keep the chat open for your answer. [Paid but still waiting?](payments.md#paid-but-still-waiting)
 
 Clear402 is an experimental application in the [Mainstay family](family.md).
 The issuer controls the Mint Notes. The gateway operator sets the price and

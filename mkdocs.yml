@@ -1,5 +1,5 @@
 site_name: Clear402
-site_description: Pay for individual AI requests with Clear Mint Notes.
+site_description: Pay for one AI request at a time with Lightning or Clear credits.
 site_url: https://trbouma.github.io/clear402/
 repo_url: https://github.com/trbouma/clear402
 repo_name: trbouma/clear402
@@ -36,6 +36,7 @@ theme:
 
 nav:
   - Home: index.md
+  - Three ways to pay: payments.md
   - Docker deployment: deployment.md
   - Beelink and VPN: beelink.md
   - Mint and model routes: routes.md

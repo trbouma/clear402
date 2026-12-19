@@ -1,8 +1,10 @@
 # Clear402
 
-A Mainstay family HTTP 402 pilot for a service that accepts Clear Mint Notes through
-a dedicated Safebox-Acorn receiving wallet. The service needs no mint secrets,
-operator credentials or access to Clear's database.
+Clear402 is a Mainstay family HTTP 402 pilot for paying per AI request.
+It accepts Lightning and Clear Mint Notes through a dedicated Safebox-Acorn
+receiving wallet. The gateway needs no mint secrets or treasury credentials.
+
+[Milestone 001 · Three ways to pay](docs/001-three-ways-to-pay.md) · [Visitor guide](website/payments.md)
 
 ## Docker deployment
 
@@ -166,7 +168,25 @@ The regular clear402 server also serves the chat at / with manual token
 entry. Only the disposable launcher provides a one-time demo wallet handoff.
 POST /api/chat takes a JSON message of up to 500 characters. Each new
 message receives a 402 challenge. Confirm the displayed price to send that question to the configured Ollama server. The request hash binds the text, route, policy and retry
-ID. Retry uncertain payments in the same tab. Each request sends only the current question and a fixed system instruction.
+ID. Retry uncertain payments in the same tab.
+
+## Conversational memory
+
+In Ollama mode the chat remembers up to four recent question-and-answer
+pairs in this tab, with a combined limit of 6,000 characters. Each follow-up
+still costs one request. Switch payment methods within the same route to
+continue a conversation. **New Chat** clears the tab’s conversation and
+spending display. Changing routes starts fresh.
+
+The browser uses session storage so recent exchanges survive a reload.
+It sends the context with a token payment or when creating a QR order.
+The gateway includes it in the existing encrypted pending QR payload for
+recovery. Saved answers and payment records follow the existing retention
+rules. Clearing the tab does not delete those records.
+
+Set `CLEAR402_HISTORY_TURNS` from 0 to 8 before startup. The default is 4
+and 0 disables memory. Preview and paid-stub modes use scripted replies.
+See the [optional API field](website/api.md#conversation-history).
 
 ## Model routing
 

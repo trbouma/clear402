@@ -14,6 +14,7 @@ import qrcode
 from acorn.payment_request import decode_payment_request
 from aiohttp import ClientConnectorError, web
 
+from . import conversation
 from . import lightning as ln
 from .routes import Policy
 from .settlement import matches
@@ -66,8 +67,10 @@ class Checkout:
         infer,
         stub,
         lightning_mint="",
+        history_turns=conversation.DEFAULT_TURNS,
     ):
         self.database = database
+        self.history_turns = history_turns
         self.wallet = wallet
         self.lock = wallet_lock
         self.cipher = cipher
@@ -128,7 +131,10 @@ class Checkout:
                 return web.json_response({**result, "state": "review"})
             result["seconds"] = max(0, remaining)
             if show and remaining > 0:
-                result["message"] = self.read(row["id"], row["payload"])
+                prompt = self.read(row["id"], row["payload"])
+                result["message"] = (
+                    prompt["message"] if isinstance(prompt, dict) else prompt
+                )
                 result["matrix"] = matrix(
                     row["code"].upper() if "lightning_sats" in result else row["code"]
                 )
@@ -140,6 +146,9 @@ class Checkout:
         key = checkout_key(request)
         try:
             data = await request.json()
+            history = conversation.validate_history(
+                data.pop("history", []), self.history_turns
+            )
             message = data["message"].strip()
             message.encode("utf-8")
             if not 1 <= len(message) <= 500:
@@ -157,14 +166,17 @@ class Checkout:
             "model": "Scripted reply" if self.stub else model,
         }:
             raise web.HTTPConflict()
+        # Keep legacy string payloads for single questions. An encrypted object
+        # freezes contextual follow-ups through restarts and paid retries.
+        prompt = {"message": message, "history": history} if history else message
         if lightning:
             if self.lightning.creating.locked():
                 raise web.HTTPTooManyRequests()
             async with self.lightning.creating:
-                return await self.reserve(key, policy, message, model, lightning=True)
-        return await self.reserve(key, policy, message, model, lightning=False)
+                return await self.reserve(key, policy, prompt, model, lightning=True)
+        return await self.reserve(key, policy, prompt, model, lightning=False)
 
-    async def reserve(self, key, policy, message, model, *, lightning):
+    async def reserve(self, key, policy, prompt, model, *, lightning):
         terms = json.dumps(asdict(policy))
         with closing(self.connect()) as db, db:
             row = db.execute("SELECT * FROM qr_orders WHERE id=?", (key,)).fetchone()
@@ -175,7 +187,7 @@ class Checkout:
                     or row["model"] != model
                     or row["stub"] != self.stub
                     or not row["payload"]
-                    or self.read(key, row["payload"]) != message
+                    or self.read(key, row["payload"]) != prompt
                 ):
                     raise web.HTTPConflict()
                 return self.response(row, show=True)
@@ -233,7 +245,7 @@ class Checkout:
                         model,
                         self.stub,
                         code,
-                        self.seal(key, message),
+                        self.seal(key, prompt),
                     ),
                 )
                 if lightning:
@@ -455,9 +467,13 @@ class Checkout:
                     return False
             key = row["id"]
             try:
-                message = self.read(key, row["payload"])
+                prompt = self.read(key, row["payload"])
+                message = prompt["message"] if isinstance(prompt, dict) else prompt
+                history = prompt["history"] if isinstance(prompt, dict) else []
                 async with asyncio.timeout(95):
-                    answer = await self.infer(row["model"], message)
+                    answer = await conversation.respond(
+                        self.infer, row["model"], message, history
+                    )
                 if not isinstance(answer, str) or not answer.strip():
                     raise ValueError
                 encoded = self.seal("answer:" + key, answer)

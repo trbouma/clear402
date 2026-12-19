@@ -113,6 +113,19 @@ invoices out of logs. Finish open orders before disabling the feature.
 If payment was sent but the answer is missing, keep the reference and
 reconcile the mint quote and wallet history before paying again.
 
+## Conversation limits
+
+`CLEAR402_HISTORY_TURNS` sets the maximum number of prior exchanges in
+Ollama mode. Choose 0 to disable memory, or 1 through 8 to enable it.
+The default is 4. Prior text is also limited to 6,000 characters. The
+browser drops older exchanges first and shortens an oversized latest
+answer for context. Allow JSON request bodies up to 96 KiB at the proxy
+for escaped Unicode. Keep request bodies out of logs. The original
+payment token and question limits still apply.
+
+No database migration is needed. Finish outstanding checkouts before
+rolling back to a gateway that only understands single-question prompts.
+
 ## Early chat replies
 
 Set `CLEAR402_EARLY_REPLY=1` in the deployment's `.env` and recreate

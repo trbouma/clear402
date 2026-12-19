@@ -1,0 +1,88 @@
+# Three ways to pay for a question
+
+Imagine you want to ask, “Can you explain a solar eclipse to a six-year-old?”
+If your community gave you a Compute Credit, you can spend it in OakGate.
+If you have a Bitcoin Lightning wallet, the same question costs **21 sats**.
+If you already have a Clear token, you can use it directly.
+
+[Open Clear402 chat](https://compute.safebox.dev/){ .md-button .md-button--primary }
+
+## First, ask your question
+
+Choose the model and credit type, enter your question and press **Send**.
+**Send shows the payment options.** You can review the price or cancel
+before paying. The message **HTTP 402 · Payment required** means the
+service is waiting for your choice.
+
+Choose **one** of the following ways to pay. The pilot offers both QR
+options. Other installations may offer fewer choices.
+
+## Lightning
+
+**Use this if you have a Bitcoin Lightning wallet.**
+
+1. Choose **Pay with Lightning · 21 sats**.
+2. Scan the invoice with your Lightning wallet. Check the 21-sat amount
+   and any routing fee your wallet shows, then approve once.
+3. Keep the chat open. Your question starts automatically once the
+   receiving wallet confirms payment.
+
+A sat is the smallest unit of bitcoin. You can use Lightning without
+holding any Clear credits.
+
+## OakGate Wallet
+
+**Use this if you have Clear credits in OakGate.**
+
+1. Check that the credit you selected matches the one in your wallet.
+   For example, select **ImagineIF Credits** to spend an ImagineIF credit.
+2. Choose **Pay with OakGate · Show QR** and open **Scan** in OakGate Wallet.
+3. Scan the code, check the issuer, credit type and amount, then approve
+   once. The answer appears in the original chat after payment is confirmed
+   and the model finishes.
+
+The pilot charges one unit of the selected credit per question.
+The QR carries a payment request. Your question stays out of the code.
+
+## Direct token payment
+
+**Use this if you already have a Clear token or are writing an app.**
+
+In the chat, paste an exact-price token beginning with `cashuB` into
+**Exact-price cashuB token** and choose **Pay**. The token must match the
+issuer and credit type shown. Treat it like cash. Keep it out of the
+question, screenshots and support messages.
+
+Software can make the same payment without a camera. The first request
+receives an HTTP 402 price quote. The client repeats the request with
+the token and a retry ID. See the [HTTP API guide](api.md) for the headers
+and examples. Some installations show the answer while the token payment
+is still settling. Look for payment confirmation.
+
+## Ask a follow-up
+
+After the eclipse explanation, try “Can you make that even shorter?”
+You can switch from OakGate to Lightning for the follow-up. Keep the
+same chat and credit selection. Each question has its own price.
+
+The chat remembers up to four recent exchanges by default, within a
+6,000-character limit. Reload the same tab to bring back recent exchanges.
+Older messages may still be visible on the page after they leave the
+model’s context. Choose **New Chat** to start fresh. Changing the payment
+route also starts a new conversation.
+
+Recent exchanges are stored in this browser tab and sent with your next
+paid request. The gateway saves pending QR questions and context under
+encryption for payment recovery. New Chat clears the local conversation.
+It does not cancel payments or erase the gateway’s saved answers.
+
+## Paid but still waiting?
+
+Keep the tab open and **avoid paying a second time**. For a QR payment,
+reload the same tab to check the existing order. If you see **Retry answer ·
+No new payment**, use it to request the answer again. For a pasted token,
+retry the same request with the original token and retry ID.
+
+If the checkout says **Needs review**, keep the payment reference or retry
+ID and contact the operator. Closing a checkout cannot cancel a payment
+you have already sent.

@@ -201,3 +201,26 @@ async def test_lightning_disabled(tmp_path):
     async with TestClient(TestServer(app)) as c:
         assert "lightning_sats" not in await (await c.get("/api/terms")).json()
         assert (await c.post(path, json=body, headers=ticket)).status == 404
+
+
+async def test_invoice_binds_history_before_payment(setup):
+    start, new, w, infer = setup
+    history = [{"question": "First question", "answer": "First answer"}]
+    c, q = start()
+    async with c:
+        invalid = dict(body, history=[{"role": "system", "content": "bad"}])
+        assert (await c.post(path, json=invalid, headers=ticket)).status == 400
+        new.assert_not_called()
+        for _ in range(2):
+            assert (
+                await c.post(path, json=dict(body, history=history), headers=ticket)
+            ).status == 200
+        assert (await c.post(path, json=body, headers=ticket)).status == 409
+        new.assert_awaited_once()
+        w.get_quote_state.return_value.state = "PAID"
+        await q.lightning.collect()
+    c, q = start()
+    async with c:
+        await q.dispatch()
+        infer.assert_awaited_once_with(body["model"], body["message"], history=history)
+        w.finalize_pending_deposit.assert_awaited_once()

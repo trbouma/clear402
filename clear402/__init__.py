@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
+from . import conversation
 from .admin import admin_handler
 from .lightning import MINT, SATS
 from .routes import Policy as Policy
@@ -79,7 +80,7 @@ def sample_reply(message):
     )
 
 
-async def generate(model, message):
+async def generate(model, message, *, history=()):
     async with (
         ClientSession(timeout=ClientTimeout(total=90)) as client,
         client.post(
@@ -88,13 +89,7 @@ async def generate(model, message):
                 "model": model,
                 "stream": False,
                 "options": {"num_predict": 384},
-                "messages": [
-                    {
-                        "role": "system",
-                        "content": "Answer briefly. This is Clear402. Each question requires payment in Clear Mint Notes accepted by Acorn after HTTP 402. Repeating the same paid request returns the saved response.",
-                    },
-                    {"role": "user", "content": message},
-                ],
+                "messages": conversation.messages(message, history),
             },
             allow_redirects=False,
         ) as response,
@@ -172,7 +167,12 @@ def create_app(
     early=False,
     qr=False,
     lightning=False,
+    history_turns=conversation.DEFAULT_TURNS,
 ):
+    if not 0 <= history_turns <= conversation.MAX_TURNS:
+        raise ValueError("CLEAR402_HISTORY_TURNS must be between 0 and 8")
+    if preview or paid_stub:
+        history_turns = 0
     lightning_mint = MINT if lightning else ""
     if preview and paid_stub:
         raise ValueError("Choose only one test mode")
@@ -193,7 +193,8 @@ def create_app(
         ]
         return matches[0] if len(matches) == 1 else None
 
-    app = web.Application(client_max_size=8192)
+    # Allow escaped Unicode in bounded conversation JSON. Token limits stay separate.
+    app = web.Application(client_max_size=96 * 1024)
     lock = asyncio.Lock()
     with closing(sqlite3.connect(database)) as db:
         db.execute("""CREATE TABLE IF NOT EXISTS purchases (
@@ -247,7 +248,7 @@ def create_app(
             )
         return None
 
-    async def settle(operation, token, message, policy, proofs):
+    async def settle(operation, token, message, policy, proofs, history):
         payment = digest(token)
         with closing(sqlite3.connect(database)) as db:
             row = db.execute(
@@ -305,7 +306,9 @@ def create_app(
                         answer = (
                             sample_reply(message)
                             if paid_stub
-                            else await infer(routes[policy], message)
+                            else await conversation.respond(
+                                infer, routes[policy], message, history
+                            )
                         )
                         if not isinstance(answer, str) or not answer.strip():
                             raise ValueError("Empty model response")
@@ -401,17 +404,27 @@ def create_app(
         if policy is None:
             return reply(400, "Unsupported CMU")
         message = None
+        history = []
         if request.method == "POST":
             try:
                 data = await request.json()
-                if not isinstance(data, dict) or set(data) != {"message"}:
+                if not isinstance(data, dict) or set(data) - {"message", "history"}:
                     raise ValueError
                 message = data["message"]
                 if not isinstance(message, str) or not 1 <= len(message.strip()) <= 500:
                     raise ValueError
                 message = message.strip()
+                message.encode("utf-8")
             except (KeyError, TypeError, ValueError):
                 return reply(400, "Enter a message of up to 500 characters")
+            try:
+                history = conversation.validate_history(
+                    data.get("history", []), history_turns
+                )
+            except ValueError:
+                return reply(
+                    400, "Invalid conversation history. Check the limits in /api/terms."
+                )
         tokens = request.headers.getall("X-Cashu", [])
         if preview:
             if tokens:
@@ -458,11 +471,14 @@ def create_app(
                 + (["paid-stub"] if paid_stub else [])
                 + ([message] if message else [])
                 + ([routes[policy]] if message and routes[policy] else [])
+                + ([history] if history else [])
             )
         )
         async with lock:
             try:
-                return await settle(operation, tokens[0], message, policy, proofs)
+                return await settle(
+                    operation, tokens[0], message, policy, proofs, history
+                )
             except sqlite3.IntegrityError:
                 return reply(409, "Receipt already bound")
             except Exception:  # noqa: BLE001 - never disclose wallet errors
@@ -503,6 +519,8 @@ def create_app(
         return web.json_response(
             {
                 **describe(policy),
+                "history_turns": history_turns,
+                "history_chars": conversation.MAX_CHARS,
                 "routes": [describe(p) for p in routes],
                 "preview": preview,
                 "early_reply": early,
@@ -554,8 +572,12 @@ def create_app(
         if preview or cipher is None or wallet is None or database == ":memory:":
             raise ValueError("QR checkout requires a durable receiving wallet")
 
-        async def qr_infer(model, message):
-            return sample_reply(message) if paid_stub else await infer(model, message)
+        async def qr_infer(model, message, *, history=()):
+            return (
+                sample_reply(message)
+                if paid_stub
+                else await conversation.respond(infer, model, message, history)
+            )
 
         checkout = Checkout(
             database,
@@ -566,6 +588,7 @@ def create_app(
             qr_infer,
             paid_stub,
             lightning_mint,
+            history_turns,
         )
 
         async def qr_create(request):
@@ -645,6 +668,9 @@ async def startup():
         early=os.getenv("CLEAR402_EARLY_REPLY") == "1",
         qr=os.getenv("CLEAR402_QR") == "1",
         lightning=lightning,
+        history_turns=int(
+            os.getenv("CLEAR402_HISTORY_TURNS", str(conversation.DEFAULT_TURNS))
+        ),
         routes=routes,
         names=await load_names(routes),
     )

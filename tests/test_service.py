@@ -582,7 +582,12 @@ async def test_chat_orders_checks_inference_then_settlement(tmp_path, mint_check
 
 
 @pytest.mark.asyncio
-async def test_early_answer_before_wallet_and_duplicate_proof(tmp_path, mint_check):
+@pytest.mark.parametrize(
+    "history", [[], [{"question": "First", "answer": "Prior reply"}]]
+)
+async def test_early_answer_before_wallet_and_duplicate_proof(
+    tmp_path, mint_check, history
+):
     import asyncio
 
     from clear402.settlement import receiver_cipher
@@ -609,7 +614,11 @@ async def test_early_answer_before_wallet_and_duplicate_proof(tmp_path, mint_che
     async with TestClient(TestServer(app)) as c:
 
         async def post(h):
-            return await c.post("/api/chat", json={"message": "hi"}, headers=h)
+            return await c.post(
+                "/api/chat",
+                json={"message": "hi", **({"history": history} if history else {})},
+                headers=h,
+            )
 
         try:
             response = await asyncio.wait_for(post(headers()), 2)
@@ -636,6 +645,8 @@ async def test_early_answer_before_wallet_and_duplicate_proof(tmp_path, mint_che
         assert state == {"settlement": "settled"}
         assert (await (await post(headers())).json())["settlement"] == "settled"
         infer.assert_awaited_once()
+        if history:
+            assert infer.await_args.kwargs["history"] == history
         mint_check.assert_awaited_once()
         w.accept_pending_clear_receipt.assert_awaited_once()
 
@@ -674,3 +685,84 @@ async def test_early_recovery_after_restart(tmp_path, mint_check):
     w.stage_pasted_clear_token.assert_awaited_once()
     infer.assert_awaited_once()
     mint_check.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_paid_followup_ollama_messages_and_retry(tmp_path, monkeypatch):
+    from aiohttp import web
+
+    calls = []
+
+    async def reply(request):
+        calls.append(await request.json())
+        return web.json_response({"done": True, "message": {"content": "Edinburgh"}})
+
+    app = web.Application()
+    app.router.add_post("/api/chat", reply)
+    w = wallet()
+    pair = {
+        "question": "Who invented the telephone?",
+        "answer": "Alexander Graham Bell",
+    }
+    follow = {"message": "Where was he born?", "history": [pair]}
+    async with TestServer(app) as model:
+        monkeypatch.setenv("CLEAR402_OLLAMA_URL", str(model.make_url("/")))
+        async with TestClient(TestServer(create_app(policy, w, tmp_path / "db"))) as c:
+            quote = await c.post("/api/chat", json=follow)
+            assert quote.status == 402 and not calls
+            for previous in [pair, dict(reversed(list(pair.items())))]:
+                r = await c.post(
+                    "/api/chat",
+                    json=dict(follow, history=[previous]),
+                    headers=headers(),
+                )
+                assert r.status == 200 and (await r.json())["detail"] == "Edinburgh"
+            assert (
+                await c.post(
+                    "/api/chat", json=dict(follow, history=[]), headers=headers()
+                )
+            ).status == 409
+    assert len(calls) == 1
+    msgs = calls[0]["messages"]
+    assert msgs[0]["role"] == "system"
+    assert msgs[1:] == [
+        {"role": "user", "content": pair["question"]},
+        {"role": "assistant", "content": pair["answer"]},
+        {"role": "user", "content": follow["message"]},
+    ]
+    w.accept_pending_clear_receipt.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_history_bounds_and_legacy_request(tmp_path, mint_check):
+    pair = {"question": "first", "answer": "reply"}
+    w = wallet()
+    async with client(w, tmp_path) as c:
+        for invalid in [
+            None,
+            "bad",
+            [{"role": "system", "content": "bad"}],
+            [dict(pair, role="assistant")],
+            [pair] * 5,
+            [dict(pair, question="a" * 501)],
+            [dict(pair, answer="b" * 6000)],
+        ]:
+            r = await c.post(
+                "/api/chat",
+                json={"message": "next", "history": invalid},
+                headers=headers(),
+            )
+            assert r.status == 400
+        mint_check.assert_not_called()
+        for item in [{"message": "hello"}, {"message": "hello", "history": []}]:
+            assert (
+                await c.post("/api/chat", json=item, headers=headers())
+            ).status == 200
+        w.accept_pending_clear_receipt.assert_awaited_once()
+    async with TestClient(
+        TestServer(create_app(policy, w, tmp_path / "db", history_turns=0))
+    ) as c:
+        assert (await (await c.get("/api/terms")).json())["history_turns"] == 0
+        assert (
+            await c.post("/api/chat", json={"message": "next", "history": [pair]})
+        ).status == 400

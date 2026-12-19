@@ -30,11 +30,14 @@ footer{justify-content:space-between}#status{font-size:14px;color:#705318;margin
 #qrpanel canvas{width:min(100%,336px);height:auto;image-rendering:pixelated;display:block;margin:10px auto}
 #qrpanel p{margin:6px auto;max-width:42ch}#qrpanel small{display:block;margin-bottom:10px}
 #qrleave{background:transparent;color:#22604e;border:1px solid #bbd2c7}
+#memory{justify-content:space-between;margin-top:12px}
+#newchat{padding:6px 12px;background:white;border:1px solid #bbd2c7;color:#22604e;white-space:nowrap}
 [hidden]{display:none!important}@media(max-width:520px){main{padding:20px 14px}h1{font-size:22px}.agent{max-width:100%}header{font-size:18px}.pill{padding:6px 9px}header small{font-size:12px}}
 </style>
 <header><img class="logo" src="logo.svg" alt=""><strong>Clear402<span>Mainstay family</span></strong><a href="health" id="health">Gateway status</a><a href="admin">Admin</a><a href="info">Routes</a><a href="https://trbouma.github.io/clear402/">Docs</a><small id="balance">Checking mode…</small></header>
 <main><section><div><h1>Agent chat</h1><small><span id="provider">Gateway</span> · <span id="model">Loading…</span></small></div><span class="pill" id="price">Loading price…</span></section>
 <label id="chooser" hidden>Payment route · changing routes starts a new chat<select id="routes"></select></label>
+<div class="row" id="memory" hidden><small id="context"></small><button id="newchat">New Chat</button></div>
 <div id="log" aria-live="polite"><div class="agent">Ask a question. Review the price before continuing.</div>
 <div id="ideas"><button>How does 402 work?</button><button>Write a short haiku</button><button>Can I pay twice?</button></div></div>
 <div id="gate" hidden><b>HTTP 402 · Payment required</b><small id="terms"></small><details><summary>Mint and keyset</summary><div id="identity"></div></details>
@@ -59,7 +62,76 @@ let suffix='?'+query.toString();
 function routeURL(p){return '?'+new URLSearchParams({mint:p.mint,unit:p.unit})}
 const $=id=>document.getElementById(id), box=document.querySelector('textarea'), form=document.querySelector('form');
 let notes=[], pending, price, total=0, sats=0, demo=false;
+// Only completed question/answer pairs enter the model context.
+const chatKey='clear402-chat:'+location.pathname;
+let exchanges=[],route,tabStorage=true;
+function bounded(pairs){
+ const result=[];
+ let remaining=price.history_chars;
+ for(const pair of pairs.slice().reverse()){
+  if(result.length>=price.history_turns)break;
+  if(typeof pair?.question!=='string'||typeof pair?.answer!=='string'||!pair.question.trim()||!pair.answer.trim())break;
+  const n=Array.from(pair.question).length;
+  if(n>500)break;
+  const answer=Array.from(pair.answer);
+  if(n+answer.length>remaining){
+   if(!result.length)result.push({question:pair.question,answer:answer.slice(0,remaining-n-1).join('')+'…'});
+   break;
+  }
+  result.unshift({question:pair.question,answer:pair.answer});
+  remaining-=n+answer.length;
+ }
+ return result;
+}
+function saveChat(){
+ if(!price.history_turns||!tabStorage)return;
+ try{sessionStorage.setItem(chatKey,JSON.stringify({route,exchanges,total,sats}))}
+ catch{tabStorage=false}
+}
+function restoreChat(){
+ route=JSON.stringify([suffix,price.keyset,price.model,!!demo]);
+ if(!price.history_turns){
+  try{sessionStorage.removeItem(chatKey)}catch{tabStorage=false}
+  return;
+ }
+ $('memory').hidden=false;
+ try{
+  const saved=JSON.parse(sessionStorage.getItem(chatKey));
+  if(saved?.route!==route||!Array.isArray(saved.exchanges)){sessionStorage.removeItem(chatKey);return}
+  exchanges=bounded(saved.exchanges);
+  total=Number.isSafeInteger(saved.total)?saved.total:0;
+  sats=Number.isSafeInteger(saved.sats)?saved.sats:0;
+  for(const pair of exchanges){
+   bubble('user',pair.question);
+   bubble('agent',price.model+' · '+pair.answer);
+   $('ideas').hidden=true;
+  }
+ }catch{tabStorage=false}
+}
+function remember(order,answer){
+ if(!price.history_turns||!order.message)return;
+ exchanges=bounded([...order.history,{question:order.message,answer}]);
+ saveChat();
+}
+function contextBody(order){
+ return order.history?.length?{history:order.history}:{};
+}
+$('newchat').onclick=()=>{
+ if(pending)return;
+ if($('log').querySelector('small[data-unsettled]')&&!confirm('A payment is still unconfirmed. Save its retry ID before clearing this chat. Continue?'))return;
+ exchanges=[];total=0;sats=0;
+ try{sessionStorage.removeItem(chatKey)}catch{tabStorage=false}
+ $('log').replaceChildren(welcome,ideas);
+ ideas.hidden=false;box.value='';$('token').value='';$('status').textContent='';
+ refresh();box.focus();
+};
+const welcome=document.querySelector('#log .agent'),ideas=$('ideas');
 function refresh(){
+ $('newchat').disabled=!!pending;
+ if(price?.history_turns){
+  const count=exchanges.length;
+  $('context').textContent=(count?'Using '+count+' recent '+(count===1?'exchange':'exchanges'):'Remembers up to '+price.history_turns+' exchanges')+(tabStorage?' in this tab':' until reload');
+ }
  $('balance').textContent=price?.preview?'Preview · No charges':price?.paid_stub?'Real payments · Test mode':demo?notes.length*price.price+' CMU left':'Pay per message';
  $('spent').textContent=price?.preview?'Simulated payments only':total+' CMU'+(sats?' · '+sats+' sats':'')+' spent in this chat';
  $('routes').disabled=!!pending;
@@ -90,9 +162,13 @@ async function init(){
    $('routes').add(new Option(label,routeURL(p)));
   }
   $('routes').value=suffix;
-  $('routes').onchange=()=>location.assign($('routes').value);
+  $('routes').onchange=()=>{
+   try{sessionStorage.removeItem(chatKey)}catch{tabStorage=false}
+   location.assign($('routes').value);
+  };
   $('chooser').hidden=false;
  }
+ restoreChat();
  $('provider').textContent=price.preview?'Sample replies':'Ollama';
  if(price.paid_stub){
   $('provider').textContent='Payment test';
@@ -122,7 +198,12 @@ async function init(){
   let checkout;
   try{checkout=sessionStorage.getItem(qrKey())}catch{price.qr=false;price.lightning_sats=0}
   if(checkout){
-   pending={checkout,el:bubble('user','Resuming your saved question…')};
+   let draft;
+   if(checkout.startsWith('{')){
+    try{draft=JSON.parse(checkout);checkout=draft.checkout}catch{checkout=''}
+   }
+   const message=draft?.route===route?draft.message:undefined;
+   pending={checkout,message,history:exchanges,el:bubble('user',message||'Resuming your saved question…')};
    $('ideas').hidden=true;
    openQR();requestQR('resume');
   }
@@ -175,7 +256,7 @@ async function requestQR(action){
  if(action==='create'){
   if(order.sats)path+='/lightning';
   path+=suffix;options.method='POST';headers['Content-Type']='application/json';
-  options.body=JSON.stringify({message:order.message,...(order.sats?{sats:order.sats}:{price:price.price,keyset:price.keyset}),model:price.model});
+  options.body=JSON.stringify({message:order.message,...contextBody(order),...(order.sats?{sats:order.sats}:{price:price.price,keyset:price.keyset}),model:price.model});
  }else if(action==='resume')headers['X-Clear402-Show']='1';
  else if(action==='retry'){path+='/retry';options.method='POST'}
  try{
@@ -201,6 +282,7 @@ async function requestQR(action){
   if(data.state==='complete'){
    bubble('agent',price.model+' · '+data.detail);
    if(order.sats)sats+=order.sats;else total+=price.price;
+   remember(order,data.detail);
    $('status').textContent='✓ Payment confirmed · '+data.reference;
    finishQR();return;
   }
@@ -243,7 +325,7 @@ async function requestQR(action){
 function startCheckout(amount){
  if(!pending||pending.checkout||$('pay').disabled)return;
  const id=crypto.randomUUID().replaceAll('-','');
- try{sessionStorage.setItem(qrKey(),id)}catch{$('status').textContent='QR checkout requires tab storage.';return}
+ try{sessionStorage.setItem(qrKey(),price.history_turns?JSON.stringify({checkout:id,route,message:pending.message}):id)}catch{$('status').textContent='QR checkout requires tab storage.';return}
  pending.sats=amount;pending.checkout=id;$('token').value='';openQR();requestQR('create');
 };
 $('qrstart').onclick=()=>startCheckout();
@@ -259,6 +341,7 @@ box.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefa
 async function trackPayment(answer, label, id){
  const amount=price.price;
  let state=answer.settlement||'settled';
+ if(state!=='settled')label.dataset.unsettled='1';
  for(let i=0;state==='pending'&&i<60;i++){
   label.textContent=amount+' CMU · Payment pending · Retry ID '+id;
   await new Promise(resolve=>setTimeout(resolve,i<5?1000:4000));
@@ -268,17 +351,19 @@ async function trackPayment(answer, label, id){
   }catch{ /* A polling failure does not cancel the payment. */ }
  }
  if(state==='settled'){
-  total+=amount;
+  if(!label.isConnected)return;
+  delete label.dataset.unsettled;
+  total+=amount;saveChat();
   label.textContent='✓ '+amount+' CMU paid';
   $('spent').textContent=total+' CMU'+(sats?' · '+sats+' sats':'')+' spent in this chat';
  }else{
   label.textContent='Payment unconfirmed · Keep retry ID '+id+' · Do not pay again';
  }
 }
-function post(extra){return fetch('api/chat'+suffix,{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',...extra},body:JSON.stringify({message:pending.message})})}
+function post(extra){return fetch('api/chat'+suffix,{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',...extra},body:JSON.stringify({message:pending.message,...(extra['X-Cashu']?contextBody(pending):{})})})}
 form.onsubmit=async e=>{
  e.preventDefault();if(pending||!price||!box.value.trim())return;
- $('routes').disabled=true;pending={message:box.value.trim(),id:crypto.randomUUID()};$('send').disabled=box.disabled=true;
+ $('routes').disabled=true;pending={message:box.value.trim(),history:exchanges,id:crypto.randomUUID()};$('newchat').disabled=true;$('send').disabled=box.disabled=true;
  $('ideas').hidden=true;$('status').textContent='Checking price…';
  try{
   let res=await post({});
@@ -318,7 +403,7 @@ $('pay').onclick=async()=>{
   if(!res.ok)throw Error();
   let answer=await res.json();if(notes.length)notes.shift();
   pending.el.after(document.createElement('small'));trackPayment(answer,pending.el.nextSibling,pending.id);
-  bubble('agent',price.model+' · '+answer.detail);pending=null;$('status').textContent='';$('token').value='';
+  bubble('agent',price.model+' · '+answer.detail);remember(pending,answer.detail);pending=null;$('status').textContent='';$('token').value='';
  }catch{$('status').textContent='Payment uncertain. Keep this tab open and retry the same request.';$('pay').textContent='Retry same payment'}
  finally{$('pay').disabled=false;$('token').disabled=$('cancel').disabled&&!!pending;refresh();if(!pending)box.focus()}
 };

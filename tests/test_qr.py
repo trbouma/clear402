@@ -237,3 +237,30 @@ async def test_expiry_and_interrupted_dispatch(service):
         assert (await status(c))["state"] == "review"
         assert not await q.dispatch()
         infer.assert_not_called()
+
+
+async def test_clear_followup_recovers_immutable_context(service):
+    start, w, infer = service
+    history = [{"question": "Name a city", "answer": "Ottawa"}]
+    order = dict(body, history=history)
+    c, q = start()
+    async with c:
+        r = await c.post("/api/qr", json=order, headers=ticket)
+        data = await r.json()
+        assert data["message"] == body["message"] and "history" not in data
+        assert (await c.post("/api/qr", json=body, headers=ticket)).status == 409
+        with closing(q.connect()) as db:
+            assert (
+                b"Ottawa"
+                not in db.execute("SELECT payload FROM qr_orders").fetchone()[0]
+            )
+        payment(w, data["reference"])
+        assert await q.collect()
+        assert await q.collect()
+        infer.assert_not_called()
+    c, q = start()
+    async with c:
+        assert await q.dispatch()
+        assert not await q.dispatch()
+        infer.assert_awaited_once_with(body["model"], body["message"], history=history)
+        w.accept_pending_clear_receipt.assert_awaited_once()
