@@ -8,17 +8,19 @@ from contextlib import closing
 import bolt11
 from aiohttp import ClientSession, ClientTimeout
 
+from . import prepaid
+
 SATS = 21
 MINT = "https://mint.safebox.dev"
 
 
-async def new_invoice(mint):
+async def new_invoice(mint, amount=SATS):
     # Acorn's async_deposit polls until paid. Only request the quote here.
     async with (
         ClientSession(timeout=ClientTimeout(total=10)) as client,
         client.post(
             mint + "/v1/mint/quote/bolt11",
-            json={"amount": SATS, "unit": "sat"},
+            json={"amount": amount, "unit": "sat"},
             allow_redirects=False,
         ) as response,
     ):
@@ -27,7 +29,7 @@ async def new_invoice(mint):
         return await response.json()
 
 
-def validate(data):
+def validate(data, amount=SATS):
     code, quote = data["request"], data["quote"]
     if (
         not isinstance(code, str)
@@ -36,7 +38,7 @@ def validate(data):
         or data.get("state", "UNPAID") != "UNPAID"
         or data.get("paid", False) is not False
         or data.get("unit", "sat") != "sat"
-        or data.get("amount", SATS) != SATS
+        or data.get("amount", amount) != amount
     ):
         raise ValueError("Invalid quote")
     invoice = bolt11.decode(code)
@@ -46,7 +48,7 @@ def validate(data):
     )
     if (
         invoice.currency != "bc"
-        or invoice.amount_msat != SATS * 1000
+        or invoice.amount_msat != amount * 1000
         or type(deadline) is not int
         or deadline <= time.time() + 15
     ):
@@ -129,12 +131,13 @@ class Lightning:
             return True
 
     async def claim(self, row, quote, issued):
+        amount = SATS * prepaid.count(row)
         wallet = self.checkout.wallet
         expected = {
             "quote": quote,
             "invoice": row["code"],
             "mint": self.mint,
-            "amount": SATS,
+            "amount": amount,
         }
         marker = f"cashu-mint:{self.mint}:{quote}"
         pending = next(
@@ -155,7 +158,7 @@ class Lightning:
         if not any(
             item.get("description_hash") == marker
             and item.get("tx_type") == "C"
-            and item.get("amount") == SATS
+            and item.get("amount") == amount
             and item.get("invoice") == row["code"]
             for item in await wallet.get_tx_history()
         ):

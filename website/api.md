@@ -149,3 +149,29 @@ recipient. The response matrix encodes the BOLT11 invoice. Render it with
 the same QR rules and use the same status and retry endpoints. Only a
 confirmed wallet credit starts inference. Keep using the original payment
 method and checkout secret for recovery.
+
+## Prepaid requests
+
+When terms advertise `prepay_max`, buy 2 through that many requests before
+submitting a question. Use the same route query throughout. Generate a
+random 16-byte secret encoded as 32 lowercase hex characters and send it
+in `X-Clear402-Pass`. Anyone with this secret can spend the balance.
+The chat keeps it in tab session storage. Keep it out of URLs and logs.
+
+| Request | Behavior |
+| --- | --- |
+| `GET /api/prepay` | Read `remaining` for this pass, route and model. |
+| `POST /api/prepay` | Send `requests`, total `price`, `keyset` and `model`. Without a token this quotes the total via HTTP 402. To pay, include `X-Cashu` and a fresh 32-character lowercase hex `Idempotency-Key`. |
+| `POST /api/qr` or `POST /api/qr/lightning` | Use a fresh checkout secret as usual. Replace the question and history with `requests` and multiply the quoted price or sats by that count. Poll the original checkout. On completion fetch the balance. |
+| `POST /api/prepay/chat` | Send `message`, `model` and optional `history` with a fresh 32-character lowercase hex `Idempotency-Key`. Returns `detail` and `remaining`. |
+
+For example, a five-request Lightning purchase on the default route uses
+`{"requests":5,"model":"gemma3:1b","sats":105}`. Prepayment waits for
+settlement even when early replies are enabled. It does not call the model.
+A pass is scoped to the mint, unit, keyset, price and model.
+
+For a lost reply retry with the same ID, question and history. A saved
+answer can be retrieved even at zero balance. A conflicting or concurrent
+request returns 409. A model failure without a saved answer leaves the
+balance unchanged. An empty balance returns 402. Refill or use the normal
+single-question endpoint.

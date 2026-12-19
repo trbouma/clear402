@@ -264,3 +264,28 @@ async def test_clear_followup_recovers_immutable_context(service):
         assert not await q.dispatch()
         infer.assert_awaited_once_with(body["model"], body["message"], history=history)
         w.accept_pending_clear_receipt.assert_awaited_once()
+
+
+async def test_oakgate_prepaid_waits_for_full_amount(service):
+    start, w, infer = service
+    h = {**ticket, "X-Clear402-Pass": "f" * 32}
+    order = {"requests": 3, "model": body["model"], "price": 3, "keyset": policy.keyset}
+    c, q = start()
+    async with c:
+        r = await c.post("/api/qr", json=order, headers=h)
+        data = await r.json()
+        item = payment(w, data["reference"])
+        assert not await q.collect()
+        assert (await (await c.get("/api/prepay", headers=h)).json())["remaining"] == 0
+        for obj in (
+            item,
+            w.get_clear_receipts.return_value[0],
+            w.accept_pending_clear_receipt.return_value,
+            w.get_clear_transaction_history.return_value[0],
+        ):
+            obj["amount"] = 3
+        assert await q.collect()
+        assert await q.collect()
+        assert await q.dispatch()
+        assert (await (await c.get("/api/prepay", headers=h)).json())["remaining"] == 3
+        infer.assert_not_called()

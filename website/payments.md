@@ -7,7 +7,24 @@ If you already have a Clear token, you can use it directly.
 
 [Open Clear402 chat](https://compute.safebox.dev/){ .md-button .md-button--primary }
 
-## First, ask your question
+## Prepay several questions
+
+Planning a longer chat? Choose **Prepay requests**, select 2 to 20
+questions and review the total. For example, five questions on the pilot
+cost **5 credits or 105 sats**. Select **Choose payment** and pay once
+with OakGate, Lightning or an exact-price Clear token.
+
+**Keep this tab open.** Closing it or clearing its data loses access to
+unused requests. Reloading the tab or choosing **New Chat** keeps your
+balance. If you change routes, return to the original route to use it.
+
+The chat displays how many requests remain. **Use 1 request** submits a
+question. One request is used when the gateway saves an answer. If the
+connection drops, use **Retry same request** to recover it. When you run
+out, choose **Prepay requests** again or send the next question to pay
+for just that one. Neither choice clears the conversation.
+
+## Pay one question at a time
 
 Choose the model and credit type, enter your question and press **Send**.
 **Send shows the payment options.** You can review the price or cancel

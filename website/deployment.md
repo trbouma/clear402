@@ -113,6 +113,22 @@ invoices out of logs. Finish open orders before disabling the feature.
 If payment was sent but the answer is missing, keep the reference and
 reconcile the mint quote and wallet history before paying again.
 
+## Prepaid balances
+
+Ollama mode with a persistent receiver and receipts database supports
+prepayment. Existing QR switches control which QR methods are available.
+Preview and scripted replies do not offer prepaid requests. Preserve
+`X-Clear402-Pass` through the proxy and exclude it from logs. Rate-limit
+purchase and inference endpoints and run one gateway process.
+
+The gateway creates two SQLite tables at startup. Each confirmed payment
+adds one grant. Each encrypted answer saved against a prepaid request
+consumes one unit. A model interruption before saving may require a new
+generation on retry. The browser has no account or recovery code for a lost
+tab. The server retains its ledger, so back it up with the receiver key.
+Changing route terms can strand balances. Keep purchased routes available
+and finish pending payments before rollback.
+
 ## Conversation limits
 
 `CLEAR402_HISTORY_TURNS` sets the maximum number of prior exchanges in

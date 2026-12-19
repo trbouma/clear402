@@ -14,9 +14,8 @@ import qrcode
 from acorn.payment_request import decode_payment_request
 from aiohttp import ClientConnectorError, web
 
-from . import conversation
+from . import conversation, prepaid
 from . import lightning as ln
-from .routes import Policy
 from .settlement import matches
 
 LOG = logging.getLogger(__name__)
@@ -111,8 +110,11 @@ class Checkout:
         state = row["state"]
         remaining = row["created"] + WINDOW - int(time.time())
         result = {"state": state, "reference": row["request_id"]}
+        _, pack = prepaid.unpack(row)
+        if pack:
+            result["requests"] = pack["requests"]
         if row["request_id"].startswith("ln-"):
-            result["lightning_sats"] = ln.SATS
+            result["lightning_sats"] = ln.SATS * prepaid.count(row)
             if state == "waiting":
                 with closing(self.connect()) as db:
                     info = (
@@ -131,53 +133,71 @@ class Checkout:
                 return web.json_response({**result, "state": "review"})
             result["seconds"] = max(0, remaining)
             if show and remaining > 0:
-                prompt = self.read(row["id"], row["payload"])
-                result["message"] = (
-                    prompt["message"] if isinstance(prompt, dict) else prompt
-                )
+                if not pack:
+                    prompt = self.read(row["id"], row["payload"])
+                    result["message"] = (
+                        prompt["message"] if isinstance(prompt, dict) else prompt
+                    )
                 result["matrix"] = matrix(
                     row["code"].upper() if "lightning_sats" in result else row["code"]
                 )
-        if state == "complete":
+        if state == "complete" and not pack:
             result["detail"] = self.read("answer:" + row["id"], row["answer"])
         return web.json_response(result)
 
     async def create(self, request, policy, *, lightning=False):
         key = checkout_key(request)
+        model = self.routes[policy]
+        pack = None
         try:
             data = await request.json()
-            history = conversation.validate_history(
-                data.pop("history", []), self.history_turns
-            )
-            message = data["message"].strip()
-            message.encode("utf-8")
-            if not 1 <= len(message) <= 500:
-                raise ValueError
+            if not isinstance(data, dict):
+                raise TypeError
+            if "requests" in data:
+                if self.stub:
+                    raise ValueError
+                pack = prepaid.purchase(request, data, policy, model)
+                prompt = None
+                fields = {"requests": pack["requests"]}
+            else:
+                history = conversation.validate_history(
+                    data.pop("history", []), self.history_turns
+                )
+                message = data["message"].strip()
+                message.encode("utf-8")
+                if not 1 <= len(message) <= 500:
+                    raise ValueError
+                fields = {"message": message}
+                prompt = (
+                    {"message": message, "history": history} if history else message
+                )
         except (ValueError, KeyError, TypeError, AttributeError):
             raise web.HTTPBadRequest() from None
-        model = self.routes[policy]
+        n = pack["requests"] if pack else 1
+        amount = (
+            {"sats": ln.SATS * n}
+            if lightning
+            else {"price": policy.price * n, "keyset": policy.keyset}
+        )
         if type(data.get("sats" if lightning else "price")) is not int or data != {
-            "message": message,
-            **(
-                {"sats": ln.SATS}
-                if lightning
-                else {"price": policy.price, "keyset": policy.keyset}
-            ),
+            **fields,
+            **amount,
             "model": "Scripted reply" if self.stub else model,
         }:
             raise web.HTTPConflict()
-        # Keep legacy string payloads for single questions. An encrypted object
-        # freezes contextual follow-ups through restarts and paid retries.
-        prompt = {"message": message, "history": history} if history else message
         if lightning:
             if self.lightning.creating.locked():
                 raise web.HTTPTooManyRequests()
             async with self.lightning.creating:
-                return await self.reserve(key, policy, prompt, model, lightning=True)
-        return await self.reserve(key, policy, prompt, model, lightning=False)
+                return await self.reserve(
+                    key, policy, prompt, model, pack, lightning=True
+                )
+        return await self.reserve(key, policy, prompt, model, pack, lightning=False)
 
-    async def reserve(self, key, policy, prompt, model, *, lightning):
-        terms = json.dumps(asdict(policy))
+    async def reserve(self, key, policy, prompt, model, pack, *, lightning):
+        terms = json.dumps({**asdict(policy), **({"prepaid": pack} if pack else {})})
+        n = pack["requests"] if pack else 1
+        policy = prepaid.total(policy, n)
         with closing(self.connect()) as db, db:
             row = db.execute("SELECT * FROM qr_orders WHERE id=?", (key,)).fetchone()
             if row:
@@ -204,7 +224,10 @@ class Checkout:
             if lightning:
                 try:
                     code, quote, reference, deadline = ln.validate(
-                        await ln.new_invoice(self.lightning.mint)
+                        await ln.new_invoice(self.lightning.mint, ln.SATS * n)
+                        if pack
+                        else await ln.new_invoice(self.lightning.mint),
+                        ln.SATS * n,
                     )
                 except Exception:  # noqa: BLE001 - reject malformed or unavailable mint responses
                     raise web.HTTPServiceUnavailable() from None
@@ -315,7 +338,7 @@ class Checkout:
             self.wake.clear()
 
     def configured(self, row):
-        policy = Policy(**json.loads(row["terms"]))
+        policy, _ = prepaid.unpack(row)
         return self.routes.get(policy) == row["model"] and row["stub"] == self.stub
 
     async def collect(self):
@@ -383,7 +406,7 @@ class Checkout:
                 row = waiting.get(ref) if isinstance(ref, str) else None
                 if not row or not self.configured(row):
                     continue
-                policy = Policy(**json.loads(row["terms"]))
+                policy = prepaid.receipt_policy(row)
                 event = item.get("event_id")
                 if not (
                     isinstance(event, str)
@@ -411,7 +434,7 @@ class Checkout:
 
     async def accept(self, row):
         event = row["event"]
-        policy = Policy(**json.loads(row["terms"]))
+        policy = prepaid.receipt_policy(row)
         receipts = await self.wallet.get_clear_receipts()
         receipt = next((r for r in receipts if r.get("event_id") == event), None)
         if receipt is None:
@@ -458,6 +481,14 @@ class Checkout:
                 if not self.configured(row):
                     db.execute(
                         "UPDATE qr_orders SET state='review' WHERE id=?", (row["id"],)
+                    )
+                    return True
+                _, pack = prepaid.unpack(row)
+                if pack:
+                    prepaid.grant(db, "qr:" + row["id"], pack)
+                    db.execute(
+                        "UPDATE qr_orders SET state='complete',payload=NULL,code='' WHERE id=?",
+                        (row["id"],),
                     )
                     return True
                 if not db.execute(

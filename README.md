@@ -21,6 +21,14 @@ Build the documentation with `poetry install --with docs`
 and `poetry run mkdocs build --strict`. GitHub Actions publishes the docs on main and
 checks the application image separately.
 
+## Prepay a chat
+
+Choose **Prepay requests** before asking a question to buy 2–20 requests
+for the selected route. Five requests at the pilot price cost five Clear
+credits or 105 sats. You can refill or pay one at a time when you run out.
+**Closing the tab loses access to the balance.** Reload and New Chat keep it.
+See [how prepayment works](website/payments.md#prepay-several-questions).
+
 ## Pay from OakGate
 
 Enable [OakGate QR checkout](website/deployment.md#oakgate-qr-checkout) with

@@ -224,3 +224,38 @@ async def test_invoice_binds_history_before_payment(setup):
         await q.dispatch()
         infer.assert_awaited_once_with(body["model"], body["message"], history=history)
         w.finalize_pending_deposit.assert_awaited_once()
+
+
+async def test_prepaid_lightning(setup):
+    start, new, w, infer = setup
+    code = invoice(105000)
+    new.return_value["request"] = code
+    w.get_quote_state.return_value.request = code
+    for item in (
+        w.register_pending_deposit.return_value,
+        w.finalize_pending_deposit.return_value,
+        w.get_tx_history.return_value[0],
+    ):
+        item.update(amount=105, invoice=code)
+    h = {**ticket, "X-Clear402-Pass": "f" * 32}
+    order = {"requests": 5, "sats": 105, "model": body["model"]}
+    c, q = start()
+    async with c:
+        assert (await c.post(path, json=dict(order, sats=21), headers=h)).status == 409
+        new.assert_not_called()
+        for _ in range(2):
+            r = await c.post(path, json=order, headers=h)
+            data = await r.json()
+            assert data["requests"] == 5 and data["lightning_sats"] == 105
+            assert "message" not in data
+        new.assert_awaited_once_with(lightning.MINT, 105)
+        assert (await (await c.get("/api/prepay", headers=h)).json())["remaining"] == 0
+        w.get_quote_state.return_value.state = "PAID"
+        await q.lightning.collect()
+    c, q = start()
+    async with c:
+        assert await q.dispatch()
+        assert not await q.dispatch()
+        assert (await status(c))["state"] == "complete"
+        assert (await (await c.get("/api/prepay", headers=h)).json())["remaining"] == 5
+        infer.assert_not_called()

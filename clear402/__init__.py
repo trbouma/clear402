@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
-from . import conversation
+from . import conversation, prepaid
 from .admin import admin_handler
 from .lightning import MINT, SATS
 from .routes import Policy as Policy
@@ -248,7 +248,7 @@ def create_app(
             )
         return None
 
-    async def settle(operation, token, message, policy, proofs, history):
+    async def settle(operation, token, message, policy, proofs, history, pack=None):
         payment = digest(token)
         with closing(sqlite3.connect(database)) as db:
             row = db.execute(
@@ -346,11 +346,20 @@ def create_app(
 
             async with wallet_lock:
                 return await accept(
-                    db, operation, token, message, policy, proofs, event, answer, saved
+                    db,
+                    operation,
+                    token,
+                    message,
+                    policy,
+                    proofs,
+                    event,
+                    answer,
+                    saved,
+                    pack,
                 )
 
     async def accept(
-        db, operation, token, message, policy, proofs, event, answer, saved
+        db, operation, token, message, policy, proofs, event, answer, saved, pack
     ):
         resuming = bool(event)
         if not event:
@@ -384,6 +393,8 @@ def create_app(
                 "UPDATE purchases SET result=? WHERE operation=?",
                 (answer, operation),
             )
+            if pack:
+                prepaid.grant(db, "token:" + operation, pack)
             db.execute("DELETE FROM pending_answers WHERE operation=?", (operation,))
             if message:
                 db.execute(
@@ -519,6 +530,7 @@ def create_app(
         return web.json_response(
             {
                 **describe(policy),
+                **({"prepay_max": prepaid.MAX_REQUESTS} if can_prepay else {}),
                 "history_turns": history_turns,
                 "history_chars": conversation.MAX_CHARS,
                 "routes": [describe(p) for p in routes],
@@ -566,6 +578,19 @@ def create_app(
         response.headers.setdefault("Cache-Control", "no-store")
 
     app.on_response_prepare.append(headers)
+    can_prepay = (
+        not (preview or paid_stub)
+        and wallet is not None
+        and cipher is not None
+        and database != ":memory:"
+    )
+    if can_prepay:
+        passes = prepaid.Prepaid(
+            database, cipher, routes, infer, select, settle, lock, history_turns
+        )
+        app.router.add_get("/api/prepay", passes.status, allow_head=False)
+        app.router.add_post("/api/prepay", passes.buy)
+        app.router.add_post("/api/prepay/chat", passes.chat)
     if qr or lightning_mint:
         from .qr import Checkout
 

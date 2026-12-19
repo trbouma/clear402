@@ -766,3 +766,125 @@ async def test_history_bounds_and_legacy_request(tmp_path, mint_check):
         assert (
             await c.post("/api/chat", json={"message": "next", "history": [pair]})
         ).status == 400
+
+
+@pytest.mark.asyncio
+async def test_prepaid_token_retries_refill_and_exhaustion(tmp_path, mint_check):
+    import asyncio
+    from dataclasses import replace
+
+    from clear402.settlement import receiver_cipher
+
+    w = wallet()
+    w.accept_pending_clear_receipt.return_value["amount"] = 2
+    owner = {"X-Clear402-Pass": "f" * 32}
+    purchase = {**owner, **headers(amount=2)}
+    pack = {"requests": 2, "model": "gemma3:1b", "keyset": policy.keyset, "price": 2}
+    question = {"message": "hello", "model": pack["model"]}
+    use = {**owner, "Idempotency-Key": "b" * 32}
+    infer = AsyncMock(return_value="reply")
+    other = replace(policy, unit="cmu-0022222222222222")
+
+    def start():
+        return TestClient(
+            TestServer(
+                create_app(
+                    policy,
+                    w,
+                    tmp_path / "db",
+                    infer=infer,
+                    early=True,
+                    routes={policy: pack["model"], other: pack["model"]},
+                    cipher=receiver_cipher("test"),
+                )
+            )
+        )
+
+    async with start() as c:
+        for n in [0, 1, 21, True, 1.5, "5"]:
+            assert (
+                await c.post(
+                    "/api/prepay", json=dict(pack, requests=n), headers=purchase
+                )
+            ).status == 400
+        assert (
+            await c.post("/api/prepay", json=dict(pack, price=1), headers=purchase)
+        ).status == 409
+        quote = await c.post("/api/prepay", json=pack, headers=owner)
+        assert (
+            quote.status == 402
+            and quote.headers["X-Cashu"] == replace(policy, price=2).challenge()
+        )
+        assert (
+            await c.post("/api/prepay", json=pack, headers={**owner, **headers()})
+        ).status == 400
+        mint_check.assert_not_called()
+        for _ in range(2):
+            res = await c.post("/api/prepay", json=pack, headers=purchase)
+            assert (await res.json())["remaining"] == 2
+        w.accept_pending_clear_receipt.assert_awaited_once()
+        infer.assert_not_called()
+        assert (
+            await c.post(
+                "/api/prepay/chat?unit=" + other.unit, json=question, headers=use
+            )
+        ).status == 402
+        foreign = {**use, "X-Clear402-Pass": "e" * 32}
+        assert (
+            await c.post("/api/prepay/chat", json=question, headers=foreign)
+        ).status == 402
+        assert (
+            await c.post("/api/prepay", json=pack, headers={**purchase, **foreign})
+        ).status == 409
+        infer.side_effect = RuntimeError()
+        assert (
+            await c.post("/api/prepay/chat", json=question, headers=use)
+        ).status == 502
+        assert (await (await c.get("/api/prepay", headers=owner)).json())[
+            "remaining"
+        ] == 2
+        infer.side_effect = None
+        for _ in range(2):
+            res = await c.post("/api/prepay/chat", json=question, headers=use)
+            assert await res.json() == {"detail": "reply", "remaining": 1}
+        assert (
+            await c.post(
+                "/api/prepay/chat", json=dict(question, message="changed"), headers=use
+            )
+        ).status == 409
+    async with start() as c:
+        assert (
+            await (await c.post("/api/prepay/chat", json=question, headers=use)).json()
+        )["remaining"] == 1
+        assert infer.await_count == 2
+        started = asyncio.Event()
+        done = asyncio.Event()
+
+        async def wait(*args, **kwargs):
+            started.set()
+            await done.wait()
+            return "final"
+
+        infer.side_effect = wait
+
+        def spend(letter):
+            return c.post(
+                "/api/prepay/chat",
+                json=question,
+                headers={**owner, "Idempotency-Key": letter * 32},
+            )
+
+        task = asyncio.create_task(spend("c"))
+        try:
+            await asyncio.wait_for(started.wait(), 2)
+            assert (await spend("d")).status == 409
+        finally:
+            done.set()
+        assert (await (await task).json())["remaining"] == 0
+        assert (await spend("d")).status == 402
+        w.stage_pasted_clear_token.return_value["event_id"] = "refill"
+        w.accept_pending_clear_receipt.return_value["event_id"] = "refill"
+        payment = {**owner, **headers("new", amount=2), "Idempotency-Key": "c" * 32}
+        assert (await (await c.post("/api/prepay", json=pack, headers=payment)).json())[
+            "remaining"
+        ] == 2
