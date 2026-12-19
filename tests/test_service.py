@@ -361,8 +361,8 @@ def test_deployment_config(monkeypatch, tmp_path):
         str(Path(__file__).resolve().parents[1] / "deploy/routes.yaml"),
     )
     routes = load_routes()
-    assert len(routes) == 2
-    assert len({p.keyset for p in routes}) == 2
+    assert len(routes) == 3
+    assert len({p.keyset for p in routes}) == 3
     assert all(p.mint == "https://clear.safebox.dev" for p in routes)
     monkeypatch.setenv("CLEAR402_OLLAMA_URL", "http://ollama:11434/")
     assert ollama_url() == "http://ollama:11434"
@@ -377,3 +377,48 @@ def test_deployment_config(monkeypatch, tmp_path):
     monkeypatch.setenv("CLEAR402_NSEC", "conflict")
     with pytest.raises(ValueError):
         receiver_key()
+
+
+@pytest.mark.asyncio
+async def test_preview_never_accepts_payments_or_calls_model(tmp_path):
+    w = wallet()
+    infer = AsyncMock()
+    app = create_app(policy, w, ":memory:", infer=infer, preview=True)
+    async with TestClient(TestServer(app)) as c:
+        terms = await (await c.get("/api/terms")).json()
+        assert terms["preview"] and terms["challenge"] is None
+        msg = {"message": "How does 402 work?"}
+        quote = await c.post("/api/chat", json=msg)
+        assert quote.status == 402 and "X-Cashu" not in quote.headers
+        marker = {"X-Clear402-Preview": "1"}
+        response = await c.post("/api/chat", json=msg, headers=marker)
+        assert response.status == 200 and "Acorn" in (await response.json())["detail"]
+        assert (
+            await c.post("/api/chat", json=msg, headers={**marker, **headers()})
+        ).status == 400
+        assert (await c.get("/api/paid", headers=headers())).status == 400
+    async with client(w, tmp_path) as c:
+        assert (await c.post("/api/chat", json=msg, headers=marker)).status == 402
+    w.stage_pasted_clear_token.assert_not_awaited()
+    infer.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_paid_stub_settles_once_without_inference(tmp_path):
+    w = wallet()
+    infer = AsyncMock()
+    app = create_app(policy, w, tmp_path / "db", paid_stub=True, infer=infer)
+    async with TestClient(TestServer(app)) as c:
+        terms = await (await c.get("/api/terms")).json()
+        assert terms["paid_stub"] and not terms["preview"]
+        msg = {"message": "How does 402 work?"}
+        quote = await c.post("/api/chat", json=msg, headers={"X-Clear402-Preview": "1"})
+        assert quote.status == 402 and quote.headers["X-Cashu"] == policy.challenge()
+        for _ in range(2):
+            r = await c.post("/api/chat", json=msg, headers=headers())
+            assert r.status == 200 and "Acorn" in (await r.json())["detail"]
+        assert (
+            await c.post("/api/chat", json={"message": "other"}, headers=headers())
+        ).status == 409
+    w.accept_pending_clear_receipt.assert_awaited_once()
+    infer.assert_not_awaited()

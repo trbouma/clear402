@@ -12,3 +12,9 @@ routes:
     keyset: "016b09b41b6d290f9a5b6a6f96a98aa7f89b313dbc40a6ef33c68f669ebcf4e41b"
     model: "gemma3:1b"
     price: 1
+  # ImagineIF Credits
+  - mint: https://clear.safebox.dev
+    unit: cmu-00edb0f368474cc2
+    keyset: "01e1d7fa7201104d180a8c8e4f1bc00e0c67b8a662b4e5e8d950914651b3d40dfa"
+    model: "gemma3:1b"
+    price: 1

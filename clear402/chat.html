@@ -27,10 +27,10 @@ footer{justify-content:space-between}#status{font-size:14px;color:#705318;margin
 #log small{display:block;text-align:right;color:#087657}details{font-size:13px;margin:8px 0;overflow-wrap:anywhere}
 [hidden]{display:none!important}@media(max-width:520px){main{padding:20px 14px}h1{font-size:22px}.agent{max-width:100%}header{font-size:18px}.pill{padding:6px 9px}header small{font-size:12px}}
 </style>
-<header><img class="logo" src="logo.svg" alt=""><strong>Clear402<span>Mainstay family</span></strong><a href="health" id="health">Gateway status</a><a href="info">Routes</a><a href="https://trbouma.github.io/clear402/">Docs</a><small id="balance">Pay per message</small></header>
-<main><section><div><h1>Agent chat</h1><small>Local Ollama · <span id="model">Loading…</span></small></div><span class="pill" id="price">Loading price…</span></section>
+<header><img class="logo" src="logo.svg" alt=""><strong>Clear402<span>Mainstay family</span></strong><a href="health" id="health">Gateway status</a><a href="info">Routes</a><a href="https://trbouma.github.io/clear402/">Docs</a><small id="balance">Checking mode…</small></header>
+<main><section><div><h1>Agent chat</h1><small><span id="provider">Gateway</span> · <span id="model">Loading…</span></small></div><span class="pill" id="price">Loading price…</span></section>
 <label id="chooser" hidden>Payment route · changing routes starts a new chat<select id="routes"></select></label>
-<div id="log" aria-live="polite"><div class="agent">Ask a question. Each new message requires payment in Clear Mint Notes. You’ll see the price before you pay.</div>
+<div id="log" aria-live="polite"><div class="agent">Ask a question. Review the price before continuing.</div>
 <div id="ideas"><button>How does 402 work?</button><button>Write a short haiku</button><button>Can I pay twice?</button></div></div>
 <div id="gate" hidden><b>HTTP 402 · Payment required</b><small id="terms"></small><details><summary>Mint and keyset</summary><div id="identity"></div></details>
 <label id="manual">Exact-price cashuB token<input id="token" type="password" autocomplete="off" spellcheck="false"></label>
@@ -46,11 +46,11 @@ function routeURL(p){return '?'+new URLSearchParams({mint:p.mint,unit:p.unit})}
 const $=id=>document.getElementById(id), box=document.querySelector('textarea'), form=document.querySelector('form');
 let notes=[], pending, price, total=0, demo=false;
 function refresh(){
- $('balance').textContent=demo?notes.length*price.price+' CMU left':'Pay per message';
- $('spent').textContent=total+' CMU spent in this chat';
+ $('balance').textContent=price?.preview?'Preview · No charges':price?.paid_stub?'Real payments · Test mode':demo?notes.length*price.price+' CMU left':'Pay per message';
+ $('spent').textContent=price?.preview?'Simulated payments only':total+' CMU spent in this chat';
  $('routes').disabled=!!pending;
  $('send').disabled=!!pending||!price; box.disabled=!!pending;
- $('gate').hidden=!pending; $('manual').hidden=notes.length>0;
+ $('gate').hidden=!pending; $('manual').hidden=price?.preview||notes.length>0;
  window.scrollTo(0,document.body.scrollHeight);
 }
 function bubble(kind,text){let el=document.createElement('div');el.className=kind;el.textContent=text;$('log').append(el);return el}
@@ -73,6 +73,18 @@ async function init(){
   $('routes').onchange=()=>location.assign($('routes').value);
   $('chooser').hidden=false;
  }
+ $('provider').textContent=price.preview?'Sample replies':'Ollama';
+ if(price.paid_stub){
+  $('provider').textContent='Payment test';
+  document.querySelector('#log .agent').textContent='This test spends real Mint Notes. You’ll receive a scripted reply. No AI model is connected.';
+  document.querySelector('#gate b').textContent='Real payment · Scripted reply only';
+ }
+ if(price.preview){
+  document.querySelector('#log .agent').textContent='Try the payment flow with a sample question. Replies are scripted. No Mint Notes are needed or accepted.';
+  document.querySelector('#gate b').textContent='HTTP 402 · Simulated payment';
+  $('token').disabled=true;
+  $('retry').parentElement.hidden=true;
+ }
  const name=price.friendly_name||price.unit;
  $('price').textContent=name+' · '+price.price+' CMU / message';
  $('terms').textContent=name+' · '+price.price+' CMU → '+price.model+' · '+price.mint;
@@ -91,14 +103,26 @@ form.onsubmit=async e=>{
   let res=await post({});
   if(res.status!==402||res.headers.get('X-Cashu')!==price.challenge)throw Error();
   pending.el=bubble('user',pending.message);box.value='';$('retry').textContent=pending.id;
-  $('status').textContent='';$('cancel').disabled=false;$('pay').textContent='Pay '+price.price+' CMU';
+  $('status').textContent='';$('cancel').disabled=false;$('pay').textContent=(price.preview?'Simulate payment of ':'Pay ')+price.price+' CMU';
  }catch{pending=null;$('status').textContent='Could not verify the price. No payment sent.'}
  refresh()
 };
 $('cancel').onclick=()=>{box.value=pending.message;pending.el.remove();pending=null;$('token').value='';$('status').textContent='';refresh();box.focus()};
 $('pay').onclick=async()=>{
+ if(price.preview){
+  $('cancel').disabled=$('pay').disabled=true;
+  try{
+   const res=await post({'X-Clear402-Preview':'1'});
+   if(!res.ok)throw Error();
+   const answer=await res.json();
+   bubble('agent','Sample reply · '+answer.detail);
+   pending=null;$('status').textContent='Simulation complete · No Mint Notes spent';
+  }catch{$('status').textContent='Preview unavailable. Reload to try again.'}
+  finally{$('cancel').disabled=$('pay').disabled=false;refresh();if(!pending)box.focus()}
+  return
+ }
  const token=notes[0]||$('token').value.trim(); if(!token.startsWith('cashuB')){$('status').textContent='Enter a cashuB token.';return}
- $('cancel').disabled=$('token').disabled=$('pay').disabled=true;$('status').textContent='Confirming payment, then waiting for the model…';
+ $('cancel').disabled=$('token').disabled=$('pay').disabled=true;$('status').textContent='Confirming payment…';
  try{
   let res=await post({'X-Cashu':token,'Idempotency-Key':pending.id});
   if(res.status===502){

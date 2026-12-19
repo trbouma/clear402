@@ -1,7 +1,7 @@
 # Docker deployment
 
 Run one Clear402 container per receiving wallet and receipt database.
-The supplied Compose file publishes port 3341 on host loopback. It connects
+The supplied Compose file publishes port 3341 on host loopback by default. See [Beelink and VPN](beelink.md) for a remote model or proxy. It connects
 to the existing Clear mint at `https://clear.safebox.dev`. The mint, relay
 and model server run independently.
 
@@ -39,16 +39,8 @@ Review [the configured route](routes.md) before accepting payments.
 ```sh
 docker compose config --quiet
 docker compose build
-docker compose run --rm --no-deps clear402 python -c '
-import json, os, urllib.request
-from clear402 import ollama_url, load_routes
-assert os.access("/run/secrets/receiver", os.R_OK)
-with urllib.request.urlopen(ollama_url()+"/api/tags", timeout=5) as r:
-    models = {item["name"] for item in json.load(r)["models"]}
-missing = set(load_routes().values()) - models
-if missing:
-    raise SystemExit(f"Missing models {missing}")
-print("Models listed and receiver file readable")'
+docker compose run --rm --no-deps clear402 test -r /run/secrets/receiver
+docker compose run --rm --no-deps clear402 python -m clear402.check_models
 docker compose up -d --wait
 curl -fsS http://127.0.0.1:3341/health
 curl -fsS http://127.0.0.1:3341/api/terms

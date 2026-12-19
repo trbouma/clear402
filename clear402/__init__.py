@@ -64,6 +64,17 @@ def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
 
+def sample_reply(message):
+    return {
+        "how does 402 work?": "HTTP 402 asks for payment. In live mode Acorn accepts the Mint Notes before Clear402 sends your question to the model.",
+        "write a short haiku": "One small note of light\nA question crosses the hills\nAn answer comes home",
+        "can i pay twice?": "Each new question requires payment. Retrying the same paid request with its original token and retry ID returns the saved answer.",
+    }.get(
+        message.lower(),
+        "Your question reached Clear402. This is a sample reply. Once connected, the model will answer here.",
+    )
+
+
 async def generate(model, message):
     async with (
         ClientSession(timeout=ClientTimeout(total=90)) as client,
@@ -143,7 +154,19 @@ async def load_names(routes):
     return names
 
 
-def create_app(policy, wallet, database, *, routes=None, infer=generate, names=None):
+def create_app(
+    policy,
+    wallet,
+    database,
+    *,
+    routes=None,
+    infer=generate,
+    names=None,
+    preview=False,
+    paid_stub=False,
+):
+    if preview and paid_stub:
+        raise ValueError("Choose only one test mode")
     default = policy
     routes = dict(routes) if routes is not None else {default: "gemma3:1b"}
     if default not in routes or len({(p.mint, p.unit) for p in routes}) != len(routes):
@@ -231,7 +254,11 @@ def create_app(policy, wallet, database, *, routes=None, infer=generate, names=N
                         "INSERT INTO dispatches VALUES (?, ?)", (operation, model)
                     )
                 try:
-                    result = await infer(model, message)
+                    result = (
+                        sample_reply(message)
+                        if paid_stub
+                        else await infer(model, message)
+                    )
                 except Exception:  # noqa: BLE001 - avoid exposing provider errors
                     return reply(
                         502,
@@ -270,9 +297,20 @@ def create_app(policy, wallet, database, *, routes=None, infer=generate, names=N
             except (KeyError, TypeError, ValueError):
                 return reply(400, "Enter a message of up to 500 characters")
         tokens = request.headers.getall("X-Cashu", [])
+        if preview:
+            if tokens:
+                return reply(400, "Preview only. Do not send Mint Notes.")
+            if not message:
+                return reply(503, "Payments disabled during preview")
+            if "X-Clear402-Preview" not in request.headers:
+                return reply(402, "Preview only. Simulate payment to continue.")
+            return reply(200, sample_reply(message))
         if not tokens:
             return reply(
-                402, f"{policy.price} CMU required", **{"X-Cashu": policy.challenge()}
+                402,
+                f"{policy.price} CMU required"
+                + (" for a scripted reply" if paid_stub else ""),
+                **{"X-Cashu": policy.challenge()},
             )
         keys = request.headers.getall("Idempotency-Key", [])
         if (
@@ -301,6 +339,7 @@ def create_app(policy, wallet, database, *, routes=None, infer=generate, names=N
                 + (
                     [policy.price] if policy.price != 1 else []
                 )  # Keep legacy retry hashes.
+                + (["paid-stub"] if paid_stub else [])
                 + ([message] if message else [])
                 + ([routes[policy]] if message and routes[policy] else [])
             )
@@ -331,7 +370,12 @@ def create_app(policy, wallet, database, *, routes=None, infer=generate, names=N
             "mint": policy.mint,
             "unit": policy.unit,
             "keyset": policy.keyset,
-            "model": routes[policy],
+            "model": "Preview"
+            if preview
+            else "Scripted reply"
+            if paid_stub
+            else routes[policy],
+            "paid_stub": paid_stub,
             "friendly_name": (names or {}).get(policy),
             "price": policy.price,
         }
@@ -344,14 +388,21 @@ def create_app(policy, wallet, database, *, routes=None, infer=generate, names=N
             {
                 **describe(policy),
                 "routes": [describe(p) for p in routes],
-                "challenge": policy.challenge(),
+                "preview": preview,
+                "challenge": None if preview else policy.challenge(),
             },
             headers={"Cache-Control": "no-store"},
         )
 
     async def health(request):
         return web.json_response(
-            {"status": "ok", "service": "clear402", "version": VERSION}
+            {
+                "status": "ok",
+                "service": "clear402",
+                "version": VERSION,
+                "paid_stub": paid_stub,
+                "preview": preview,
+            }
         )
 
     async def info(request):
@@ -359,8 +410,12 @@ def create_app(policy, wallet, database, *, routes=None, infer=generate, names=N
             {
                 "name": "Clear402",
                 "version": VERSION,
-                "description": "HTTP 402 gateway for Clear Mint Notes and Ollama",
-                "capabilities": ["cashuB", "chat", "exact-payment"],
+                "description": "Real payment for scripted replies"
+                if paid_stub
+                else "HTTP 402 gateway for Clear Mint Notes",
+                "capabilities": ["preview"]
+                if preview
+                else ["cashuB", "chat", "exact-payment"],
                 "routes": [describe(p) for p in routes],
             }
         )
@@ -385,11 +440,25 @@ def create_app(policy, wallet, database, *, routes=None, infer=generate, names=N
 
 
 async def startup():
-    from acorn.acorn import Acorn
-
-    ollama_url()
     routes = load_routes()
     policy = next(iter(routes))
+    if os.getenv("CLEAR402_PREVIEW") == "1":
+        return create_app(
+            policy,
+            None,
+            ":memory:",
+            routes=routes,
+            names=await load_names(routes),
+            preview=True,
+        )
+
+    from acorn.acorn import Acorn
+
+    mode = os.getenv("CLEAR402_MODE", "ollama")
+    if mode not in ("ollama", "paid-stub"):
+        raise ValueError("Unknown CLEAR402_MODE")
+    if mode == "ollama":
+        ollama_url()
     relay = os.environ["CLEAR402_RELAY"]
     wallet = Acorn(
         nsec=receiver_key(),
@@ -404,6 +473,7 @@ async def startup():
         policy,
         wallet,
         database,
+        paid_stub=mode == "paid-stub",
         routes=routes,
         names=await load_names(routes),
     )

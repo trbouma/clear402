@@ -6,9 +6,9 @@ operator credentials or access to Clear's database.
 
 ## Docker deployment
 
-[Documentation](https://trbouma.github.io/clear402/) · [Deployment guide](website/deployment.md) · [Mainstay family](website/family.md)
+[Documentation](https://trbouma.github.io/clear402/) · [Deployment guide](website/deployment.md) · [Beelink and VPN](website/beelink.md) · [Mainstay family](website/family.md)
 
-Docker Compose uses [deploy/routes.yaml](deploy/routes.yaml) for Compute Credits and Clear Credits
+Docker Compose uses [deploy/routes.yaml](deploy/routes.yaml) for Compute Credits, Clear Credits and ImagineIF Credits
 from https://clear.safebox.dev at 1 CMU per question with gemma3:1b.
 Supply a dedicated initialized Acorn receiver, its home relay and a reachable
 Ollama endpoint. Follow the deployment guide before starting the container.
@@ -35,7 +35,7 @@ python -m pytest
 
 Copy `routes.example.yaml` to `routes.yaml` in the working directory of the
 server and client. Replace the examples with trusted mint identities and
-installed local Ollama models. A single route looks like this.
+installed Ollama models. A single route looks like this.
 
 ```yaml
 routes:
@@ -124,7 +124,7 @@ Stop with Ctrl+C. Restart the launcher for fresh demo value.
 The regular clear402 server also serves the chat at / with manual token
 entry. Only the disposable launcher provides a one-time demo wallet handoff.
 POST /api/chat takes a JSON message of up to 500 characters. Each new
-message receives a 402 challenge. Confirm the displayed price to send that question to local Ollama. The request hash binds the text, route, policy and retry
+message receives a 402 challenge. Confirm the displayed price to send that question to the configured Ollama server. The request hash binds the text, route, policy and retry
 ID. Retry uncertain payments in the same tab. Each request sends only the current question and a fixed system instruction.
 
 ## Model routing

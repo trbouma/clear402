@@ -37,6 +37,7 @@ theme:
 nav:
   - Home: index.md
   - Docker deployment: deployment.md
+  - Beelink and VPN: beelink.md
   - Mint and model routes: routes.md
   - HTTP API and retries: api.md
   - Mainstay family: family.md

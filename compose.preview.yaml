@@ -1,0 +1,19 @@
+# Standalone preview. No wallet, payment state or model endpoint is mounted.
+services:
+  clear402:
+    image: clear402:preview
+    build: .
+    init: true
+    restart: unless-stopped
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    ports:
+      - "${CLEAR402_BIND_ADDRESS:-127.0.0.1}:${CLEAR402_PORT:-3341}:3341"
+    environment:
+      CLEAR402_PREVIEW: "1"
+      CLEAR402_ROUTES: /app/routes.yaml
+    volumes:
+      - ./deploy/routes.yaml:/app/routes.yaml:ro

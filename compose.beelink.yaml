@@ -1,0 +1,10 @@
+# Optional for a fresh installation with dedicated storage.
+# Always use both Compose files for this installation.
+services:
+  clear402:
+    volumes:
+      - type: bind
+        source: ${CLEAR402_DATA_DIR:?Set CLEAR402_DATA_DIR to an existing directory}
+        target: /app/data
+        bind:
+          create_host_path: false
