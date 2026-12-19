@@ -51,6 +51,28 @@ a quote. Confirming payment spends the supplied Mint Notes. Health covers
 the gateway process and local initialization. Test external dependencies
 separately before accepting value.
 
+## Refresh the gateway
+
+For an existing deployment, use the same checkout and deployment settings
+as the initial launch. The script requires Git, Python 3 and Docker Compose
+with support for `up --wait --wait-timeout`. Finish any pending payments
+before the brief restart.
+
+```sh
+./refresh-app.sh
+```
+
+The script checks for tracked edits, discovers the existing Compose project
+and files, pulls using `git pull --ff-only` and checks the payment mode and
+receipt mount. It builds before recreating only Clear402. It supports the
+standalone preview, regular Compose and Beelink storage override. Use
+`./refresh-app.sh --timeout 240` to increase the default 120-second health
+wait. The timeout excludes the image build.
+
+Use Compose explicitly for first startup or a deliberate change of mode or
+storage. A failed health check prints container status. Review logs privately
+and verify `/health` and `/api/terms` before resuming payments.
+
 ## Operate and recover
 
 Stop with `docker compose down`. Keep the named receipts volume. Removing

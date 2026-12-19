@@ -19,6 +19,13 @@ Build the documentation with `python -m pip install -r requirements-docs.txt`
 and `mkdocs build --strict`. GitHub Actions publishes the docs on main and
 checks the application image separately.
 
+## Refresh an existing Docker deployment
+
+Run `./refresh-app.sh` in the deployment checkout. It pulls fast-forward
+updates, rebuilds only Clear402 and waits for Docker health. Allow a brief
+interruption. See [deployment](website/deployment.md#refresh-the-gateway)
+for prerequisites and the timeout option.
+
 ## Run locally
 
 Use Python 3.12, Git, and an initialized disposable Acorn wallet. Use a single
