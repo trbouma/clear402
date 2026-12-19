@@ -58,11 +58,13 @@ class Policy:
             list(decoded.get_mints()) != [self.mint]
             or decoded.unit != self.unit
             or not proofs
+            or any(not p.secret for p in proofs)
             or any(p.id != self.keyset or p.amount <= 0 for p in proofs)
             or len({p.secret for p in proofs}) != len(proofs)
             or sum(p.amount for p in proofs) != self.price
         ):
             raise ValueError("Expected exact payment for this route")
+        return proofs
 
 
 class RouteLoader(yaml.SafeLoader):

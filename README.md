@@ -142,8 +142,8 @@ to start a new conversation. GET /api/terms lists public routes and the
 selected price and challenge. Use the same `?unit=cmu-...` on /, /api/terms,
 /api/paid and /api/chat. Include the URL-encoded `mint` query parameter when
 a unit appears at several mints. Ambiguous selections fail before payment.
-Clients cannot specify a model in the request. Only a matching Acorn
-acceptance allows inference. Model replies are stored locally and may
+Clients cannot specify a model in the request. Clear402 checks every proof with the configured mint before inference.
+Only a matching Acorn receipt releases the answer. Model replies are stored locally and may
 contain information from the prompt.
 
 The disposable demo generates its own temporary routes.yaml with one local
@@ -155,10 +155,13 @@ replay attempt, run the following with a free demo port.
 CLEAR402_DEMO_PRICE=3 ../safebox-acorn/.venv/bin/python demo.py --check
 ```
 
-HTTP 502 means acceptance succeeded but no answer was saved. Keep the retry
-ID for manual reconciliation. The server blocks duplicate inference after a
-timeout or crash. There is no automatic refund. Keep route settings stable
-while reconciling pending requests. This is a single-process pilot.
+Clear402 checks the mint's spent list again after generation, then asks
+Acorn to accept the token. An unspent result neither authenticates a proof
+nor reserves it. Invalid or concurrently spent proofs can consume inference
+time. Keep rate limits on public deployments. A model failure returns 502
+before settlement. The gateway saves pending answers privately so a retry
+can finish a wallet operation without repeating generation. Keep the same
+token, message, route and retry ID. See [recovery](website/api.md).
 
 ## Accepted Mint Notes and display names
 

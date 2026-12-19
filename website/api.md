@@ -31,6 +31,20 @@ Use the same `unit` and URL-encoded `mint` query parameters on terms and
 paid requests. Omitting both selects the default route. Each question is
 independent. Ollama receives the current question and a system instruction.
 
+## Payment timing
+
+Clear402 verifies the route and exact amount, derives each Cashu proof’s
+Y locally and sends only those identifiers to the configured mint’s
+`/v1/checkstate`. Every proof must be reported UNSPENT. The gateway asks
+the model for a complete answer, saves it privately in SQLite and checks
+the proofs again before staging the token in Acorn. The client receives
+the answer only after a matching wallet receipt.
+
+The spent list cannot authenticate or reserve a proof. Invalid or competing
+payments may consume model time without producing a sale. Apply rate limits
+at the proxy. Protect pending answers like completed answers because both
+may contain prompt content.
+
 ## Decide whether to retry
 
 | HTTP | Action |
@@ -39,9 +53,12 @@ independent. Ollama receives the current question and a system instruction.
 | 400 | Check the request and route before submitting a token. |
 | 402 | Review the quoted price before paying. |
 | 409 | Check the existing purchase or wallet receipt before spending again. |
-| 502 | Payment succeeded but the model outcome is unresolved. Keep the retry ID and contact the operator. |
+| 502 | If the gateway reports a model failure before payment, keep the token and retry. Treat an unexpected proxy error as uncertain. |
 | 503 or timeout | Retry with the identical route, message, token and ID. Reconcile unresolved receipts in Acorn. |
 
-The gateway records model dispatch before requesting inference. If the
-process stops at that point, the operator must reconcile the purchase.
-There is no automatic refund or second model call.
+A saved answer lets the same request resume settlement after a restart.
+When Acorn already has a receipt ID, the gateway resumes that receipt
+directly because its own successful swap may have spent the original proofs.
+A crash before saving the answer can require generating it again. Older
+unresolved paid requests require operator reconciliation. No automatic
+refund is available.

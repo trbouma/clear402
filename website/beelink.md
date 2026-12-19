@@ -2,7 +2,7 @@
 
 Run Clear402 on the Beelink and keep inference on the VPN machine. The
 browser connects only to the gateway. The gateway sends the current
-question and system instruction to Ollama after Acorn accepts payment.
+question and system instruction to Ollama after the mint reports the proofs unspent.
 
 ```text
 Browser → https://compute.safebox.dev → reverse proxy → Beelink port 3341
@@ -155,8 +155,7 @@ curl -i https://compute.safebox.dev/api/chat \
 
 Expect a healthy gateway, the configured routes and an HTTP 402 with
 `X-Cashu: creqA...`. These checks leave the wallet balance unchanged.
-Test with disposable value before wider use. A VPN outage after acceptance
-can leave a paid request without an answer. See [recovery steps](api.md).
+Test with disposable value before wider use. A failed model call leaves payment unattempted. A later wallet timeout requires reconciliation. See [recovery steps](api.md).
 
 After changing settings, recreate with `docker compose up -d --force-recreate --wait`.
 Keep the same data directory, receiver and relay.

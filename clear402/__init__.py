@@ -15,6 +15,7 @@ from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
 from .routes import Policy as Policy
 from .routes import load_routes
+from .states import unspent
 
 try:
     VERSION = version("clear402")
@@ -66,7 +67,7 @@ def digest(value):
 
 def sample_reply(message):
     return {
-        "how does 402 work?": "HTTP 402 asks for payment. In live mode Acorn accepts the Mint Notes before Clear402 sends your question to the model.",
+        "how does 402 work?": "HTTP 402 asks for payment. Clear402 checks the Mint Notes first, generates an answer and releases it once Acorn confirms payment.",
         "write a short haiku": "One small note of light\nA question crosses the hills\nAn answer comes home",
         "can i pay twice?": "Each new question requires payment. Retrying the same paid request with its original token and retry ID returns the saved answer.",
     }.get(
@@ -194,32 +195,88 @@ def create_app(
         db.execute("""CREATE TABLE IF NOT EXISTS dispatches (
             operation TEXT PRIMARY KEY, model TEXT NOT NULL)""")
 
-    async def settle(operation, token, message, policy):
+        db.execute("""CREATE TABLE IF NOT EXISTS pending_answers (
+            operation TEXT PRIMARY KEY, answer TEXT NOT NULL)""")
+
+    async def check_notes(policy, proofs):
+        try:
+            if not await unspent(policy.mint, proofs):
+                return reply(409, "Mint Note spent or pending. Check your wallet.")
+        except Exception:  # noqa: BLE001 - keep upstream errors private
+            return reply(
+                503,
+                "Mint state unavailable. Payment not attempted. Retry the same request.",
+            )
+        return None
+
+    async def settle(operation, token, message, policy, proofs):
         payment = digest(token)
         with closing(sqlite3.connect(database)) as db:
-            with db:
-                db.execute(
-                    "INSERT OR IGNORE INTO purchases VALUES (?, ?, NULL, NULL)",
-                    (operation, payment),
-                )
-                row = db.execute(
-                    "SELECT event, result FROM purchases WHERE operation=? AND payment=?",
-                    (operation, payment),
-                ).fetchone()
-            if row is None:
+            row = db.execute(
+                "SELECT operation,payment,event,result FROM purchases WHERE operation=? OR payment=?",
+                (operation, payment),
+            ).fetchone()
+            if row and row[:2] != (operation, payment):
                 return reply(409, "Operation or payment already bound")
-            event, result = row
+            event, result = row[2:] if row else (None, None)
             if result:
                 return reply(200, result)
+            # Older versions dispatched only after payment. Never replay an
+            # unresolved legacy dispatch, even when the proof is now spent.
             if db.execute(
                 "SELECT 1 FROM dispatches WHERE operation=?", (operation,)
             ).fetchone():
                 return reply(
-                    502,
-                    "Payment accepted. Model outcome uncertain. Keep your retry ID for reconciliation.",
+                    503,
+                    "Earlier payment accepted. Keep your retry ID for reconciliation.",
                 )
+            saved = db.execute(
+                "SELECT answer FROM pending_answers WHERE operation=?", (operation,)
+            ).fetchone()
+            if saved:
+                answer = saved[0]
+            elif event and message:
+                # A pre-upgrade receipt could already have been charged.
+                return reply(
+                    503, "Legacy receipt requires reconciliation. Keep your retry ID."
+                )
+            else:
+                failure = await check_notes(policy, proofs)
+                if failure is not None:
+                    return failure
+                answer = "Access granted"
+                if message:
+                    try:
+                        answer = (
+                            sample_reply(message)
+                            if paid_stub
+                            else await infer(routes[policy], message)
+                        )
+                        if not isinstance(answer, str) or not answer.strip():
+                            raise ValueError("Empty model response")
+                    except Exception:  # noqa: BLE001 - keep upstream errors private
+                        return reply(
+                            502,
+                            "Model unavailable. Payment not attempted. Keep your token and retry.",
+                        )
+                # The service lock serializes requests. Bind only after a
+                # successful result so model failures leave the token usable.
+                with db:
+                    if not row:
+                        db.execute(
+                            "INSERT INTO purchases VALUES (?, ?, NULL, NULL)",
+                            (operation, payment),
+                        )
+                    db.execute(
+                        "INSERT INTO pending_answers VALUES (?, ?)", (operation, answer)
+                    )
+
             resuming = bool(event)
             if not event:
+                if message or saved:
+                    failure = await check_notes(policy, proofs)
+                    if failure is not None:
+                        return failure
                 staged = await wallet.stage_pasted_clear_token(token)
                 event = staged["event_id"]
                 if staged.get("status") != "pending" or not event:
@@ -229,6 +286,8 @@ def create_app(
                         "UPDATE purchases SET event=? WHERE operation=?",
                         (event, operation),
                     )
+            # Resume a journalled swap directly. Its own success may be the
+            # reason the mint now reports SPENT.
             receipt = await wallet.accept_pending_clear_receipt(event)
             if not resuming and receipt.get("already_accepted"):
                 with db:
@@ -246,32 +305,20 @@ def create_app(
                 or receipt.get("unit") != policy.unit
             ):
                 return reply(503, "Pending reconciliation")
-            model = routes[policy]
-            if message and model:
-                # Never resend an ambiguous inference after a crash or timeout.
-                with db:
-                    db.execute(
-                        "INSERT INTO dispatches VALUES (?, ?)", (operation, model)
-                    )
-                try:
-                    result = (
-                        sample_reply(message)
-                        if paid_stub
-                        else await infer(model, message)
-                    )
-                except Exception:  # noqa: BLE001 - avoid exposing provider errors
-                    return reply(
-                        502,
-                        "Payment accepted. Model unavailable. Keep your retry ID for reconciliation.",
-                    )
-            else:
-                result = "Access granted"
             with db:
                 db.execute(
                     "UPDATE purchases SET result=? WHERE operation=?",
-                    (result, operation),
+                    (answer, operation),
                 )
-            return reply(200, result)
+                db.execute(
+                    "DELETE FROM pending_answers WHERE operation=?", (operation,)
+                )
+                if message:
+                    db.execute(
+                        "INSERT INTO dispatches VALUES (?, ?)",
+                        (operation, routes[policy]),
+                    )
+            return reply(200, answer)
 
     def reply(status, detail, **headers):
         return web.json_response(
@@ -320,7 +367,7 @@ def create_app(
         ):
             return reply(400, "Supply one token and one Idempotency-Key")
         try:
-            policy.validate(tokens[0])
+            proofs = policy.validate(tokens[0])
         except (ValueError, TypeError, IndexError, AttributeError):
             return reply(
                 400,
@@ -346,7 +393,7 @@ def create_app(
         )
         async with lock:
             try:
-                return await settle(operation, tokens[0], message, policy)
+                return await settle(operation, tokens[0], message, policy, proofs)
             except sqlite3.IntegrityError:
                 return reply(409, "Receipt already bound")
             except Exception:  # noqa: BLE001 - never disclose wallet errors

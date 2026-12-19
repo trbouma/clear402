@@ -10,7 +10,7 @@ title: Clear402
 
 <p class="clear-tagline">One question. One payment. A model you choose.</p>
 
-<p class="clear-intro">Pay for a single AI request with Clear Mint Notes. The chat shows the issuer, price and model before you decide to spend. The gateway asks Ollama for an answer once Acorn confirms payment.</p>
+<p class="clear-intro">Pay for a single AI request with Clear Mint Notes. The chat shows the issuer, price and model before you decide to spend. The gateway prepares the answer before collecting payment.</p>
 
 [Run with Docker](deployment.md){ .md-button .md-button--primary }
 [Choose a mint](routes.md){ .md-button }
@@ -32,21 +32,20 @@ Choose a route and ask a question. HTTP 402 tells your wallet which unit and amo
 
 ### 2. Pay with Mint Notes
 
-Export the exact amount from your wallet. Acorn accepts the payment through the configured Clear mint.
+Export the exact amount from your wallet. Clear402 checks the Mint Notes with the mint before asking Ollama.
 
 </div>
 <div class="clear-card" markdown>
 
 ### 3. Receive the answer
 
-Ollama receives your question. A retry with the original payment and retry ID returns the saved answer.
+Acorn settles payment before Clear402 releases the answer. A retry with the original payment and retry ID returns the saved answer.
 
 </div>
 </div>
 
 Clear402 is an experimental application in the [Mainstay family](family.md).
 The issuer controls the Mint Notes. The gateway operator sets the price and
-chooses which models to offer. An accepted payment can outlive a model
-failure. [Review recovery steps](api.md) before using anything of value.
+chooses which models to offer. A wallet timeout can leave settlement uncertain. [Review recovery steps](api.md) before using anything of value.
 
 [View the source](https://github.com/trbouma/clear402){ .md-button }

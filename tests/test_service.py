@@ -11,6 +11,13 @@ from clear402.routes import load_routes
 policy = Policy("https://mint.example", "cmu-0011223344556677", "01" + "ab" * 32)
 
 
+@pytest.fixture(autouse=True)
+def mint_check(monkeypatch):
+    check = AsyncMock(return_value=True)
+    monkeypatch.setattr("clear402.unspent", check)
+    return check
+
+
 def headers(secret="test", amount=1, keyset=policy.keyset, **changes):
     body = {
         "m": policy.mint,
@@ -133,7 +140,7 @@ async def test_chat_binds_paid_message(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_route_only_after_matching_receipt(tmp_path):
+async def test_release_only_after_matching_receipt(tmp_path):
     other = Policy(policy.mint, "cmu-0022222222222222", "01" + "cd" * 32)
     w = wallet()
     infer = AsyncMock(return_value="test answer")
@@ -148,7 +155,7 @@ async def test_route_only_after_matching_receipt(tmp_path):
         assert (await c.post(url, json=msg, headers=headers())).status == 400
         assert (await c.post(url, json={**msg, "model": "a"}, headers=h)).status == 400
         assert (await c.post(url, json=msg, headers=h)).status == 503
-        infer.assert_not_awaited()
+        infer.assert_awaited_once()
         w.accept_pending_clear_receipt.return_value["unit"] = other.unit
         for _ in range(2):
             assert (await c.post(url, json=msg, headers=h)).status == 200
@@ -156,7 +163,7 @@ async def test_route_only_after_matching_receipt(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_timeout_after_payment(tmp_path):
+async def test_timeout_before_payment(tmp_path):
     w = wallet()
     infer = AsyncMock(side_effect=TimeoutError())
     for _ in range(2):
@@ -164,8 +171,13 @@ async def test_timeout_after_payment(tmp_path):
         async with TestClient(TestServer(app)) as c:
             r = await c.post("/api/chat", json={"message": "hi"}, headers=headers())
             assert r.status == 502
-    infer.assert_awaited_once()
-    w.accept_pending_clear_receipt.assert_awaited_once()
+    assert infer.await_count == 2
+    w.stage_pasted_clear_token.assert_not_awaited()
+    w.accept_pending_clear_receipt.assert_not_awaited()
+    async with client(w, tmp_path) as c:
+        assert (
+            await c.post("/api/chat", json={"message": "different"}, headers=headers())
+        ).status == 200
 
 
 @pytest.mark.asyncio
@@ -320,7 +332,7 @@ async def test_priced_route(route_file, tmp_path):
         receipt = w.accept_pending_clear_receipt.return_value
         receipt.update(mint=mint)
         assert (await post(h)).status == 503
-        infer.assert_not_awaited()
+        infer.assert_awaited_once()
         receipt.update(amount=3)
         for _ in range(2):
             assert (await post(h)).status == 200
@@ -430,3 +442,114 @@ async def test_paid_stub_settles_once_without_inference(tmp_path):
         ).status == 409
     w.accept_pending_clear_receipt.assert_awaited_once()
     infer.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "states,code,calls",
+    [
+        ([False], 409, 0),
+        ([TimeoutError()], 503, 0),
+        ([True, False], 409, 1),
+        ([True, TimeoutError()], 503, 1),
+    ],
+)
+async def test_check_before_and_after_generation(
+    tmp_path, mint_check, states, code, calls
+):
+    mint_check.side_effect = states
+    w = wallet()
+    infer = AsyncMock(return_value="private answer")
+    app = create_app(policy, w, tmp_path / "db", infer=infer)
+    async with TestClient(TestServer(app)) as c:
+        r = await c.post("/api/chat", json={"message": "hi"}, headers=headers())
+        assert r.status == code and "private answer" not in await r.text()
+    assert infer.await_count == calls
+    w.stage_pasted_clear_token.assert_not_awaited()
+    w.accept_pending_clear_receipt.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_restart_resumes_without_rechecking_accepted_proofs(tmp_path, mint_check):
+    w = wallet()
+    infer = AsyncMock(return_value="private answer")
+    receipt = w.accept_pending_clear_receipt.return_value
+    w.accept_pending_clear_receipt.side_effect = [
+        TimeoutError(),
+        dict(receipt, already_accepted=True),
+    ]
+    mint_check.side_effect = [True, True]
+    for status in (503, 200, 200):
+        app = create_app(policy, w, tmp_path / "db", infer=infer)
+        async with TestClient(TestServer(app)) as c:
+            r = await c.post("/api/chat", json={"message": "hi"}, headers=headers())
+            assert r.status == status
+            assert ("private answer" in await r.text()) == (status == 200)
+    infer.assert_awaited_once()
+    w.stage_pasted_clear_token.assert_awaited_once()
+    assert mint_check.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_checkstate_wire_protocol():
+    from types import SimpleNamespace
+
+    from acorn.b_dhke import hash_to_curve
+    from aiohttp import web
+
+    from clear402.states import unspent
+
+    proofs = [SimpleNamespace(secret=s) for s in ("alpha", "beta")]
+    ys = [hash_to_curve(p.secret.encode()).serialize().hex() for p in proofs]
+    rows = [{"Y": y, "state": "UNSPENT"} for y in reversed(ys)]
+
+    async def check(request):
+        assert await request.json() == {"Ys": ys}
+        return web.json_response({"states": rows})
+
+    app = web.Application()
+    app.router.add_post("/v1/checkstate", check)
+    async with TestServer(app) as server:
+        url = str(server.make_url("/")).rstrip("/")
+        assert await unspent(url, proofs)
+        for state in ("SPENT", "PENDING"):
+            rows[0]["state"] = state
+            assert not await unspent(url, proofs)
+        for bad in (
+            [rows[1]],
+            [rows[1], rows[1]],
+            [rows[1], {"Y": "wrong", "state": "UNSPENT"}],
+        ):
+            original = rows
+            rows = bad
+            with pytest.raises(ValueError):
+                await unspent(url, proofs)
+            rows = original
+
+
+@pytest.mark.asyncio
+async def test_chat_orders_checks_inference_then_settlement(tmp_path, mint_check):
+    from unittest.mock import Mock
+
+    w = wallet()
+    events = Mock()
+    infer = AsyncMock(return_value="private")
+    for name, method in (
+        ("state", mint_check),
+        ("infer", infer),
+        ("stage", w.stage_pasted_clear_token),
+        ("accept", w.accept_pending_clear_receipt),
+    ):
+        events.attach_mock(method, name)
+    app = create_app(policy, w, tmp_path / "db", infer=infer)
+    async with TestClient(TestServer(app)) as c:
+        for _ in range(2):
+            r = await c.post("/api/chat", json={"message": "hi"}, headers=headers())
+            assert r.status == 200
+    assert [call[0] for call in events.mock_calls] == [
+        "state",
+        "infer",
+        "state",
+        "stage",
+        "accept",
+    ]

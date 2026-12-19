@@ -122,15 +122,18 @@ $('pay').onclick=async()=>{
   return
  }
  const token=notes[0]||$('token').value.trim(); if(!token.startsWith('cashuB')){$('status').textContent='Enter a cashuB token.';return}
- $('cancel').disabled=$('token').disabled=$('pay').disabled=true;$('status').textContent='Confirming payment…';
+ $('cancel').disabled=$('token').disabled=$('pay').disabled=true;$('status').textContent='Checking Mint Notes, preparing the answer, then confirming payment…';
  try{
   let res=await post({'X-Cashu':token,'Idempotency-Key':pending.id});
-  if(res.status===502){
-   if(notes.length)notes.shift();total+=price.price;pending.el.after(document.createElement('small'));pending.el.nextSibling.textContent=price.price+' CMU accepted · No answer';
-   bubble('agent',(await res.json()).detail+' Retry ID '+pending.id);pending=null;$('status').textContent='';$('token').value='';return
+  if(res.status===502 || res.status===503){
+   const failure=await res.json();
+   $('status').textContent=failure.detail;
+   $('cancel').disabled=res.status!==502;
+   $('pay').textContent='Retry same request';
+   return
   }
   if(res.status===400){$('cancel').disabled=false;$('status').textContent='Token does not match the required mint, unit or price.';return}
-  if(res.status===409){$('status').textContent='Payment already bound. Check the wallet before trying another note.';$('cancel').disabled=false;return}
+  if(res.status===409){$('status').textContent=(await res.json()).detail;$('cancel').disabled=false;return}
   if(!res.ok)throw Error();
   let answer=await res.json();if(notes.length)notes.shift();total+=price.price;
   pending.el.after(document.createElement('small'));pending.el.nextSibling.textContent='✓ '+price.price+' CMU paid · HTTP 200';
