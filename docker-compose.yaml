@@ -23,6 +23,8 @@ services:
       CLEAR402_ROUTES: /app/routes.yaml
       CLEAR402_NSEC_FILE: /run/secrets/receiver
       CLEAR402_RELAY: "${CLEAR402_RELAY:?Set the receiving wallet home relay in .env}"
+      CLEAR402_OPENROUTER_API_KEY: "${CLEAR402_OPENROUTER_API_KEY:-}"
+      CLEAR402_OPENROUTER_MAX_TOKENS: "${CLEAR402_OPENROUTER_MAX_TOKENS:-384}"
       CLEAR402_OLLAMA_URL: "${CLEAR402_OLLAMA_URL:-http://host.docker.internal:11434}"
     secrets: [receiver]
     volumes:

@@ -267,6 +267,9 @@ def write_routes(path, *entries):
         {"price": "3"},
         {"price": 2**53},
         {"model": "  "},
+        {"provider": "other"},
+        {"provider": "openrouter", "model": "https://other.example"},
+        {"model": "openrouter://vendor/model"},
         {"keyset": 123},
         {"unit": "Credits"},
         {"mint": "http://example.org"},
@@ -769,7 +772,8 @@ async def test_history_bounds_and_legacy_request(tmp_path, mint_check):
 
 
 @pytest.mark.asyncio
-async def test_prepaid_token_retries_refill_and_exhaustion(tmp_path, mint_check):
+@pytest.mark.parametrize("model", ["gemma3:1b", "openrouter://vendor/model"])
+async def test_prepaid_token_retries_refill_and_exhaustion(tmp_path, mint_check, model):
     import asyncio
     from dataclasses import replace
 
@@ -779,7 +783,7 @@ async def test_prepaid_token_retries_refill_and_exhaustion(tmp_path, mint_check)
     w.accept_pending_clear_receipt.return_value["amount"] = 2
     owner = {"X-Clear402-Pass": "f" * 32}
     purchase = {**owner, **headers(amount=2)}
-    pack = {"requests": 2, "model": "gemma3:1b", "keyset": policy.keyset, "price": 2}
+    pack = {"requests": 2, "model": model, "keyset": policy.keyset, "price": 2}
     question = {"message": "hello", "model": pack["model"]}
     use = {**owner, "Idempotency-Key": "b" * 32}
     infer = AsyncMock(return_value="reply")
@@ -888,3 +892,76 @@ async def test_prepaid_token_retries_refill_and_exhaustion(tmp_path, mint_check)
         assert (await (await c.post("/api/prepay", json=pack, headers=payment)).json())[
             "remaining"
         ] == 2
+
+
+@pytest.mark.asyncio
+async def test_openrouter_paid_chat(route_file, tmp_path, monkeypatch):
+    from aiohttp import web
+
+    from clear402 import openrouter
+    from clear402.check_models import check_models
+
+    entry = route_entry(provider="openrouter", model="vendor/model")
+    write_routes(route_file, entry, route_entry(unit="cmu-0022222222222222"))
+    assert list(load_routes().values()) == ["openrouter://vendor/model", "first"]
+    write_routes(route_file, entry)
+    routes = load_routes()
+    assert routes[policy] == "openrouter://vendor/model"
+    monkeypatch.delenv("CLEAR402_OPENROUTER_API_KEY", raising=False)
+    with pytest.raises(ValueError, match="API_KEY"):
+        openrouter.settings()
+    monkeypatch.setenv("CLEAR402_OPENROUTER_API_KEY", "private-test-key")
+    monkeypatch.setenv("CLEAR402_OPENROUTER_MAX_TOKENS", "0")
+    with pytest.raises(ValueError, match="MAX_TOKENS"):
+        openrouter.settings()
+    monkeypatch.setenv("CLEAR402_OPENROUTER_MAX_TOKENS", "256")
+    calls = []
+
+    async def models(request):
+        return web.json_response({"data": [{"id": "vendor/model"}]})
+
+    async def chat(request):
+        assert request.headers["Authorization"] == "Bearer private-test-key"
+        assert "X-Cashu" not in request.headers
+        calls.append(await request.json())
+        if len(calls) == 1:
+            return web.json_response({"error": "private-test-key"}, status=429)
+        return web.json_response(
+            {"choices": [{"finish_reason": "stop", "message": {"content": "Answer"}}]}
+        )
+
+    upstream = web.Application()
+    upstream.router.add_get("/models", models)
+    upstream.router.add_post("/chat/completions", chat)
+    w = wallet()
+    data = {"message": "next", "history": [{"question": "q", "answer": "a"}]}
+    async with TestServer(upstream) as server:
+        monkeypatch.setattr(openrouter, "API", str(server.make_url("/")).rstrip("/"))
+        await check_models()
+        async with TestClient(
+            TestServer(create_app(policy, w, tmp_path / "db", routes=routes))
+        ) as c:
+            terms = await (await c.get("/api/terms")).json()
+            assert (
+                terms["provider"] == "openrouter" and terms["model"] == routes[policy]
+            )
+            assert "private-test-key" not in str(terms)
+            assert (await c.post("/api/chat", json=data)).status == 402 and not calls
+            browser = {**headers(), "Origin": "https://chat.example"}
+            stale = await c.post("/api/chat", json=data, headers=browser)
+            assert stale.status == 409 and not calls
+            browser["X-Clear402-Model"] = terms["model"]
+            failed = await c.post("/api/chat", json=data, headers=browser)
+            assert (
+                failed.status == 502 and "private-test-key" not in await failed.text()
+            )
+            w.accept_pending_clear_receipt.assert_not_called()
+            for _ in range(2):
+                r = await c.post("/api/chat", json=data, headers=headers())
+                assert r.status == 200 and (await r.json())["detail"] == "Answer"
+    assert len(calls) == 2
+    assert calls[0] == calls[1]
+    assert calls[0]["model"] == "vendor/model"
+    assert calls[0]["max_tokens"] == 256
+    assert [m["content"] for m in calls[0]["messages"][1:]] == ["q", "a", "next"]
+    w.accept_pending_clear_receipt.assert_awaited_once()

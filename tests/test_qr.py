@@ -56,6 +56,7 @@ def service(monkeypatch, tmp_path):
             infer=infer,
             cipher=receiver_cipher("lab"),
             early=True,
+            routes={policy: body["model"]},
             qr=True,
         )
         checkout = app.cleanup_ctx[-1].__self__
@@ -147,7 +148,9 @@ async def test_request_and_http_402(service):
         infer.assert_not_called()
 
 
-async def test_match_once_and_restart(service):
+@pytest.mark.parametrize("model", ["gemma3:1b", "openrouter://vendor/model"])
+async def test_match_once_and_restart(service, model, monkeypatch):
+    monkeypatch.setitem(body, "model", model)
     start, w, infer = service
     c, q = start()
     async with c:

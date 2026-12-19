@@ -73,6 +73,7 @@ def setup(monkeypatch, tmp_path):
             wallet,
             tmp_path / "db",
             cipher=receiver_cipher("test"),
+            routes={policy: body["model"]},
             qr=True,
             lightning=True,
             early=True,
@@ -92,7 +93,9 @@ def due(q):
         db.execute("update qr_orders set due=0")
 
 
-async def test_lightning_payment(setup):
+@pytest.mark.parametrize("model", ["gemma3:1b", "openrouter://vendor/model"])
+async def test_lightning_payment(setup, model, monkeypatch):
+    monkeypatch.setitem(body, "model", model)
     start, new, w, infer = setup
     c, q = start()
     async with c:
@@ -129,7 +132,7 @@ async def test_lightning_payment(setup):
         assert (await status(c))["detail"] == "An answer"
         assert not await q.lightning.collect()
         assert not await q.dispatch()
-        infer.assert_awaited_once_with("gemma3:1b", body["message"])
+        infer.assert_awaited_once_with(model, body["message"])
 
 
 @pytest.mark.parametrize("amount,age", [(20000, 0), (21001, 0), (21000, 4000)])

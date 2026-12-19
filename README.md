@@ -87,7 +87,7 @@ only needs Docker and Git.
 
 Copy `routes.example.yaml` to `routes.yaml` in the working directory of the
 server and client. Replace the examples with trusted mint identities and
-installed Ollama models. A single route looks like this.
+installed Ollama models or [optional OpenRouter routes](website/deployment.md#optional-openrouter-routes). A single route looks like this.
 
 ```yaml
 routes:
@@ -102,7 +102,7 @@ routes:
   entry at the trusted mint's `/v1/keysets`. Quote IDs to preserve leading zeros.
   Use HTTPS or loopback HTTP and omit the trailing slash.
 - Add one entry per mint and CMU pair. The first is the default for the chat,
-  the API and the command-line client. All fields are required. The chat
+  the API and the command-line client. The five fields shown are required. The optional `provider` defaults to `ollama`. The chat
   publishes these settings, so keep credentials out of this file.
 - Price is a positive integer in that CMU per request. One cashuB token can
   contain several proofs from the configured keyset, such as 2 + 1 for a
@@ -175,12 +175,12 @@ Stop with Ctrl+C. Restart the launcher for fresh demo value.
 The regular clear402 server also serves the chat at / with manual token
 entry. Only the disposable launcher provides a one-time demo wallet handoff.
 POST /api/chat takes a JSON message of up to 500 characters. Each new
-message receives a 402 challenge. Confirm the displayed price to send that question to the configured Ollama server. The request hash binds the text, route, policy and retry
+message receives a 402 challenge. Confirm the displayed price to send that question to the configured model provider. The request hash binds the text, route, policy and retry
 ID. Retry uncertain payments in the same tab.
 
 ## Conversational memory
 
-In Ollama mode the chat remembers up to four recent question-and-answer
+With either model provider the chat remembers up to four recent question-and-answer
 pairs in this tab, with a combined limit of 6,000 characters. Each follow-up
 still costs one request. Switch payment methods within the same route to
 continue a conversation. **New Chat** clears the tab’s conversation and

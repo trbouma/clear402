@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
-from . import conversation, prepaid
+from . import conversation, openrouter, prepaid
 from .admin import admin_handler
 from .lightning import MINT, SATS
 from .routes import Policy as Policy
@@ -81,6 +81,8 @@ def sample_reply(message):
 
 
 async def generate(model, message, *, history=()):
+    if model.startswith(openrouter.PREFIX):
+        return await openrouter.generate(model, message, history)
     async with (
         ClientSession(timeout=ClientTimeout(total=90)) as client,
         client.post(
@@ -417,6 +419,16 @@ def create_app(
         message = None
         history = []
         if request.method == "POST":
+            # A tab opened before a route change may lack the hosted chat notice.
+            if (
+                not (preview or paid_stub)
+                and routes[policy].startswith(openrouter.PREFIX)
+                and ("Origin" in request.headers or "Sec-Fetch-Mode" in request.headers)
+                and request.headers.get("X-Clear402-Model") != routes[policy]
+            ):
+                return reply(
+                    409, "Model changed. Reload and review the provider before paying."
+                )
             try:
                 data = await request.json()
                 if not isinstance(data, dict) or set(data) - {"message", "history"}:
@@ -518,6 +530,12 @@ def create_app(
             else "Scripted reply"
             if paid_stub
             else routes[policy],
+            **(
+                {"provider": "openrouter"}
+                if not (preview or paid_stub)
+                and routes[policy].startswith(openrouter.PREFIX)
+                else {}
+            ),
             "paid_stub": paid_stub,
             "friendly_name": (names or {}).get(policy),
             "price": policy.price,
@@ -634,6 +652,15 @@ def create_app(
 
     app.router.add_get("/api/settlement", payment_status)
     mode_label = "Preview" if preview else "Scripted replies" if paid_stub else "Ollama"
+    if not (preview or paid_stub):
+        mode_label = " + ".join(
+            sorted(
+                {
+                    "OpenRouter" if m.startswith(openrouter.PREFIX) else "Ollama"
+                    for m in routes.values()
+                }
+            )
+        )
     app.router.add_get(
         "/admin",
         admin_handler(routes, describe, wallet, wallet_lock, mode_label, early),
@@ -668,7 +695,10 @@ async def startup():
     if mode not in ("ollama", "paid-stub"):
         raise ValueError("Unknown CLEAR402_MODE")
     if mode == "ollama":
-        ollama_url()
+        if any(m.startswith(openrouter.PREFIX) for m in routes.values()):
+            openrouter.settings()
+        if any(not m.startswith(openrouter.PREFIX) for m in routes.values()):
+            ollama_url()
     relay = os.environ["CLEAR402_RELAY"]
     secret = receiver_key()
     lightning = os.getenv("CLEAR402_LIGHTNING") == "1"

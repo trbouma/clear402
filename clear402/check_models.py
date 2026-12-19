@@ -1,15 +1,14 @@
-"""Check the configured Ollama server from the gateway's own network."""
+"""Check the configured model providers from the gateway's own network."""
 
 import argparse
 import asyncio
 
 from aiohttp import ClientError, ClientSession, ClientTimeout
 
-from . import generate, load_routes, ollama_url
+from . import generate, load_routes, ollama_url, openrouter
 
 
-async def check_models(probe=False):
-    required = set(load_routes().values())
+async def check_ollama(required):
     async with (
         ClientSession(timeout=ClientTimeout(total=10)) as client,
         client.get(ollama_url() + "/api/tags", allow_redirects=False) as response,
@@ -20,6 +19,32 @@ async def check_models(probe=False):
     missing = required - available
     if missing:
         raise SystemExit("Missing Ollama tags: " + ", ".join(sorted(missing)))
+
+
+async def check_models(probe=False):
+    required = set(load_routes().values())
+    hosted = {m for m in required if m.startswith(openrouter.PREFIX)}
+    if required - hosted:
+        await check_ollama(required - hosted)
+    if hosted:
+        headers, _ = openrouter.settings()
+        async with (
+            ClientSession(timeout=ClientTimeout(total=10)) as client,
+            client.get(
+                openrouter.API + "/models", headers=headers, allow_redirects=False
+            ) as response,
+        ):
+            if response.status != 200:
+                raise SystemExit(
+                    f"OpenRouter model list returned HTTP {response.status}"
+                )
+            available = {
+                openrouter.PREFIX + item["id"]
+                for item in (await response.json())["data"]
+            }
+        missing = hosted - available
+        if missing:
+            raise SystemExit("Missing OpenRouter models: " + ", ".join(sorted(missing)))
     for model in sorted(required):
         if probe:
             await generate(model, "Reply with OK.")
@@ -29,13 +54,15 @@ async def check_models(probe=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--probe", action="store_true", help="send one test question per model"
+        "--probe",
+        action="store_true",
+        help="send one test question per model (hosted requests may incur charges)",
     )
     try:
         asyncio.run(check_models(parser.parse_args().probe))
     except (ClientError, TimeoutError, ValueError, KeyError, TypeError) as exc:
         raise SystemExit(
-            f"Model check failed ({type(exc).__name__}). Check VPN access, server API and tags."
+            f"Model check failed ({type(exc).__name__}). Check provider access, API key and model IDs."
         ) from None
 
 

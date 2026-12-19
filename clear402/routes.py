@@ -1,4 +1,4 @@
-"""Local allowlist for Clear payments and Ollama routing."""
+"""Local allowlist for Clear payments and model routing."""
 
 import base64
 import json
@@ -11,6 +11,8 @@ from urllib.parse import urlsplit
 import cbor2
 import yaml
 from acorn.token_codec import decode_cashu_token
+
+from .openrouter import route_model
 
 
 @dataclass(frozen=True)
@@ -103,7 +105,7 @@ def load_routes():
     routes = {}
     seen = set()
     for index, entry in enumerate(entries, 1):
-        if not isinstance(entry, dict) or set(entry) != {
+        if not isinstance(entry, dict) or set(entry) - {"provider"} != {
             "mint",
             "unit",
             "keyset",
@@ -111,15 +113,15 @@ def load_routes():
             "price",
         }:
             raise ValueError(
-                f"Route {index} requires exactly mint, unit, keyset, model and price"
+                f"Route {index} requires mint, unit, keyset, model and price with optional provider"
             )
         policy = Policy(entry["mint"], entry["unit"], entry["keyset"], entry["price"])
         model = entry["model"]
         if not isinstance(model, str) or not model.strip() or model != model.strip():
-            raise ValueError(f"Route {index} requires an Ollama model")
+            raise ValueError(f"Route {index} requires a model")
         identity = (policy.mint, policy.unit)
         if identity in seen:
             raise ValueError(f"Duplicate mint and unit at route {index}")
         seen.add(identity)
-        routes[policy] = model
+        routes[policy] = route_model(entry.get("provider", "ollama"), model)
     return routes

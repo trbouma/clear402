@@ -45,6 +45,7 @@ footer{justify-content:space-between}#status{font-size:14px;color:#705318;margin
 <header><img class="logo" src="logo.svg" alt=""><strong>Clear402<span>Mainstay family</span></strong><a href="health" id="health">Gateway status</a><a href="admin">Admin</a><a href="info">Routes</a><a href="https://trbouma.github.io/clear402/">Docs</a><small id="balance">Checking mode…</small></header>
 <main><section><div><h1>Agent chat</h1><small><span id="provider">Gateway</span> · <span id="model">Loading…</span></small></div><span class="pill" id="price">Loading price…</span></section>
 <label id="chooser" hidden>Payment route · changing routes starts a new chat<select id="routes"></select></label>
+<p id="hosted" hidden>Your question and recent chat history will be sent to OpenRouter and its model provider.</p>
 <div id="passes" hidden>
 <div class="row"><strong id="left" aria-live="polite"></strong><button id="addpass">Prepay requests</button></div>
 <div id="packpanel" hidden>
@@ -278,6 +279,11 @@ async function init(){
  }
  restoreChat();
  $('provider').textContent=price.preview?'Sample replies':'Ollama';
+ if(price.provider==='openrouter'){
+  $('provider').textContent='OpenRouter';
+  $('model').textContent=price.model.replace(/^openrouter:\/\//,'');
+  $('hosted').hidden=false;
+ }
  if(price.paid_stub){
   $('provider').textContent='Payment test';
   document.querySelector('#log .agent').textContent='This test spends real Mint Notes. You’ll receive a scripted reply. No AI model is connected.';
@@ -490,7 +496,7 @@ async function trackPayment(answer, label, id){
   label.textContent='Payment unconfirmed · Keep retry ID '+id+' · Do not pay again';
  }
 }
-function post(extra){return fetch('api/chat'+suffix,{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',...extra},body:JSON.stringify({message:pending.message,...(extra['X-Cashu']?contextBody(pending):{})})})}
+function post(extra){return fetch('api/chat'+suffix,{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',...(price.provider==='openrouter'?{'X-Clear402-Model':price.model}:{}),...extra},body:JSON.stringify({message:pending.message,...(extra['X-Cashu']?contextBody(pending):{})})})}
 form.onsubmit=async e=>{
  e.preventDefault();if(pending||!price||!box.value.trim())return;
  $('routes').disabled=true;pending={message:box.value.trim(),history:exchanges,id:crypto.randomUUID()};$('newchat').disabled=true;$('send').disabled=box.disabled=true;

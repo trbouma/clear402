@@ -26,9 +26,51 @@ host permissions. Grant the container user (UID 10001) read access to the
 key file, for example with `sudo setfacl -m u:10001:r private/receiver.nsec`.
 Keep the containing directory private.
 
+## Optional OpenRouter routes
+
+Leave existing routes unchanged to keep using Ollama. An API key alone never
+sends questions to OpenRouter. For a hosted pilot, add a **new mint and unit
+pair** to a private copy of the routes file. Keep the existing routes and
+their order so prepaid balances, active chats and pending QR payments still
+work. Changing a route's provider or model changes its purchase identity.
+
+1. Copy `deploy/routes.yaml` to the untracked `routes.yaml` if you use the
+   supplied defaults. Set `CLEAR402_ROUTES=./routes.yaml` in the server's
+   private `.env`. Keep `CLEAR402_MODE=ollama` for live inference, including
+   mixed installations. Preview and paid-stub remain scripted.
+2. Set `CLEAR402_OPENROUTER_API_KEY` in that private `.env`. Never put it
+   in routes, client code or version control. Protect Compose inspection
+   output because it can include environment secrets.
+3. Include the usual mint, unit, keyset and price in the new entry.
+   Set these two fields using a current [OpenRouter model ID](https://openrouter.ai/models).
+
+    ```yaml
+    provider: openrouter
+    model: "openai/gpt-4o-mini"
+    ```
+
+4. Run the model checks below. The standard check lists models. Adding
+   `--probe` sends a test prompt to each configured model and can incur
+   charges. Check that the chat displays the hosted processing notice.
+
+OpenRouter and its downstream provider receive the question, system prompt
+and enabled conversation history. Clear402 excludes payment headers and
+wallet credentials. There is no automatic fallback between providers.
+Clients should echo the exact model identifier from `/api/terms` for QR
+and prepaid requests, including the `openrouter://` prefix.
+Browser clients also send this identifier in `X-Clear402-Model` on hosted
+`/api/chat` requests. Preserve that header through the proxy. A stale tab
+must reload and review the provider if the server returns a model conflict.
+
+The optional `CLEAR402_OPENROUTER_MAX_TOKENS` limits output per request
+(default 384, range 1–8192). Truncated responses count as generation
+failures. Allow enough room for reasoning models. Set a spending limit
+on the provider account and account for input history and retries when
+pricing routes. Provider charges are independent of Clear402 payments.
+
 ## Check the model
 
-Start Ollama separately and install the model with `ollama pull gemma3:1b`.
+For routes using the default provider, start Ollama separately and install the model with `ollama pull gemma3:1b`.
 Docker Desktop uses `http://host.docker.internal:11434` by default. On Linux
 a host service bound only to loopback may be unreachable from the bridge.
 Use a trusted private endpoint reachable by the container and set
@@ -66,7 +108,7 @@ and amount. The gateway also checks the full keyset on receipt.
    `GET /api/terms`. Preview mode does not offer QR checkout.
 3. Choose a funded credit type and ask a short question. Check the price,
    then choose **Pay with OakGate · Show QR**. In OakGate Wallet, scan the
-   code, check the mint and amount, and approve once. Both Ollama and
+   code, check the mint and amount, and approve once. Both live inference and
    paid-stub modes spend real credits. Paid-stub returns a scripted reply.
 4. Watch for the answer in the same tab. Confirm one receipt in Acorn.
    Reloading that tab during checkout resumes the same request. Closing
@@ -92,7 +134,7 @@ Set `CLEAR402_LIGHTNING=1` in the service’s `.env` and run
 `./refresh-app.sh` on an existing deployment. Keep `CLEAR402_QR=1` to offer
 OakGate Clear QR alongside Lightning. The two switches are independent.
 Verify `lightning_sats` is 21 on `GET /api/terms`. Preview mode accepts
-no payments. Both Ollama and paid-stub modes collect real sats.
+no payments. Both live inference and paid-stub modes collect real sats.
 
 Every chat route costs 21 sats when paid with Lightning. The gateway
 requests a Bitcoin mainnet BOLT11 invoice from `https://mint.safebox.dev`
@@ -115,7 +157,7 @@ reconcile the mint quote and wallet history before paying again.
 
 ## Prepaid balances
 
-Ollama mode with a persistent receiver and receipts database supports
+Live inference with a persistent receiver and receipts database supports
 prepayment. Existing QR switches control which QR methods are available.
 Preview and scripted replies do not offer prepaid requests. Preserve
 `X-Clear402-Pass` through the proxy and exclude it from logs. Rate-limit
@@ -131,8 +173,8 @@ and finish pending payments before rollback.
 
 ## Conversation limits
 
-`CLEAR402_HISTORY_TURNS` sets the maximum number of prior exchanges in
-Ollama mode. Choose 0 to disable memory, or 1 through 8 to enable it.
+`CLEAR402_HISTORY_TURNS` sets the maximum number of prior exchanges with
+either provider. Choose 0 to disable memory, or 1 through 8 to enable it.
 The default is 4. Prior text is also limited to 6,000 characters. The
 browser drops older exchanges first and shortens an oversized latest
 answer for context. Allow JSON request bodies up to 96 KiB at the proxy

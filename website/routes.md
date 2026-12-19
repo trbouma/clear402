@@ -47,7 +47,8 @@ Keep the previous settings available until pending receipts are reconciled.
 | mint | Exact HTTPS URL without a trailing slash. Loopback HTTP is available for local tests. |
 | unit | Canonical CMU from an active, zero-fee entry in the mint's public keysets. |
 | keyset | Quoted full ID from that same entry. Preserve the leading zero. |
-| model | Installed model name and tag on the configured Ollama server. |
+| provider | Optional. Defaults to `ollama`. See [OpenRouter setup](deployment.md#optional-openrouter-routes) for hosted models. |
+| model | Installed Ollama tag or OpenRouter model ID for this route. |
 | price | Positive whole number of units per request. |
 
 The first entry is the default. A unique mint and unit select one model.
