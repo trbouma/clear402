@@ -1,6 +1,7 @@
 import asyncio
 import time
 from contextlib import closing
+from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
@@ -11,6 +12,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from clear402 import Policy, create_app
 from clear402.qr import GRACE, WINDOW, Checkout
+from clear402.routes import load_routes
 from clear402.settlement import receiver_cipher
 
 pytestmark = pytest.mark.asyncio
@@ -316,3 +318,36 @@ async def test_named_route_qr_recovery(service):
         assert await q.dispatch()
         assert (await status(c))["state"] == "complete"
         infer.assert_awaited_once_with("other", body["message"])
+
+
+async def test_clear_brazil_rate_sheet_checkout(service, monkeypatch):
+    sheet = Path(__file__).resolve().parents[1] / "rates.example.yaml"
+    monkeypatch.setenv("CLEAR402_ROUTES", str(sheet))
+    routes = load_routes()
+    brazil = next(p for p in routes if p.unit == "cmu-0021d2d6267eec95")
+    start, _, infer = service
+    client, checkout = start({policy: body["model"], **routes})
+    query = {"mint": brazil.mint, "unit": brazil.unit}
+    async with client:
+        terms = await (await client.get("/api/terms", params=query)).json()
+        assert terms["keyset"] == brazil.keyset and terms["price"] == 1
+        wrong = dict(query, mint="https://clear.safebox.dev")
+        assert (await client.get("/api/terms", params=wrong)).status == 400
+        response = await client.post(
+            "/api/chat", params=query, json={"message": body["message"]}
+        )
+        assert response.status == 402
+        assert response.headers["X-Cashu"] == brazil.challenge()
+        response = await client.post(
+            "/api/qr",
+            params=query,
+            headers=ticket,
+            json=dict(body, keyset=brazil.keyset, model=routes[brazil]),
+        )
+        assert response.status == 200
+        with closing(checkout.connect()) as db:
+            code = db.execute("select code from qr_orders").fetchone()["code"]
+        request = decode_payment_request(code)
+        assert request.mints == (brazil.mint,)
+        assert request.unit == brazil.unit and request.amount == 1
+        infer.assert_not_called()

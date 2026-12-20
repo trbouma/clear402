@@ -136,7 +136,7 @@ OakGate Clear QR alongside Lightning. The two switches are independent.
 Verify each quoted `lightning_sats` in `GET /api/terms`. Preview mode accepts
 no payments. Both live inference and paid-stub modes collect real sats.
 
-Lightning defaults to 21 sats per request. Set `lightning_sats` consistently across all credit entries for a model to change it. The gateway
+Lightning defaults to 21 sats per request. Set `lightning_sats: null` to disable Lightning for a model. Set `lightning_sats` consistently across all credit entries for a model to change it. The gateway
 requests a Bitcoin mainnet BOLT11 invoice from `https://mint.safebox.dev`
 only after the user chooses Lightning. It checks the amount and expiry,
 shows the invoice for up to five minutes and continues checking the mint

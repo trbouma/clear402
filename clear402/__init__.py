@@ -519,7 +519,11 @@ def create_app(
     def describe(policy):
         return {
             **({"route_id": policy.route_id} if policy.route_id else {}),
-            **({"lightning_sats": policy.lightning_sats} if lightning_mint else {}),
+            **(
+                {"lightning_sats": policy.lightning_sats}
+                if lightning_mint and policy.lightning_sats is not None
+                else {}
+            ),
             "mint": policy.mint,
             "unit": policy.unit,
             "keyset": policy.keyset,
@@ -544,7 +548,7 @@ def create_app(
         if policy is None:
             return reply(400, "Unsupported CMU")
         max_requests = prepaid.MAX_REQUESTS
-        if lightning_mint:
+        if lightning_mint and policy.lightning_sats is not None:
             max_requests = min(max_requests, MAX_SATS // policy.lightning_sats)
         return web.json_response(
             {

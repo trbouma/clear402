@@ -25,7 +25,7 @@ class Policy:
     keyset: str
     price: int = 1
     route_id: str = ""
-    lightning_sats: int = DEFAULT_SATS
+    lightning_sats: int | None = DEFAULT_SATS
 
     def terms(self):
         # Preserve the exact original QR terms and prepaid account digests.
@@ -48,11 +48,13 @@ class Policy:
             and not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", self.route_id)
         ):
             raise ValueError("Invalid route ID")
-        if (
+        if self.lightning_sats is not None and (
             type(self.lightning_sats) is not int
             or not 1 <= self.lightning_sats <= MAX_SATS
         ):
-            raise ValueError("Expected a positive whole sat price")
+            raise ValueError(
+                "Expected a positive whole sat price or null to disable Lightning"
+            )
         url = urlsplit(self.mint)
         if (
             not url.hostname

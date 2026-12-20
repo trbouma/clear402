@@ -97,7 +97,9 @@ function updatePrice(){
  if($('quantity').value)$('quantity').onchange();
  $('routehint').textContent=lightningSelected()
   ?'Lightning uses the '+name+' route for this model. Prepaid requests stay on this route.'
-  :'Changing the model or credit starts a new chat. Prepaid requests stay with the original selection.';
+  :!price.lightning_sats&&price.routes.filter(p=>p.model===price.model).length===1&&!demo
+   ?'This model accepts only '+name+'. Prepaid requests stay on this route.'
+   :'Changing the model or credit starts a new chat. Prepaid requests stay with the original selection.';
 }
 function setupChoices(){
  const models=$('models'),payments=$('routes');
@@ -123,7 +125,7 @@ function setupChoices(){
  function navigate(target){
   if(pending)return;
   if($('log').querySelector('small[data-unsettled]')&&!confirm('Payment unconfirmed. Save the retry ID before changing routes. Continue?')){
-   models.value=price.model;payments.value=query.get('pay')==='sats'?'sats':suffix;return;
+   models.value=price.model;payments.value=canUseSats&&query.get('pay')==='sats'?'sats':suffix;return;
   }
   lockChoice(true);
   try{sessionStorage.removeItem(chatKey)}catch{tabStorage=false}
@@ -132,7 +134,7 @@ function setupChoices(){
  models.onchange=()=>{
   const offers=groups.get(models.value);
   const next=offers.find(p=>p.mint===price.mint&&p.unit===price.unit)||offers[0];
-  navigate(routeURL(next)+(lightningSelected()?'&pay=sats':''));
+  navigate(routeURL(next)+(next.lightning_sats&&lightningSelected()?'&pay=sats':''));
  };
  payments.onchange=()=>{
   if(!lightningSelected()&&payments.value!==suffix){navigate(payments.value);return}
@@ -251,7 +253,7 @@ function resetGate(){
  document.querySelector('#gate b').textContent=gateLabel;
  $('terms').textContent=clearTerms;
  $('identity').parentElement.hidden=false;
- $('lnstart').textContent='Pay with Lightning · '+price.lightning_sats+' sats';
+ if(price.lightning_sats)$('lnstart').textContent='Pay with Lightning · '+price.lightning_sats+' sats';
  $('token').value='';
 }
 $('buy').onclick=()=>{
@@ -265,7 +267,7 @@ $('buy').onclick=()=>{
  $('packpanel').hidden=true;
  document.querySelector('#gate b').textContent='Prepay '+pack+' requests · '+passPrice(pack);
  $('terms').textContent='Closing this tab loses unused requests. '+modelName(price)+' · '+price.mint;
- $('lnstart').textContent='Pay with Lightning · '+price.lightning_sats*pack+' sats';
+ if(price.lightning_sats)$('lnstart').textContent='Pay with Lightning · '+price.lightning_sats*pack+' sats';
  $('pay').textContent='Pay '+price.price*pack+' CMU';
  $('retry').textContent=pending.id;$('cancel').disabled=false;$('status').textContent='';
  refresh();

@@ -34,7 +34,7 @@ def rates_handler(routes, describe, preview, paid_stub):
             <summary>{escape(name)}</summary>
             <small>{escape(mint)}<br>{escape(unit)}</small>
             </details></th>""")
-    lightning = "lightning_sats" in describe(next(iter(routes)))
+    lightning = any("lightning_sats" in describe(p) for p in routes)
     if lightning:
         columns.append('<th scope="col">Lightning</th>')
 
@@ -54,7 +54,11 @@ def rates_handler(routes, describe, preview, paid_stub):
                 value = '<span aria-label="Unavailable">—</span>'
             cells.append(f"<td>{value}</td>")
         if lightning:
-            link = chat_link(first, f"{first.lightning_sats:,} sats", sats=True)
+            link = (
+                chat_link(first, f"{first.lightning_sats:,} sats", sats=True)
+                if first.lightning_sats is not None
+                else '<span aria-label="Unavailable">—</span>'
+            )
             cells.append(f'<td class="sats">{link}</td>')
         rows.append(f"""<tr><th scope="row">{escape(label)}<small>{provider}</small></th>
             {"".join(cells)}</tr>""")

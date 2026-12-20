@@ -146,6 +146,8 @@ class Checkout:
         return web.json_response(result)
 
     async def create(self, request, policy, *, lightning=False):
+        if lightning and policy.lightning_sats is None:
+            raise web.HTTPForbidden(text="Lightning is unavailable for this model")
         key = checkout_key(request)
         model = self.routes[policy]
         pack = None

@@ -44,7 +44,8 @@ settings. The page is read-only and displays no wallet balances.
 For a standalone price sheet, copy `rates.example.yaml` to `rates.yaml`.
 Keep the `credits` section with the trusted mint, unit and full keyset for
 each currency. Edit the `rates` section to set whole units per request.
-The example matches the pilot with ImagineIF on OpenRouter.
+The example offers **Mistral Small 3.2 24B** exclusively for **1 Clear Brazil
+credit** per request. Gemma 3 and GPT-4.1 Nano keep their own payment options.
 
 ```yaml
 rates:
@@ -56,7 +57,33 @@ rates:
     lightning_sats: 21
     prices:
       imagineif: 1
+  - provider: openrouter
+    model: "mistralai/mistral-small-3.2-24b-instruct"
+    lightning_sats: null
+    prices: {brazil: 1}
 ```
+
+Clear Brazil comes from a separate mint. To add it to an existing sheet,
+append the Mistral row above to `rates` and merge the following entry into
+`credits`. The single entry in `prices` restricts Mistral to Clear Brazil.
+Explicit `lightning_sats: null` disables sat payments for both individual
+requests and prepaid packs. Omitting that field would default to 21 sats
+when Lightning is enabled. Keep all existing prices and route IDs.
+
+```yaml
+credits:
+  brazil:
+    mint: https://brazil-mint.safebox.dev
+    unit: cmu-0021d2d6267eec95
+    keyset: "01340db02a2c4e5a08056b788f3462898d676e58f7b37c5032c503fb2ccc3fb793"
+```
+
+Check the [mint information](https://brazil-mint.safebox.dev/v1/info)
+against its [active keysets](https://brazil-mint.safebox.dev/v1/keysets)
+before enabling it. The friendly name is for display. Clear402 checks the
+mint URL, unit and full keyset, so a credit issued elsewhere cannot pay this
+offer. After restarting, select **Mistral Small 3.2 24B** and **Clear Brazil** in chat or
+follow its price on **Rates**.
 
 - Each model gets one row. Omit a credit from its prices to exclude it.
   A pack costs the listed price times the number of requests.
@@ -104,7 +131,7 @@ Keep the previous settings available until pending receipts are reconciled.
 | model | Installed Ollama tag or OpenRouter model ID for this route. |
 | price | Positive whole number of units per request. |
 | route_id | Optional unique ID for an additional offer. Use 1–64 lowercase letters, digits, underscores or hyphens. Start with a letter or digit. |
-| lightning_sats | Optional positive whole sats per request. Defaults to 21. Use the same value for every route to that model. |
+| lightning_sats | Optional positive whole sats per request. Defaults to 21. Set `null` to disable Lightning. Use the same value for every route to that model. |
 
 The first entry remains the default. The chat groups routes by model,
 including the provider, then lists the accepted credits and Lightning

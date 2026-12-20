@@ -98,7 +98,10 @@ Opening a price does not create an invoice.
 
 For a model-by-model pricing file, copy [rates.example.yaml](rates.example.yaml)
 to `rates.yaml` and set `CLEAR402_ROUTES=./rates.yaml` in the server environment.
-The example includes an OpenRouter model and requires its API key.
+The example offers Mistral Small 3.2 24B exclusively for one Clear Brazil
+credit per request from a second mint. Its `lightning_sats: null` setting
+disables sat payments for this model. Hosted models require an OpenRouter
+API key. The default Docker route list is unchanged.
 See [rate sheet setup](website/routes.md#configure-a-rate-sheet) for pricing,
 shared credits and safe changes. Existing route lists still work.
 

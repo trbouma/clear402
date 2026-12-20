@@ -317,3 +317,36 @@ async def test_custom_price_on_shared_credit(setup, pack):
             infer.assert_not_called()
         else:
             infer.assert_awaited_once_with("other", "hi")
+
+
+async def test_credit_only_model_rejects_lightning_before_reservation(setup):
+    from dataclasses import replace
+
+    start, new, _, infer = setup
+    restricted = replace(policy, route_id="restricted", lightning_sats=None)
+    routes = {restricted: "restricted", policy: body["model"]}
+    client, checkout = start(routes)
+    async with client:
+        page = await (await client.get("/rates")).text()
+        assert "Lightning" in page and "21 sats" in page
+        assert "route=restricted&amp;pay=sats" not in page
+        assert 'aria-label="Unavailable"' in page
+        query = {"route": "restricted"}
+        terms = await (await client.get("/api/terms", params=query)).json()
+        assert (
+            "lightning_sats" not in terms and "lightning_sats" not in terms["routes"][0]
+        )
+        assert terms["routes"][1]["lightning_sats"] == 21
+        assert terms["qr"] and terms["prepay_max"] >= 3
+        for payload in ({"message": "test", "sats": 21}, {"requests": 3, "sats": 63}):
+            response = await client.post(
+                path,
+                params=query,
+                headers={**ticket, "X-Clear402-Pass": "f" * 32},
+                json={"model": "restricted", **payload},
+            )
+            assert response.status == 403
+        with closing(checkout.connect()) as db:
+            assert db.execute("select count(*) from qr_orders").fetchone()[0] == 0
+        new.assert_not_awaited()
+        infer.assert_not_awaited()

@@ -153,6 +153,10 @@ model call has an uncertain outcome and goes to `review`. For `review` or
 
 ## Optional Lightning payments
 
+When Lightning is enabled globally, a credit-only model omits
+`lightning_sats` from its terms and rejects Lightning checkout with HTTP 403
+before creating an invoice. This also applies to prepaid purchases.
+
 When terms include `lightning_sats`, send `POST /api/qr/lightning`
 with the selected route query and a fresh private `X-Clear402-Checkout`
 header as above. For example, send the following JSON for the default model.

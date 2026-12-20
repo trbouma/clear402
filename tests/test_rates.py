@@ -28,14 +28,22 @@ def test_sheet_preserves_pilot_routes(sheet, monkeypatch):
     routes = load()
     monkeypatch.setenv("CLEAR402_ROUTES", str(ROOT / "deploy/routes.yaml"))
     old = load_routes()
-    assert list(routes) == list(old)
+    assert list(routes)[:-1] == list(old)
+    brazil = list(routes)[-1]
+    assert brazil.mint == "https://brazil-mint.safebox.dev"
+    assert brazil.unit == "cmu-0021d2d6267eec95"
+    assert brazil.keyset == (
+        "01340db02a2c4e5a08056b788f3462898d676e58f7b37c5032c503fb2ccc3fb793"
+    )
     assert list(routes.values()) == [
         "gemma3:1b",
         "gemma3:1b",
         "openrouter://openai/gpt-4.1-nano",
         "gemma3:1b",
+        "openrouter://mistralai/mistral-small-3.2-24b-instruct",
     ]
-    assert all(p.price == 1 and p.lightning_sats == 21 for p in routes)
+    assert all(p.price == 1 and p.lightning_sats == 21 for p in old)
+    assert brazil.price == 1 and brazil.lightning_sats is None
 
 
 @pytest.mark.parametrize(

@@ -12,6 +12,10 @@ rates:
       imagineif: 1
       # To also accept Compute Credits, choose a price and stable route ID.
       # compute: {price: 2, route_id: compute-nano}
+  - provider: openrouter
+    model: "mistralai/mistral-small-3.2-24b-instruct"
+    lightning_sats: null
+    prices: {brazil: 1}
 
 # Trusted payment identities. The first priced credit sets the default.
 credits:
@@ -31,3 +35,8 @@ credits:
     mint: https://clear.safebox.dev
     unit: cmu-0026af866936b7f9
     keyset: "0148b2005de0e4ba8226867f4dc03bb3aedd08562c41de9e174eb1ee0d605ca851"
+  # Clear Brazil is issued by a separate mint.
+  brazil:
+    mint: https://brazil-mint.safebox.dev
+    unit: cmu-0021d2d6267eec95
+    keyset: "01340db02a2c4e5a08056b788f3462898d676e58f7b37c5032c503fb2ccc3fb793"
