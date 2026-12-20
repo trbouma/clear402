@@ -36,6 +36,7 @@ theme:
 
 nav:
   - Home: index.md
+  - Milestone 002 · HTTP 402 in practice: milestone-002.md
   - Three ways to pay: payments.md
   - Docker deployment: deployment.md
   - Beelink and VPN: beelink.md

@@ -18,6 +18,12 @@ title: Clear402
 
 </section>
 
+## Milestone 002 · HTTP 402 in practice
+
+Two ImagineIF credits can buy two answers from different models or one
+answer from a higher-priced model. [Read the milestone brief](milestone-002.md)
+to see how the pilot works and what a software buyer could do next.
+
 ## Three ways to pay
 
 Choose a model, then select an accepted credit or Lightning under **Pay with**.
@@ -37,7 +43,7 @@ The default price is **21 sats** per question. Scan the invoice with your Bitcoi
 
 ### OakGate Wallet
 
-Spend **one Clear credit** on the pilot. Select your credit type and scan the code in OakGate.
+Choose an accepted credit, review the model’s price and scan the code in OakGate.
 
 [Use a credit](payments.md#oakgate-wallet)
 

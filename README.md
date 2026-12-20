@@ -4,7 +4,7 @@ Clear402 is a Mainstay family HTTP 402 pilot for paying per AI request.
 It accepts Lightning and Clear Mint Notes through a dedicated Safebox-Acorn
 receiving wallet. The gateway needs no mint secrets or treasury credentials.
 
-[Milestone 001 · Three ways to pay](docs/001-three-ways-to-pay.md) · [Visitor guide](website/payments.md)
+[Milestone 002 · HTTP 402 in practice](docs/002-http-402-in-practice.md) · [Milestone 001 · Three ways to pay](docs/001-three-ways-to-pay.md) · [Visitor guide](website/payments.md)
 
 ## Docker deployment
 
