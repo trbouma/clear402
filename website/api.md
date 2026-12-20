@@ -20,6 +20,7 @@ disables redirects. The retry header extends the [NUT-24 flow](https://github.co
 
 | Endpoint | Purpose |
 | --- | --- |
+| GET /rates | Public price comparison with links to each active payment choice |
 | GET /admin | Public, read-only overview of accepted CMUs, model routes, prices, confirmed receipts and spendable balances |
 | GET /health | Local gateway status and version |
 | GET /info | Public capabilities and configured routes |
@@ -28,10 +29,26 @@ disables redirects. The retry header extends the [NUT-24 flow](https://github.co
 | GET /api/free | Free connectivity check |
 | GET /api/paid | Paid test returning fixed content |
 
-Use the same `unit` and URL-encoded `mint` query parameters on terms and
-paid requests. Omitting both selects the default route. Each question requires a separate payment.
-Without a history field, Ollama receives the current question and a system
-instruction as before.
+## Select an offer
+
+Read `routes` from `GET /api/terms`. Group entries by the exact `model`
+value, including any provider prefix. Show each credit price and, if
+present, the model’s `lightning_sats`. Request terms for the chosen entry
+before paying. For an entry with `route_id: imagineif-nano`, use
+`GET /api/terms?route=imagineif-nano`. Carry that same query through
+chat, prepaid and QR creation requests, including retries. Use the
+checkout header for QR status and recovery.
+
+With no selector, the first route is the default. Existing `unit` and
+URL-encoded `mint` queries still select the original unnamed entry when
+additional models share that pair. An ambiguous match without a default,
+an unknown ID, duplicate selectors or conflicting mint/unit fields return
+400. A query cannot supply an arbitrary provider or model.
+
+Send the quoted `model` in `X-Clear402-Model` on browser chat requests.
+Hosted browser requests require it. A stale model header returns 409.
+A 402 challenge conveys credit terms. Check the selected model separately
+because different models may share a credit price.
 
 ## Conversation history
 
@@ -116,7 +133,7 @@ stores it in tab session storage while the order is open.
 
 | Request | Behavior |
 | --- | --- |
-| `POST /api/qr` | Use the same mint and unit query as the quote. Send JSON with the trimmed `message` and the quoted `model`, `price` and `keyset`. A changed quote or conflicting reuse returns 409. |
+| `POST /api/qr` | Use the same route query as the quote. Send JSON with the trimmed `message` and the quoted `model`, `price` and `keyset`. A changed quote or conflicting reuse returns 409. |
 | `GET /api/qr` | Poll for `state` and `reference`. Add `X-Clear402-Show: 1` to recover the question and active QR after a reload. |
 | `POST /api/qr/retry` | Resume a paid order in `retry` after a model connection failure. Other states are unchanged. |
 
@@ -136,7 +153,7 @@ model call has an uncertain outcome and goes to `review`. For `review` or
 
 ## Optional Lightning payments
 
-When terms include `"lightning_sats": 21`, send `POST /api/qr/lightning`
+When terms include `lightning_sats`, send `POST /api/qr/lightning`
 with the selected route query and a fresh private `X-Clear402-Checkout`
 header as above. For example, send the following JSON for the default model.
 
@@ -144,7 +161,7 @@ header as above. For example, send the following JSON for the default model.
 {"message":"Write a short haiku","model":"gemma3:1b","sats":21}
 ```
 
-Use the model label from terms. The server fixes the amount, mint and
+Use the exact model and sat price from terms. Multiply the sat price by the request count for a pack. The server fixes the amount, mint and
 recipient. The response matrix encodes the BOLT11 invoice. Render it with
 the same QR rules and use the same status and retry endpoints. Only a
 confirmed wallet credit starts inference. Keep using the original payment
@@ -168,7 +185,7 @@ The chat keeps it in tab session storage. Keep it out of URLs and logs.
 For example, a five-request Lightning purchase on the default route uses
 `{"requests":5,"model":"gemma3:1b","sats":105}`. Prepayment waits for
 settlement even when early replies are enabled. It does not call the model.
-A pass is scoped to the mint, unit, keyset, price and model.
+A pass is scoped to the route ID when present, mint, unit, keyset, prices and model.
 
 For a lost reply retry with the same ID, question and history. A saved
 answer can be retrieved even at zero balance. A conflicting or concurrent

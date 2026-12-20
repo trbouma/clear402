@@ -1,0 +1,77 @@
+"""Public prices derived from the gateway's active checkout policies."""
+
+from html import escape
+from pathlib import Path
+from string import Template
+from urllib.parse import urlencode
+
+from aiohttp import web
+
+from .openrouter import PREFIX
+
+
+def chat_link(policy, text, *, sats=False):
+    query = {"mint": policy.mint, "unit": policy.unit}
+    if policy.route_id:
+        query["route"] = policy.route_id
+    if sats:
+        query["pay"] = "sats"
+    return f'<a href="./?{escape(urlencode(query))}">{text}</a>'
+
+
+def rates_handler(routes, describe, preview, paid_stub):
+    template = Template(Path(__file__).with_name("rates.html").read_text())
+    models = {}
+    credits = {}
+    for policy, model in routes.items():
+        currency = (policy.mint, policy.unit)
+        credits.setdefault(currency, describe(policy)["friendly_name"] or policy.unit)
+        models.setdefault(model, {})[currency] = policy
+
+    columns = []
+    for (mint, unit), name in credits.items():
+        columns.append(f"""<th scope="col"><details>
+            <summary>{escape(name)}</summary>
+            <small>{escape(mint)}<br>{escape(unit)}</small>
+            </details></th>""")
+    lightning = "lightning_sats" in describe(next(iter(routes)))
+    if lightning:
+        columns.append('<th scope="col">Lightning</th>')
+
+    rows = []
+    for model, offers in models.items():
+        first = next(iter(offers.values()))
+        label = describe(first)["model"].removeprefix(PREFIX)
+        provider = "OpenRouter" if model.startswith(PREFIX) else "Ollama"
+        if preview or paid_stub:
+            provider = "No model connected"
+        cells = []
+        for currency in credits:
+            policy = offers.get(currency)
+            if policy:
+                value = chat_link(policy, f"{policy.price:,} CMU")
+            else:
+                value = '<span aria-label="Unavailable">—</span>'
+            cells.append(f"<td>{value}</td>")
+        if lightning:
+            link = chat_link(first, f"{first.lightning_sats:,} sats", sats=True)
+            cells.append(f'<td class="sats">{link}</td>')
+        rows.append(f"""<tr><th scope="row">{escape(label)}<small>{provider}</small></th>
+            {"".join(cells)}</tr>""")
+    note = "Choose a price to open the chat. You can review the total before paying."
+    if preview:
+        note = "Preview only. Prices are simulated and no payment is collected."
+    elif paid_stub:
+        note = "Payment test. These prices buy scripted replies using real payments."
+    page = template.substitute(note=note, columns="".join(columns), rows="".join(rows))
+
+    async def rates(request):
+        return web.Response(
+            text=page,
+            content_type="text/html",
+            headers={
+                "Content-Security-Policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
+            },
+        )
+
+    return rates

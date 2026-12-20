@@ -67,13 +67,13 @@ def setup(monkeypatch, tmp_path):
     wallet = receiver(code)
     infer = AsyncMock(return_value="An answer")
 
-    def start():
+    def start(routes=None):
         app = create_app(
             policy,
             wallet,
             tmp_path / "db",
             cipher=receiver_cipher("test"),
-            routes={policy: body["model"]},
+            routes=routes or {policy: body["model"]},
             qr=True,
             lightning=True,
             early=True,
@@ -262,3 +262,58 @@ async def test_prepaid_lightning(setup):
         assert (await status(c))["state"] == "complete"
         assert (await (await c.get("/api/prepay", headers=h)).json())["remaining"] == 5
         infer.assert_not_called()
+
+
+@pytest.mark.parametrize("pack", [1, 3])
+async def test_custom_price_on_shared_credit(setup, pack):
+    from dataclasses import replace
+
+    start, new, w, infer = setup
+    other = replace(policy, route_id="other", lightning_sats=42)
+    routes = {policy: body["model"], other: "other"}
+    total = 42 * pack
+    code = invoice(total * 1000)
+    new.return_value["request"] = code
+    w.get_quote_state.return_value.request = code
+    for item in (
+        w.register_pending_deposit.return_value,
+        w.finalize_pending_deposit.return_value,
+        w.get_tx_history.return_value[0],
+    ):
+        item.update(amount=total, invoice=code)
+    h = {**ticket, "X-Clear402-Pass": "f" * 32}
+    payload = {
+        "model": "other",
+        "sats": total,
+        **({"requests": pack} if pack > 1 else {"message": "hi"}),
+    }
+    suffix = "?route=other"
+    c, q = start(routes)
+    async with c:
+        assert (await (await c.get("/api/terms" + suffix)).json())[
+            "lightning_sats"
+        ] == 42
+        assert (await (await c.get("/api/terms")).json())["lightning_sats"] == 21
+        assert (
+            await c.post(path + suffix, json=dict(payload, sats=21 * pack), headers=h)
+        ).status == 409
+        new.assert_not_called()
+        data = await (await c.post(path + suffix, json=payload, headers=h)).json()
+        assert data["lightning_sats"] == total
+        new.assert_awaited_once_with(lightning.MINT, total)
+    c, q = start(routes)
+    async with c:
+        w.get_quote_state.return_value.state = "PAID"
+        await q.lightning.collect()
+        assert await q.dispatch()
+        assert (await status(c))["lightning_sats"] == total
+        if pack > 1:
+            assert (await (await c.get("/api/prepay" + suffix, headers=h)).json())[
+                "remaining"
+            ] == pack
+            assert (await (await c.get("/api/prepay", headers=h)).json())[
+                "remaining"
+            ] == 0
+            infer.assert_not_called()
+        else:
+            infer.assert_awaited_once_with("other", "hi")

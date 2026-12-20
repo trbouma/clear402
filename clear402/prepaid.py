@@ -6,7 +6,7 @@ import json
 import re
 import sqlite3
 from contextlib import closing
-from dataclasses import asdict, replace
+from dataclasses import replace
 
 from aiohttp import web
 
@@ -28,7 +28,7 @@ def secret(request, header):
 
 
 def account(request, policy, model):
-    return digest([secret(request, "X-Clear402-Pass"), asdict(policy), model])
+    return digest([secret(request, "X-Clear402-Pass"), policy.terms(), model])
 
 
 def purchase(request, data, policy, model):
@@ -42,10 +42,6 @@ def unpack(row):
     terms = json.loads(row["terms"])
     pack = terms.pop("prepaid", None)
     return Policy(**terms), pack
-
-
-def count(row):
-    return (unpack(row)[1] or {}).get("requests", 1)
 
 
 def receipt_policy(row):

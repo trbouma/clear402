@@ -8,7 +8,6 @@ import re
 import sqlite3
 import time
 from contextlib import closing, suppress
-from dataclasses import asdict
 
 import qrcode
 from acorn.payment_request import decode_payment_request
@@ -16,6 +15,7 @@ from aiohttp import ClientConnectorError, web
 
 from . import conversation, prepaid
 from . import lightning as ln
+from .routes import MAX_SATS
 from .settlement import matches
 
 LOG = logging.getLogger(__name__)
@@ -114,7 +114,7 @@ class Checkout:
         if pack:
             result["requests"] = pack["requests"]
         if row["request_id"].startswith("ln-"):
-            result["lightning_sats"] = ln.SATS * prepaid.count(row)
+            result["lightning_sats"] = ln.order_amount(row)
             if state == "waiting":
                 with closing(self.connect()) as db:
                     info = (
@@ -174,8 +174,10 @@ class Checkout:
         except (ValueError, KeyError, TypeError, AttributeError):
             raise web.HTTPBadRequest() from None
         n = pack["requests"] if pack else 1
+        if lightning and policy.lightning_sats * n > MAX_SATS:
+            raise web.HTTPBadRequest()
         amount = (
-            {"sats": ln.SATS * n}
+            {"sats": policy.lightning_sats * n}
             if lightning
             else {"price": policy.price * n, "keyset": policy.keyset}
         )
@@ -195,7 +197,7 @@ class Checkout:
         return await self.reserve(key, policy, prompt, model, pack, lightning=False)
 
     async def reserve(self, key, policy, prompt, model, pack, *, lightning):
-        terms = json.dumps({**asdict(policy), **({"prepaid": pack} if pack else {})})
+        terms = json.dumps({**policy.terms(), **({"prepaid": pack} if pack else {})})
         n = pack["requests"] if pack else 1
         policy = prepaid.total(policy, n)
         with closing(self.connect()) as db, db:
@@ -223,12 +225,13 @@ class Checkout:
                 raise web.HTTPTooManyRequests()
             if lightning:
                 try:
-                    code, quote, reference, deadline = ln.validate(
-                        await ln.new_invoice(self.lightning.mint, ln.SATS * n)
-                        if pack
-                        else await ln.new_invoice(self.lightning.mint),
-                        ln.SATS * n,
+                    sats = policy.lightning_sats * n
+                    invoice = (
+                        await ln.new_invoice(self.lightning.mint, sats)
+                        if pack or sats != ln.SATS
+                        else await ln.new_invoice(self.lightning.mint)
                     )
+                    code, quote, reference, deadline = ln.validate(invoice, sats)
                 except Exception:  # noqa: BLE001 - reject malformed or unavailable mint responses
                     raise web.HTTPServiceUnavailable() from None
             else:

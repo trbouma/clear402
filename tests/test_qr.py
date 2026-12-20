@@ -48,7 +48,7 @@ def service(monkeypatch, tmp_path):
     w.get_clear_transaction_history = AsyncMock()
     infer = AsyncMock(return_value="Private answer")
 
-    def start():
+    def start(routes=None):
         app = create_app(
             policy,
             w,
@@ -56,7 +56,7 @@ def service(monkeypatch, tmp_path):
             infer=infer,
             cipher=receiver_cipher("lab"),
             early=True,
-            routes={policy: body["model"]},
+            routes=routes or {policy: body["model"]},
             qr=True,
         )
         checkout = app.cleanup_ctx[-1].__self__
@@ -292,3 +292,27 @@ async def test_oakgate_prepaid_waits_for_full_amount(service):
         assert await q.dispatch()
         assert (await (await c.get("/api/prepay", headers=h)).json())["remaining"] == 3
         infer.assert_not_called()
+
+
+async def test_named_route_qr_recovery(service):
+    from dataclasses import replace
+
+    start, w, infer = service
+    routes = {policy: body["model"], replace(policy, route_id="next"): "other"}
+    c, q = start(routes)
+    async with c:
+        path = "/api/qr?route=next"
+        assert (await c.post(path, json=body, headers=ticket)).status == 409
+        data = await (
+            await c.post(path, json=dict(body, model="other"), headers=ticket)
+        ).json()
+        assert (await c.post("/api/qr", json=body, headers=ticket)).status == 409
+        payment(w, data["reference"])
+        await q.collect()
+        await q.collect()
+        assert (await status(c))["state"] == "paid"
+    c, q = start(routes)
+    async with c:
+        assert await q.dispatch()
+        assert (await status(c))["state"] == "complete"
+        infer.assert_awaited_once_with("other", body["message"])

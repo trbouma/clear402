@@ -15,9 +15,10 @@ from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
 from . import conversation, openrouter, prepaid
 from .admin import admin_handler
-from .lightning import MINT, SATS
+from .lightning import MINT
+from .rates import rates_handler
+from .routes import MAX_SATS, load_routes, select_route, validate_routes
 from .routes import Policy as Policy
-from .routes import load_routes
 from .settlement import SettlementQueue, fingerprint, matches, receiver_cipher
 from .states import unspent
 
@@ -180,20 +181,12 @@ def create_app(
         raise ValueError("Choose only one test mode")
     default = policy
     routes = dict(routes) if routes is not None else {default: "gemma3:1b"}
-    if default not in routes or len({(p.mint, p.unit) for p in routes}) != len(routes):
-        raise ValueError("Expected one route per mint and unit including the default")
+    if default not in routes:
+        raise ValueError("Missing default route")
+    validate_routes(routes)
 
     def select(request):
-        if any(len(request.query.getall(k, [])) > 1 for k in ("unit", "mint")):
-            return None
-        unit = request.query.get("unit")
-        mint = request.query.get("mint")
-        if unit is None and mint is None:
-            return default
-        matches = [
-            p for p in routes if p.unit == unit and (mint is None or p.mint == mint)
-        ]
-        return matches[0] if len(matches) == 1 else None
+        return select_route(routes, default, request.query)
 
     # Allow escaped Unicode in bounded conversation JSON. Token limits stay separate.
     app = web.Application(client_max_size=96 * 1024)
@@ -419,12 +412,14 @@ def create_app(
         message = None
         history = []
         if request.method == "POST":
-            # A tab opened before a route change may lack the hosted chat notice.
+            # Reject stale selections before a payment or change of provider.
+            expected = request.headers.get("X-Clear402-Model")
+            browser = "Origin" in request.headers or "Sec-Fetch-Mode" in request.headers
+            hosted = routes[policy].startswith(openrouter.PREFIX)
             if (
                 not (preview or paid_stub)
-                and routes[policy].startswith(openrouter.PREFIX)
-                and ("Origin" in request.headers or "Sec-Fetch-Mode" in request.headers)
-                and request.headers.get("X-Clear402-Model") != routes[policy]
+                and (expected is not None or (browser and hosted))
+                and expected != routes[policy]
             ):
                 return reply(
                     409, "Model changed. Reload and review the provider before paying."
@@ -491,6 +486,7 @@ def create_app(
                 + (
                     [policy.price] if policy.price != 1 else []
                 )  # Keep legacy retry hashes.
+                + ([{"route": policy.route_id}] if policy.route_id else [])
                 + (["paid-stub"] if paid_stub else [])
                 + ([message] if message else [])
                 + ([routes[policy]] if message and routes[policy] else [])
@@ -522,6 +518,8 @@ def create_app(
 
     def describe(policy):
         return {
+            **({"route_id": policy.route_id} if policy.route_id else {}),
+            **({"lightning_sats": policy.lightning_sats} if lightning_mint else {}),
             "mint": policy.mint,
             "unit": policy.unit,
             "keyset": policy.keyset,
@@ -545,17 +543,19 @@ def create_app(
         policy = select(request)
         if policy is None:
             return reply(400, "Unsupported CMU")
+        max_requests = prepaid.MAX_REQUESTS
+        if lightning_mint:
+            max_requests = min(max_requests, MAX_SATS // policy.lightning_sats)
         return web.json_response(
             {
                 **describe(policy),
-                **({"prepay_max": prepaid.MAX_REQUESTS} if can_prepay else {}),
+                **({"prepay_max": max_requests} if can_prepay else {}),
                 "history_turns": history_turns,
                 "history_chars": conversation.MAX_CHARS,
                 "routes": [describe(p) for p in routes],
                 "preview": preview,
                 "early_reply": early,
                 **({"qr": True} if qr else {}),
-                **({"lightning_sats": SATS} if lightning_mint else {}),
                 "challenge": None if preview else policy.challenge(),
             },
             headers={"Cache-Control": "no-store"},
@@ -665,6 +665,7 @@ def create_app(
         "/admin",
         admin_handler(routes, describe, wallet, wallet_lock, mode_label, early),
     )
+    app.router.add_get("/rates", rates_handler(routes, describe, preview, paid_stub))
     app.router.add_get("/health", health)
     app.router.add_get("/info", info)
     app.router.add_get("/logo.svg", logo)

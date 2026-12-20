@@ -20,15 +20,15 @@ title: Clear402
 
 ## Three ways to pay
 
-Press **Send** to see the payment options. Review the price and choose one
-method. You can still cancel before paying.
+Choose a model, then select an accepted credit or Lightning under **Pay with**.
+Press **Send** to review your payment. You can still cancel before paying.
 
 <div class="clear-grid" markdown>
 <div class="clear-card" markdown>
 
 ### Lightning
 
-Pay **21 sats** per question. Scan the invoice with your Bitcoin Lightning wallet.
+The default price is **21 sats** per question. Scan the invoice with your Bitcoin Lightning wallet.
 
 [Pay in sats](payments.md#lightning)
 

@@ -95,3 +95,21 @@ async def test_admin_unavailable(tmp_path, preview):
         assert ("Payments disabled" if preview else "Wallet unavailable") in page
         assert "private error" not in page
         assert 'data-label="Collected">—<' in page
+
+
+@pytest.mark.asyncio
+async def test_shared_credit_has_one_wallet_total(tmp_path):
+    from dataclasses import replace
+
+    wallet = AsyncMock()
+    wallet.get_clear_receipts.return_value = [receipt]
+    wallet.get_clear_balances.return_value = [balance]
+    second = replace(policy, route_id="second", price=2)
+    app = create_app(
+        policy, wallet, tmp_path / "db", routes={policy: "local", second: "hosted"}
+    )
+    async with TestClient(TestServer(app)) as c:
+        page = await (await c.get("/admin")).text()
+        assert page.count('data-label="Collected">7<') == 1
+        assert page.count('data-label="Spendable">3<') == 1
+        assert "local<br>hosted" in page and "1 CMU<br>2 CMU" in page

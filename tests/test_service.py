@@ -248,7 +248,7 @@ def route_file(tmp_path, monkeypatch):
 
 
 def route_entry(**kwargs):
-    return {**vars(policy), "model": "first", **kwargs}
+    return {**policy.terms(), "model": "first", **kwargs}
 
 
 def write_routes(path, *entries):
@@ -965,3 +965,139 @@ async def test_openrouter_paid_chat(route_file, tmp_path, monkeypatch):
     assert calls[0]["max_tokens"] == 256
     assert [m["content"] for m in calls[0]["messages"][1:]] == ["q", "a", "next"]
     w.accept_pending_clear_receipt.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"route_id": ""},
+        {"route_id": "../bad"},
+        {"route_id": 123},
+        {"lightning_sats": 0},
+        {"lightning_sats": True},
+        {"lightning_sats": 1.1},
+        {"lightning_sats": -1},
+    ],
+)
+def test_invalid_offering(route_file, fields):
+    write_routes(route_file, route_entry(**fields))
+    with pytest.raises(ValueError):
+        load_routes()
+
+
+def test_offering_conflicts(route_file):
+    named = route_entry(model="other", route_id="other")
+    for extra in [
+        route_entry(model="third", route_id="other"),
+        route_entry(model="other", route_id="duplicate", price=3),
+        route_entry(model="other", unit="cmu-1122334455667788", lightning_sats=105),
+    ]:
+        write_routes(route_file, named, extra)
+        with pytest.raises(ValueError):
+            load_routes()
+
+
+@pytest.mark.asyncio
+async def test_shared_credit_model_selection_and_retry(route_file, tmp_path):
+    write_routes(
+        route_file,
+        route_entry(),
+        route_entry(model="second", route_id="two", price=2),
+        route_entry(unit="cmu-1122334455667788", model="second", price=3),
+    )
+    routes = load_routes()
+    w = wallet()
+    w.accept_pending_clear_receipt.return_value["amount"] = 2
+    infer = AsyncMock(return_value="reply")
+    app = create_app(policy, w, tmp_path / "db", routes=routes, infer=infer)
+    async with TestClient(TestServer(app)) as c:
+        legacy = "?mint=" + policy.mint + "&unit=" + policy.unit
+        named = legacy + "&route=two"
+        for suffix in ("", legacy):
+            terms = await (await c.get("/api/terms" + suffix)).json()
+            assert terms["model"] == "first" and terms["price"] == 1
+        for suffix in (
+            "?route=bad",
+            "?route=",
+            "?route=two&unit=bad",
+            "?route=two&mint=bad",
+            "?route=two&route=two",
+        ):
+            assert (await c.get("/api/terms" + suffix)).status == 400
+        terms = await (await c.get("/api/terms?route=two")).json()
+        assert terms["price"] == 2 and terms["model"] == "second"
+        assert [r["price"] for r in terms["routes"] if r["model"] == "second"] == [2, 3]
+        msg = {"message": "hello"}
+        quote = await c.post("/api/chat" + named, json=msg)
+        assert quote.status == 402 and quote.headers["X-Cashu"] == terms["challenge"]
+        assert (
+            await c.post("/api/chat" + named, json=msg, headers=headers())
+        ).status == 400
+        assert (
+            await c.post(
+                "/api/chat" + named, json=msg, headers={"X-Clear402-Model": "first"}
+            )
+        ).status == 409
+        for _ in range(2):
+            assert (
+                await c.post("/api/chat" + named, json=msg, headers=headers(amount=2))
+            ).status == 200
+        infer.assert_awaited_once_with("second", "hello")
+        w.accept_pending_clear_receipt.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_existing_pass_survives_adding_model(tmp_path):
+    import sqlite3
+    from dataclasses import replace
+
+    from clear402.prepaid import digest
+    from clear402.settlement import receiver_cipher
+
+    db = tmp_path / "db"
+    w = wallet()
+    key = "f" * 32
+    owner = {"X-Clear402-Pass": key}
+    old = {
+        "mint": policy.mint,
+        "unit": policy.unit,
+        "keyset": policy.keyset,
+        "price": 1,
+    }
+    assert policy.terms() == old
+    infer = AsyncMock(return_value="ok")
+    named = replace(policy, route_id="premium")
+    app = create_app(
+        policy,
+        w,
+        db,
+        routes={policy: "local", named: "next"},
+        cipher=receiver_cipher("test"),
+        infer=infer,
+    )
+    with sqlite3.connect(db) as con:
+        con.execute(
+            "insert into prepaid_grants values(?,?,?)",
+            ("legacy", digest([key, old, "local"]), 3),
+        )
+    async with TestClient(TestServer(app)) as c:
+        assert (await (await c.get("/api/prepay", headers=owner)).json())[
+            "remaining"
+        ] == 3
+        assert (await (await c.get("/api/prepay?route=premium", headers=owner)).json())[
+            "remaining"
+        ] == 0
+        h = {**owner, "Idempotency-Key": "a" * 32}
+        assert (
+            await c.post(
+                "/api/prepay/chat?route=premium",
+                headers=h,
+                json={"model": "next", "message": "hi"},
+            )
+        ).status == 402
+        assert (
+            await c.post(
+                "/api/prepay/chat", headers=h, json={"model": "local", "message": "hi"}
+            )
+        ).status == 200
+        infer.assert_awaited_once_with("local", "hi")

@@ -2,10 +2,23 @@
 
 Imagine you want to ask, “Can you explain a solar eclipse to a six-year-old?”
 If your community gave you a Compute Credit, you can spend it in OakGate.
-If you have a Bitcoin Lightning wallet, the same question costs **21 sats**.
+If you have a Bitcoin Lightning wallet, the default price is **21 sats**.
 If you already have a Clear token, you can use it directly.
 
 [Open Clear402 chat](https://compute.safebox.dev/){ .md-button .md-button--primary }
+
+## Choose a model and payment
+
+Open **Rates** to compare prices and select a price to start a chat.
+You can also choose **Model**, then open **Pay with** to see the credits it accepts
+and the price per message. Select **Lightning** to use sats. You can
+review the amount before creating an invoice. When you choose OpenRouter,
+your question and recent conversation go to an external provider.
+
+Changing models or credit types starts a fresh chat. Switching between
+the selected credit and Lightning keeps your conversation. If you buy a
+pack with sats, the chat shows which credit route holds those requests.
+Return to that model and credit in the same tab to use them.
 
 ## Prepay several questions
 
@@ -38,8 +51,8 @@ options. Other installations may offer fewer choices.
 
 **Use this if you have a Bitcoin Lightning wallet.**
 
-1. Choose **Pay with Lightning · 21 sats**.
-2. Scan the invoice with your Lightning wallet. Check the 21-sat amount
+1. Choose **Pay with Lightning** and check the displayed price.
+2. Scan the invoice with your Lightning wallet. Check the invoice amount
    and any routing fee your wallet shows, then approve once.
 3. Keep the chat open. Your question starts automatically once the
    receiving wallet confirms payment.

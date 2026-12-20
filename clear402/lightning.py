@@ -1,4 +1,4 @@
-"""Fixed-price BOLT11 invoices settled into the gateway's dedicated Acorn."""
+"""Model-priced BOLT11 invoices settled into the gateway's dedicated Acorn."""
 
 import asyncio
 import re
@@ -9,9 +9,14 @@ import bolt11
 from aiohttp import ClientSession, ClientTimeout
 
 from . import prepaid
+from .routes import DEFAULT_SATS as SATS
 
-SATS = 21
 MINT = "https://mint.safebox.dev"
+
+
+def order_amount(row):
+    policy, pack = prepaid.unpack(row)
+    return policy.lightning_sats * (pack["requests"] if pack else 1)
 
 
 async def new_invoice(mint, amount=SATS):
@@ -131,7 +136,7 @@ class Lightning:
             return True
 
     async def claim(self, row, quote, issued):
-        amount = SATS * prepaid.count(row)
+        amount = order_amount(row)
         wallet = self.checkout.wallet
         expected = {
             "quote": quote,

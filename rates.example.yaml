@@ -1,0 +1,33 @@
+# Copy to rates.yaml and set CLEAR402_ROUTES=./rates.yaml.
+# Fixed prices per request. Omit a credit to exclude it from a model.
+# Lightning requires CLEAR402_LIGHTNING=1. Hosted models need a server API key.
+rates:
+  - model: "gemma3:1b"
+    lightning_sats: 21
+    prices: {compute: 1, clear: 1, satellite: 1}
+  - provider: openrouter
+    model: "openai/gpt-4.1-nano"
+    lightning_sats: 21
+    prices:
+      imagineif: 1
+      # To also accept Compute Credits, choose a price and stable route ID.
+      # compute: {price: 2, route_id: compute-nano}
+
+# Trusted payment identities. The first priced credit sets the default.
+credits:
+  compute:
+    mint: https://clear.safebox.dev
+    unit: cmu-00e2540cd47e5c91
+    keyset: "016cd89a1ea8e7f2bb099c983eca5471a3f521e0ef3c6b08f47d20ed495afb8b18"
+  clear:
+    mint: https://clear.safebox.dev
+    unit: cmu-000051c14ceac8ee
+    keyset: "016b09b41b6d290f9a5b6a6f96a98aa7f89b313dbc40a6ef33c68f669ebcf4e41b"
+  imagineif:
+    mint: https://clear.safebox.dev
+    unit: cmu-00edb0f368474cc2
+    keyset: "01e1d7fa7201104d180a8c8e4f1bc00e0c67b8a662b4e5e8d950914651b3d40dfa"
+  satellite:
+    mint: https://clear.safebox.dev
+    unit: cmu-0026af866936b7f9
+    keyset: "0148b2005de0e4ba8226867f4dc03bb3aedd08562c41de9e174eb1ee0d605ca851"

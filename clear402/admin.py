@@ -70,9 +70,19 @@ def admin_handler(routes, describe, wallet, wallet_lock, mode, early):
         else:
             status = "Wallet updated " + updated
         rows = []
+        groups = {}
         for p in routes:
-            route = describe(p)
-            name = escape(route["friendly_name"] or p.unit)
+            groups.setdefault((p.mint, p.unit, p.keyset), []).append(p)
+        for offers in groups.values():
+            p = offers[0]
+            descriptions = [describe(offer) for offer in offers]
+            models = "<br>".join(escape(d["model"]) for d in descriptions)
+            prices = "<br>".join(
+                f"{d['price']:,} CMU"
+                + (f" / {d['lightning_sats']:,} sats" if "lightning_sats" in d else "")
+                for d in descriptions
+            )
+            name = escape(descriptions[0]["friendly_name"] or p.unit)
             values = (
                 snapshot[(p.mint, p.unit, p.keyset)]
                 if snapshot is not None
@@ -90,8 +100,8 @@ def admin_handler(routes, describe, wallet, wallet_lock, mode, early):
                 <small>Mint</small><code>{escape(p.mint)}</code>
                 <small>Keyset</small><code>{escape(p.keyset)}</code></details>
                 <code>{escape(p.unit)}</code></th>
-                <td data-label="Model">{escape(route["model"])}</td>
-                <td data-label="Per request">{p.price:,} CMU</td>{cells}</tr>""")
+                <td data-label="Model">{models}</td>
+                <td data-label="Per request">{prices}</td>{cells}</tr>""")
         timing = (
             "Payments disabled"
             if wallet is None

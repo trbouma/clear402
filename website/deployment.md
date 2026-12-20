@@ -29,8 +29,8 @@ Keep the containing directory private.
 ## Optional OpenRouter routes
 
 Leave existing routes unchanged to keep using Ollama. An API key alone never
-sends questions to OpenRouter. For a hosted pilot, add a **new mint and unit
-pair** to a private copy of the routes file. Keep the existing routes and
+sends questions to OpenRouter. For a hosted pilot, add an offer to a private copy of the routes file. You can
+[reuse a credit with a new route ID](routes.md#one-credit-several-models). Keep the existing routes and
 their order so prepaid balances, active chats and pending QR payments still
 work. Changing a route's provider or model changes its purchase identity.
 
@@ -133,10 +133,10 @@ before changing routes, changing modes or disabling QR. Setting
 Set `CLEAR402_LIGHTNING=1` in the service’s `.env` and run
 `./refresh-app.sh` on an existing deployment. Keep `CLEAR402_QR=1` to offer
 OakGate Clear QR alongside Lightning. The two switches are independent.
-Verify `lightning_sats` is 21 on `GET /api/terms`. Preview mode accepts
+Verify each quoted `lightning_sats` in `GET /api/terms`. Preview mode accepts
 no payments. Both live inference and paid-stub modes collect real sats.
 
-Every chat route costs 21 sats when paid with Lightning. The gateway
+Lightning defaults to 21 sats per request. Set `lightning_sats` consistently across all credit entries for a model to change it. The gateway
 requests a Bitcoin mainnet BOLT11 invoice from `https://mint.safebox.dev`
 only after the user chooses Lightning. It checks the amount and expiry,
 shows the invoice for up to five minutes and continues checking the mint

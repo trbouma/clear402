@@ -4,7 +4,7 @@ import base64
 import json
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -14,6 +14,9 @@ from acorn.token_codec import decode_cashu_token
 
 from .openrouter import route_model
 
+DEFAULT_SATS = 21
+MAX_SATS = 2_100_000_000_000_000
+
 
 @dataclass(frozen=True)
 class Policy:
@@ -21,6 +24,17 @@ class Policy:
     unit: str
     keyset: str
     price: int = 1
+    route_id: str = ""
+    lightning_sats: int = DEFAULT_SATS
+
+    def terms(self):
+        # Preserve the exact original QR terms and prepaid account digests.
+        values = asdict(self)
+        if not self.route_id:
+            del values["route_id"]
+        if self.lightning_sats == DEFAULT_SATS:
+            del values["lightning_sats"]
+        return values
 
     def __post_init__(self):
         if not all(isinstance(v, str) for v in (self.mint, self.unit, self.keyset)):
@@ -29,6 +43,16 @@ class Policy:
             )
         if type(self.price) is not int or not 1 <= self.price <= 2**53 - 1:
             raise ValueError("Price must be a positive safe integer")
+        if not isinstance(self.route_id, str) or (
+            self.route_id
+            and not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", self.route_id)
+        ):
+            raise ValueError("Invalid route ID")
+        if (
+            type(self.lightning_sats) is not int
+            or not 1 <= self.lightning_sats <= MAX_SATS
+        ):
+            raise ValueError("Expected a positive whole sat price")
         url = urlsplit(self.mint)
         if (
             not url.hostname
@@ -77,6 +101,114 @@ class RouteLoader(yaml.SafeLoader):
         return result
 
 
+def validate_routes(routes):
+    ids, defaults, offers = set(), set(), set()
+    sats = {}
+    for p, model in routes.items():
+        pair = (p.mint, p.unit)
+        if p.route_id:
+            if p.route_id in ids:
+                raise ValueError("Duplicate route ID")
+            ids.add(p.route_id)
+        elif pair in defaults:
+            raise ValueError("Duplicate mint and unit require an explicit route_id")
+        else:
+            defaults.add(pair)
+        if (pair, model) in offers:
+            raise ValueError("Duplicate model for this mint and unit")
+        offers.add((pair, model))
+        if sats.setdefault(model, p.lightning_sats) != p.lightning_sats:
+            raise ValueError("Use one Lightning price per model")
+
+
+def select_route(routes, default, query):
+    if any(len(query.getall(k, [])) > 1 for k in ("route", "unit", "mint")):
+        return None
+    unit, mint, route_id = (query.get(k) for k in ("unit", "mint", "route"))
+    if route_id is not None:
+        return next(
+            (
+                p
+                for p in routes
+                if route_id
+                and p.route_id == route_id
+                and (unit is None or p.unit == unit)
+                and (mint is None or p.mint == mint)
+            ),
+            None,
+        )
+    if unit is None and mint is None:
+        return default
+    matches = [p for p in routes if p.unit == unit and (mint is None or p.mint == mint)]
+    if len({p.mint for p in matches}) > 1:
+        return None
+    if len(matches) == 1:
+        return matches[0]
+    return next((p for p in matches if not p.route_id), None)
+
+
+def expand_rates(config):
+    """Turn a model-by-credit price sheet into ordinary payment routes."""
+    credits, rates = config["credits"], config["rates"]
+    if (
+        not isinstance(credits, dict)
+        or not credits
+        or not isinstance(rates, list)
+        or not rates
+    ):
+        raise ValueError("Expected a credits mapping and a nonempty rates list")
+    offers = {}
+    identities = set()
+    for name, fields in credits.items():
+        if (
+            not isinstance(name, str)
+            or not name.strip()
+            or not isinstance(fields, dict)
+            or set(fields) != {"mint", "unit", "keyset"}
+        ):
+            raise ValueError("Each credit requires a name, mint, unit and keyset")
+        policy = Policy(**fields)
+        identity = (policy.mint, policy.unit)
+        if identity in identities:
+            raise ValueError("Duplicate credit identity")
+        identities.add(identity)
+        offers[name] = []
+
+    models = set()
+    for i, row in enumerate(rates, 1):
+        if (
+            not isinstance(row, dict)
+            or set(row) - {"provider", "lightning_sats"} != {"model", "prices"}
+            or not isinstance(row["model"], str)
+            or not isinstance(row["prices"], dict)
+            or not row["prices"]
+        ):
+            raise ValueError(f"Rate {i} requires a model and credit prices")
+        model = route_model(row.get("provider", "ollama"), row["model"])
+        if model in models:
+            raise ValueError(f"Duplicate model at rate {i}")
+        models.add(model)
+        for name, value in row["prices"].items():
+            if name not in credits:
+                raise ValueError(f"Unknown credit at rate {i}")
+            if isinstance(value, dict):
+                if set(value) != {"price", "route_id"}:
+                    raise ValueError(f"Expected price and route_id at rate {i}")
+            else:
+                value = {"price": value}
+            offers[name].append(
+                {
+                    **credits[name],
+                    "provider": row.get("provider", "ollama"),
+                    "model": row["model"],
+                    "lightning_sats": row.get("lightning_sats", DEFAULT_SATS),
+                    **value,
+                }
+            )
+    # Credit order preserves the legacy default even when models are regrouped.
+    return [entry for group in offers.values() for entry in group]
+
+
 def load_routes():
     path = Path(os.getenv("CLEAR402_ROUTES", "routes.yaml"))
     if "CLEAR402_ROUTES" in os.environ or path.exists():
@@ -84,9 +216,12 @@ def load_routes():
             config = yaml.load(path.read_text(encoding="utf-8"), Loader=RouteLoader)
         except yaml.YAMLError:
             raise ValueError(f"Invalid YAML in {path}") from None
-        if not isinstance(config, dict) or set(config) != {"routes"}:
-            raise ValueError("Expected only a top-level routes list")
-        entries = config["routes"]
+        if isinstance(config, dict) and set(config) == {"credits", "rates"}:
+            entries = expand_rates(config)
+        elif isinstance(config, dict) and set(config) == {"routes"}:
+            entries = config["routes"]
+        else:
+            raise ValueError("Expected a routes list or a credits and rates sheet")
     else:
         entries = [
             {
@@ -103,9 +238,12 @@ def load_routes():
     if not isinstance(entries, list) or not entries:
         raise ValueError("Expected a nonempty routes list")
     routes = {}
-    seen = set()
     for index, entry in enumerate(entries, 1):
-        if not isinstance(entry, dict) or set(entry) - {"provider"} != {
+        if not isinstance(entry, dict) or set(entry) - {
+            "provider",
+            "route_id",
+            "lightning_sats",
+        } != {
             "mint",
             "unit",
             "keyset",
@@ -113,15 +251,23 @@ def load_routes():
             "price",
         }:
             raise ValueError(
-                f"Route {index} requires mint, unit, keyset, model and price with optional provider"
+                f"Route {index} requires mint, unit, keyset, model and price"
             )
-        policy = Policy(entry["mint"], entry["unit"], entry["keyset"], entry["price"])
+        if "route_id" in entry and not entry["route_id"]:
+            raise ValueError(f"Expected a nonempty route_id at route {index}")
+        policy = Policy(
+            entry["mint"],
+            entry["unit"],
+            entry["keyset"],
+            entry["price"],
+            entry.get("route_id", ""),
+            entry.get("lightning_sats", DEFAULT_SATS),
+        )
         model = entry["model"]
         if not isinstance(model, str) or not model.strip() or model != model.strip():
             raise ValueError(f"Route {index} requires a model")
-        identity = (policy.mint, policy.unit)
-        if identity in seen:
-            raise ValueError(f"Duplicate mint and unit at route {index}")
-        seen.add(identity)
+        if policy in routes:
+            raise ValueError(f"Duplicate route {index}")
         routes[policy] = route_model(entry.get("provider", "ollama"), model)
+    validate_routes(routes)
     return routes

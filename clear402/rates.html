@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clear402 · Rate sheet</title>
+<link rel="icon" href="logo.svg">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.55 system-ui,sans-serif;background:#f8f9f6;color:#172f2a}
+header{display:flex;align-items:center;gap:12px;background:white;padding:16px 5%;border-bottom:1px solid #dee6df}
+header strong{font-size:20px;line-height:1.25;letter-spacing:-.7px}
+header span{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.09em;color:#486862}
+header a{margin-left:auto}
+main{max-width:1120px;margin:auto;padding:clamp(24px,5vw,60px) 5%}
+h1{margin:0;letter-spacing:-.04em;font-size:clamp(28px,4vw,40px)}
+p{margin:6px 0 26px;color:#506660}
+section{border-radius:16px;background:white;overflow:auto;border:1px solid #d7e3dd}
+table{width:100%;border-collapse:separate;border-spacing:0;font-size:14px;text-align:center;font-variant-numeric:tabular-nums}
+th,td{padding:18px 12px;min-width:120px}
+th:first-child{text-align:left;position:sticky;left:0;min-width:150px;max-width:235px;padding-left:18px;background:white;overflow-wrap:anywhere;border-right:1px solid #dee6df}
+thead th,thead th:first-child{background:#eff4f0;font-size:13px;color:#415951}
+tbody td,tbody th{border-top:1px solid #dee6df}
+small{display:block;font-weight:400;color:#506660;overflow-wrap:anywhere}
+details small{width:155px;margin:6px auto 0}
+a,summary{cursor:pointer;color:#09634e;font-weight:600;text-underline-offset:3px}
+td span{color:#85948f}
+td a{display:inline-block;white-space:nowrap;padding:9px 14px;border-radius:9px;background:#e4f5ec;text-decoration:none}
+.sats a{background:#f1ebfa;color:#523386}
+td a:hover,td a:focus-visible{color:white;background:#09634e}
+footer{font-size:14px;margin-top:20px;color:#506660}
+@media(max-width:640px){th:first-child{min-width:110px;max-width:120px;padding-left:10px}th,td{padding:12px 8px}header a{font-size:14px}}
+</style>
+</head>
+<body>
+<header><img src="logo.svg" width="38" height="38" alt=""><strong>Clear402<span>Mainstay family</span></strong><a href="./">← Agent chat</a></header>
+<main>
+<h1>Price per request</h1>
+<p>$note</p>
+<section tabindex="0" aria-label="Compare prices across models and payment methods">
+<table aria-label="Model rates per request">
+<thead><tr><th scope="col">Model</th>$columns</tr></thead>
+<tbody>$rows</tbody>
+</table>
+</section>
+<footer>CMU means one unit of the credit shown above it. Select a credit name to check its mint and unit. A dash means that payment option is unavailable. Prepaid packs use the same price per request.</footer>
+</main>
+</body>
+</html>

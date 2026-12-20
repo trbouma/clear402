@@ -39,10 +39,10 @@ payment before Clear402 runs the question. The QR contains a payment request
 and no question text. Existing HTTP 402 clients and pasted tokens keep their
 original payment and retry flow.
 
-## Pay 21 sats with Lightning
+## Pay with Lightning
 
 Set `CLEAR402_LIGHTNING=1` to offer Lightning alongside Clear payments.
-Choose **Pay with Lightning · 21 sats** and scan the invoice with a Lightning
+The default is 21 sats per request. Choose **Pay with Lightning** and scan the invoice with a Lightning
 wallet. Clear402 uses [the Safebox mint](https://mint.safebox.dev) and
 starts the question once the receiver confirms the credit. See the
 [deployment instructions](website/deployment.md#lightning-checkout).
@@ -83,6 +83,25 @@ refresh all dependencies. Poetry records the resolved Git commit in
 `poetry.lock`. Review the changes and rerun the tests before deploying. The host running `./refresh-app.sh`
 only needs Docker and Git.
 
+## Choose a model and payment
+
+Select **Model** first. **Pay with** lists its accepted credits and, when
+enabled, Lightning. Selecting sats creates no invoice until checkout.
+Changing the model or credit starts a fresh chat. A switch between a
+credit and Lightning on that route keeps the conversation and pass.
+
+## Configure a rate sheet
+
+The **Rates** link opens a read-only price comparison at `/rates`.
+Choose any price to open chat with that model and payment selected.
+Opening a price does not create an invoice.
+
+For a model-by-model pricing file, copy [rates.example.yaml](rates.example.yaml)
+to `rates.yaml` and set `CLEAR402_ROUTES=./rates.yaml` in the server environment.
+The example includes an OpenRouter model and requires its API key.
+See [rate sheet setup](website/routes.md#configure-a-rate-sheet) for pricing,
+shared credits and safe changes. Existing route lists still work.
+
 ## Configure routes
 
 Copy `routes.example.yaml` to `routes.yaml` in the working directory of the
@@ -101,7 +120,10 @@ routes:
 - Copy the canonical unit and full keyset ID from the same active zero-fee
   entry at the trusted mint's `/v1/keysets`. Quote IDs to preserve leading zeros.
   Use HTTPS or loopback HTTP and omit the trailing slash.
-- Add one entry per mint and CMU pair. The first is the default for the chat,
+- Add one entry per model and mint/CMU pair. Keep existing entries unchanged.
+  Give additional models for the same credit a unique `route_id`. See the
+  [shared credit example](website/routes.md#one-credit-several-models).
+  Use `lightning_sats` for a custom per-model price. The first is the default for the chat,
   the API and the command-line client. The five fields shown are required. The optional `provider` defaults to `ollama`. The chat
   publishes these settings, so keep credentials out of this file.
 - Price is a positive integer in that CMU per request. One cashuB token can

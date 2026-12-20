@@ -1,0 +1,89 @@
+from pathlib import Path
+
+import pytest
+import yaml
+from aiohttp.test_utils import TestClient, TestServer
+
+from clear402 import create_app
+from clear402.routes import load_routes
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture
+def sheet(tmp_path, monkeypatch):
+    path = tmp_path / "rates.yaml"
+    config = yaml.safe_load((ROOT / "rates.example.yaml").read_text())
+    monkeypatch.setenv("CLEAR402_ROUTES", str(path))
+
+    def load():
+        path.write_text(yaml.safe_dump(config, sort_keys=False))
+        return load_routes()
+
+    return config, load
+
+
+def test_sheet_preserves_pilot_routes(sheet, monkeypatch):
+    _, load = sheet
+    routes = load()
+    monkeypatch.setenv("CLEAR402_ROUTES", str(ROOT / "deploy/routes.yaml"))
+    old = load_routes()
+    assert list(routes) == list(old)
+    assert list(routes.values()) == [
+        "gemma3:1b",
+        "gemma3:1b",
+        "openrouter://openai/gpt-4.1-nano",
+        "gemma3:1b",
+    ]
+    assert all(p.price == 1 and p.lightning_sats == 21 for p in routes)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"prices": {"missing": 1}},
+        {"prices": {}},
+        {"prices": {"compute": 0}},
+        {"prices": {"compute": True}},
+        {"prices": {"compute": 1.5}},
+        {"prices": {"compute": {"price": 1, "unknown": "id"}}},
+        {"lightning_sats": -1},
+        {"model": "gemma3:1b", "provider": "ollama"},
+        {"unknown": 2},
+        {"prices": {"compute": 3}},
+    ],
+)
+def test_bad_sheet(sheet, bad):
+    config, load = sheet
+    config["rates"][1].update(bad)
+    with pytest.raises(ValueError):
+        load()
+
+
+@pytest.mark.asyncio
+async def test_rate_page_and_checkout(sheet, tmp_path):
+    config, load = sheet
+    row = config["rates"][1]
+    row["prices"]["compute"] = {"price": 3, "route_id": "nano"}
+    row["lightning_sats"] = 42
+    routes = load()
+    default = next(iter(routes))
+    app = create_app(
+        default, None, tmp_path / "db", routes=routes, names={default: "<Compute>"}
+    )
+    async with TestClient(TestServer(app)) as c:
+        response = await c.get("/rates")
+        page = await response.text()
+        assert (
+            response.status == 200 and response.headers["Cache-Control"] == "no-store"
+        )
+        assert "&lt;Compute&gt;" in page and "<Compute>" not in page
+        assert "OpenRouter" in page and "Ollama" in page and "42 sats" not in page
+        assert 'route=nano">3 CMU</a>' in page
+        assert (await c.post("/rates")).status == 405
+        terms = await (await c.get("/api/terms?route=nano")).json()
+        assert terms["model"] == "openrouter://openai/gpt-4.1-nano"
+        assert terms["price"] == 3 and "lightning_sats" not in terms
+        r = await c.post("/api/chat?route=nano", json={"message": "hello"})
+        assert r.status == 402 and r.headers["X-Cashu"] == terms["challenge"]
+        assert (await (await c.get("/api/terms")).json())["price"] == 1

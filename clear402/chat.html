@@ -10,7 +10,10 @@ header small{margin-left:auto}main{margin:auto;max-width:800px;padding:32px 20px
 h1{font-size:28px;letter-spacing:-1px;line-height:1.15;margin:0 0 3px}
 section{justify-content:space-between;border-bottom:1px solid #dce4de;padding-bottom:22px}
 .pill{background:#e1f3e9;color:#116348;font-weight:600;padding:7px 13px;border-radius:25px;font-size:13px;overflow-wrap:anywhere;text-align:center;max-width:55%}
-select{display:block;width:100%;padding:9px;border-radius:8px;border:1px solid #becfc6;background:white}#chooser{margin-top:14px}
+select{display:block;width:100%;padding:9px;border-radius:8px;border:1px solid #becfc6;background:white}#chooser{margin-top:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:8px 14px}
+#chooser label{min-width:0;font-weight:600}
+#chooser select{margin-top:4px;font-size:15px;font-weight:400;color:#172f2a}
+#chooser small{grid-column:1/-1}
 #log{flex:1;padding:16px 0;overflow-wrap:anywhere}
 .agent,.user,#gate{border-radius:17px;max-width:88%;padding:16px 20px;margin:12px 0;background:white;border:1px solid #dce4de}
 .agent{white-space:pre-wrap}.agent:before{content:'✦   Assistant';display:block;font-size:13px;font-weight:700;color:#087657;margin-bottom:6px}
@@ -42,9 +45,13 @@ footer{justify-content:space-between}#status{font-size:14px;color:#705318;margin
 #retryuse{margin-bottom:10px}
 [hidden]{display:none!important}@media(max-width:520px){main{padding:20px 14px}h1{font-size:22px}.agent{max-width:100%}header{font-size:18px}.pill{padding:6px 9px}header small{font-size:12px}}
 </style>
-<header><img class="logo" src="logo.svg" alt=""><strong>Clear402<span>Mainstay family</span></strong><a href="health" id="health">Gateway status</a><a href="admin">Admin</a><a href="info">Routes</a><a href="https://trbouma.github.io/clear402/">Docs</a><small id="balance">Checking mode…</small></header>
+<header><img class="logo" src="logo.svg" alt=""><strong>Clear402<span>Mainstay family</span></strong><a href="health" id="health">Gateway status</a><a href="rates">Rates</a><a href="admin">Admin</a><a href="info">Routes</a><a href="https://trbouma.github.io/clear402/">Docs</a><small id="balance">Checking mode…</small></header>
 <main><section><div><h1>Agent chat</h1><small><span id="provider">Gateway</span> · <span id="model">Loading…</span></small></div><span class="pill" id="price">Loading price…</span></section>
-<label id="chooser" hidden>Payment route · changing routes starts a new chat<select id="routes"></select></label>
+<div id="chooser" hidden>
+<label>Model<select id="models"></select></label>
+<label>Pay with<select id="routes"></select></label>
+<small id="routehint">Changing the model or credit starts a new chat. Prepaid requests stay with the original selection.</small>
+</div>
 <p id="hosted" hidden>Your question and recent chat history will be sent to OpenRouter and its model provider.</p>
 <div id="passes" hidden>
 <div class="row"><strong id="left" aria-live="polite"></strong><button id="addpass">Prepay requests</button></div>
@@ -75,7 +82,68 @@ footer{justify-content:space-between}#status{font-size:14px;color:#705318;margin
 <script>
 const query=new URLSearchParams(location.search);
 let suffix='?'+query.toString();
-function routeURL(p){return '?'+new URLSearchParams({mint:p.mint,unit:p.unit})}
+function routeURL(p){
+ const params=new URLSearchParams({mint:p.mint,unit:p.unit});
+ if(p.route_id)params.set('route',p.route_id);
+ return '?'+params;
+}
+const modelName=p=>p.provider==='openrouter'?p.model.slice('openrouter://'.length):p.model;
+const lightningSelected=()=>$('routes').value==='sats';
+function lockChoice(locked){$('routes').disabled=$('models').disabled=locked}
+function updatePrice(){
+ const name=price.friendly_name||price.unit;
+ const amount=lightningSelected()?price.lightning_sats+' sats':name+' · '+price.price+' CMU';
+ $('price').textContent=amount+' / message';
+ if($('quantity').value)$('quantity').onchange();
+ $('routehint').textContent=lightningSelected()
+  ?'Lightning uses the '+name+' route for this model. Prepaid requests stay on this route.'
+  :'Changing the model or credit starts a new chat. Prepaid requests stay with the original selection.';
+}
+function setupChoices(){
+ const models=$('models'),payments=$('routes');
+ const groups=new Map();
+ for(const p of price.routes){
+  if(!groups.has(p.model)){
+   groups.set(p.model,[]);
+   const provider=price.preview||price.paid_stub?'':p.provider==='openrouter'?' · OpenRouter':' · Ollama';
+   models.add(new Option(modelName(p)+provider,p.model));
+  }
+  groups.get(p.model).push(p);
+ }
+ models.value=price.model;
+ const options=groups.get(price.model);
+ for(const p of options){
+  const name=p.friendly_name||p.unit;
+  const repeated=options.some(other=>other!==p&&(other.friendly_name||other.unit)===name);
+  payments.add(new Option(name+' · '+p.price+' CMU'+(repeated?' · '+p.mint+' · '+p.unit:''),routeURL(p)));
+ }
+ const canUseSats=price.lightning_sats&&!demo;
+ if(canUseSats)payments.add(new Option('Lightning · '+price.lightning_sats+' sats','sats'));
+ payments.value=canUseSats&&query.get('pay')==='sats'?'sats':suffix;
+ function navigate(target){
+  if(pending)return;
+  if($('log').querySelector('small[data-unsettled]')&&!confirm('Payment unconfirmed. Save the retry ID before changing routes. Continue?')){
+   models.value=price.model;payments.value=query.get('pay')==='sats'?'sats':suffix;return;
+  }
+  lockChoice(true);
+  try{sessionStorage.removeItem(chatKey)}catch{tabStorage=false}
+  location.assign(target);
+ }
+ models.onchange=()=>{
+  const offers=groups.get(models.value);
+  const next=offers.find(p=>p.mint===price.mint&&p.unit===price.unit)||offers[0];
+  navigate(routeURL(next)+(lightningSelected()?'&pay=sats':''));
+ };
+ payments.onchange=()=>{
+  if(!lightningSelected()&&payments.value!==suffix){navigate(payments.value);return}
+  if(lightningSelected())query.set('pay','sats');else query.delete('pay');
+  history.replaceState(null,'',suffix+(lightningSelected()?'&pay=sats':''));
+  updatePrice();
+ };
+ $('chooser').hidden=demo||(models.length===1&&payments.length===1);
+ lockChoice(true);
+ updatePrice();
+}
 const $=id=>document.getElementById(id), box=document.querySelector('textarea'), form=document.querySelector('form');
 let notes=[], pending, price, total=0, sats=0, demo=false;
 // Only completed question/answer pairs enter the model context.
@@ -119,7 +187,7 @@ function restoreChat(){
   sats=Number.isSafeInteger(saved.sats)?saved.sats:0;
   for(const pair of exchanges){
    bubble('user',pair.question);
-   bubble('agent',price.model+' · '+pair.answer);
+   bubble('agent',modelName(price)+' · '+pair.answer);
    $('ideas').hidden=true;
   }
  }catch{tabStorage=false}
@@ -147,7 +215,7 @@ const uniqueId=()=>crypto.randomUUID().replaceAll('-','');
 const passHeaders=()=>({'X-Clear402-Pass':passKey});
 const useKey=()=>'clear402-use:'+route;
 const passSlot='clear402-pass:'+location.pathname;
-const passPrice=n=>price.price*n+' CMU'+(price.lightning_sats?' or '+price.lightning_sats*n+' sats':'');
+const passPrice=n=>lightningSelected()?price.lightning_sats*n+' sats':price.price*n+' CMU';
 function displayBalance(){
  $('left').textContent=remaining?remaining+' prepaid request'+(remaining===1?'':'s')+' left':'Pay per request';
  $('addpass').textContent=!$('packpanel').hidden?'Close':remaining?'Add requests':'Prepay requests';
@@ -196,7 +264,7 @@ $('buy').onclick=()=>{
  pending={pack,id:uniqueId()};
  $('packpanel').hidden=true;
  document.querySelector('#gate b').textContent='Prepay '+pack+' requests · '+passPrice(pack);
- $('terms').textContent='Closing this tab loses unused requests. '+price.model+' · '+price.mint;
+ $('terms').textContent='Closing this tab loses unused requests. '+modelName(price)+' · '+price.mint;
  $('lnstart').textContent='Pay with Lightning · '+price.lightning_sats*pack+' sats';
  $('pay').textContent='Pay '+price.price*pack+' CMU';
  $('retry').textContent=pending.id;$('cancel').disabled=false;$('status').textContent='';
@@ -220,7 +288,7 @@ async function useRequest(){
    if(!res.ok)throw Error();
    const result=await res.json();
    remaining=result.remaining;
-   bubble('agent',price.model+' · '+result.detail);
+   bubble('agent',modelName(price)+' · '+result.detail);
    remember(order,result.detail);
    $('status').textContent=remaining?'Used one prepaid request.':'Last request used. Prepay again or pay per request.';
   }
@@ -243,45 +311,40 @@ function refresh(){
  }
  $('balance').textContent=remaining?'Prepaid':price?.preview?'Preview · No charges':price?.paid_stub?'Real payments · Test mode':demo?notes.length*price.price+' CMU left':'Pay per message';
  $('spent').textContent=price?.preview?'Simulated payments only':total+' CMU'+(sats?' · '+sats+' sats':'')+' spent in this chat';
- $('routes').disabled=!!pending;
+ lockChoice(!!pending);
  $('send').disabled=!!pending||!price; box.disabled=!!pending;
  const qr=!!pending?.checkout;
- $('gate').hidden=!pending||!!pending.use; $('manual').hidden=qr||price?.preview||notes.length>0;
- $('qrstart').hidden=qr||!price?.qr||demo||$('token').disabled;
+ const ln=lightningSelected();
+ if(!qr&&pending&&ln){
+  $('terms').textContent=passPrice(pending.pack||1)+' → '+modelName(price)+' · mint.safebox.dev'+(pending.pack?' · Closing this tab loses unused requests.':'');
+ }
+ if(!qr)$('identity').parentElement.hidden=ln;
+ $('pay').hidden=ln;
+ $('gate').hidden=!pending||!!pending.use; $('manual').hidden=qr||ln||price?.preview||notes.length>0;
+ $('qrstart').hidden=qr||ln||!price?.qr||demo||$('token').disabled;
  $('lnstart').hidden=qr||!price?.lightning_sats||demo||$('token').disabled;
  $('qrpanel').hidden=!qr; $('pay').parentElement.hidden=qr;
  $('retry').parentElement.hidden=qr||price?.preview;
  if(qr){$('gate').scrollIntoView({block:'center'});return}
- window.scrollTo(0,document.body.scrollHeight);
+ if(pending||exchanges.length)window.scrollTo(0,document.body.scrollHeight);
 }
 function bubble(kind,text){let el=document.createElement('div');el.className=kind;el.textContent=text;$('log').append(el);return el}
 async function init(){
  const health=await fetch('health');
  $('health').textContent=health.ok?'Gateway online':'Gateway unavailable';
- let response=await fetch('api/terms'+suffix);if(!response.ok)throw Error();price=await response.json();$('model').textContent=price.model;
+ let response=await fetch('api/terms'+suffix);if(!response.ok)throw Error();price=await response.json();$('model').textContent=modelName(price);
  if(location.hash.startsWith('#demo=')){
   const key=location.hash.slice(6); history.replaceState(null,'',location.pathname);
   const res=await fetch('demo-notes',{method:'POST',headers:{'X-Demo':key}});
   if(res.ok){notes=await res.json();demo=true}
  }
  suffix=routeURL(price);
- if(price.routes.length>1){
-  for(const p of price.routes){
-   const label=[p.friendly_name||p.unit,p.price+' CMU',p.model,p.mint,p.friendly_name?p.unit:''].filter(Boolean).join(' · ');
-   $('routes').add(new Option(label,routeURL(p)));
-  }
-  $('routes').value=suffix;
-  $('routes').onchange=()=>{
-   try{sessionStorage.removeItem(chatKey)}catch{tabStorage=false}
-   location.assign($('routes').value);
-  };
-  $('chooser').hidden=false;
- }
+ try{sessionStorage.getItem(qrKey())}catch{price.qr=false;price.lightning_sats=0}
+ setupChoices();
  restoreChat();
  $('provider').textContent=price.preview?'Sample replies':'Ollama';
  if(price.provider==='openrouter'){
   $('provider').textContent='OpenRouter';
-  $('model').textContent=price.model.replace(/^openrouter:\/\//,'');
   $('hosted').hidden=false;
  }
  if(price.paid_stub){
@@ -299,14 +362,12 @@ async function init(){
   document.querySelector('#gate b').textContent+=' · Settlement follows the answer';
  }
  const name=price.friendly_name||price.unit;
- $('price').textContent=name+' · '+price.price+' CMU / message';
- $('terms').textContent=name+' · '+price.price+' CMU → '+price.model+' · '+price.mint;
+ $('terms').textContent=name+' · '+price.price+' CMU → '+modelName(price)+' · '+price.mint;
  $('identity').textContent=[price.mint,price.unit,price.keyset].join(' · ');
  clearTerms=$('terms').textContent;
  gateLabel=document.querySelector('#gate b').textContent;
  if(price.lightning_sats){
   $('lnstart').textContent='Pay with Lightning · '+price.lightning_sats+' sats';
-  $('price').textContent=name+' · '+price.price+' CMU or '+price.lightning_sats+' sats / message';
  }
  await setupPass();
  if(passKey){
@@ -348,7 +409,7 @@ function openQR(){
 }
 function showMethod(amount){
  document.querySelector('#gate b').textContent=(amount?'Lightning':'OakGate')+' · Pay before the answer';
- $('terms').textContent=amount?amount+' sats → '+price.model+' · mint.safebox.dev':clearTerms;
+ $('terms').textContent=amount?amount+' sats → '+modelName(price)+' · mint.safebox.dev':clearTerms;
  if(pending.pack){
   document.querySelector('#gate b').textContent='Prepay '+pending.pack+' requests · This tab only';
   if(!amount)$('terms').textContent=price.price*pending.pack+' CMU · '+price.mint;
@@ -416,7 +477,7 @@ async function requestQR(action){
     $('status').textContent='✓ Payment confirmed · '+order.pack+' requests added';
     finishQR();return;
    }
-   bubble('agent',price.model+' · '+data.detail);
+   bubble('agent',modelName(price)+' · '+data.detail);
    if(order.sats)sats+=order.sats;else total+=price.price;
    remember(order,data.detail);
    $('status').textContent='✓ Payment confirmed · '+data.reference;
@@ -471,6 +532,7 @@ $('qrleave').onclick=()=>{
  if(!confirm(pending.pack?'Close prepayment? Closing cannot cancel a payment already sent. Reload this tab to check your balance.':'Close this checkout? You will lose access to the answer. Closing cannot stop a payment already sent.'))return;
  if(!pending.pack){box.value=pending.message||'';pending.el.remove()}finishQR();
 };
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
 init().catch(()=>$('status').textContent='Unable to load the current price. Reload to try again.');
 for(const b of $('ideas').children)b.onclick=()=>{box.value=b.textContent;box.focus()};
 box.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();form.requestSubmit()}};
@@ -496,10 +558,10 @@ async function trackPayment(answer, label, id){
   label.textContent='Payment unconfirmed · Keep retry ID '+id+' · Do not pay again';
  }
 }
-function post(extra){return fetch('api/chat'+suffix,{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',...(price.provider==='openrouter'?{'X-Clear402-Model':price.model}:{}),...extra},body:JSON.stringify({message:pending.message,...(extra['X-Cashu']?contextBody(pending):{})})})}
+function post(extra){return fetch('api/chat'+suffix,{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',...(/^[ -~]+$/.test(price.model)?{'X-Clear402-Model':price.model}:{}),...extra},body:JSON.stringify({message:pending.message,...(extra['X-Cashu']?contextBody(pending):{})})})}
 form.onsubmit=async e=>{
  e.preventDefault();if(pending||!price||!box.value.trim())return;
- $('routes').disabled=true;pending={message:box.value.trim(),history:exchanges,id:crypto.randomUUID()};$('newchat').disabled=true;$('send').disabled=box.disabled=true;
+ lockChoice(true);pending={message:box.value.trim(),history:exchanges,id:crypto.randomUUID()};$('newchat').disabled=true;$('send').disabled=box.disabled=true;
  if(remaining){
   const order={message:pending.message,history:exchanges,id:uniqueId()};
   try{if(sessionStorage.getItem(passSlot)!==passKey)throw Error();sessionStorage.setItem(useKey(),JSON.stringify(order))}catch{
@@ -560,7 +622,7 @@ $('pay').onclick=async()=>{
   if(!res.ok)throw Error();
   let answer=await res.json();if(notes.length)notes.shift();
   pending.el.after(document.createElement('small'));trackPayment(answer,pending.el.nextSibling,pending.id);
-  bubble('agent',price.model+' · '+answer.detail);remember(pending,answer.detail);pending=null;$('status').textContent='';$('token').value='';
+  bubble('agent',modelName(price)+' · '+answer.detail);remember(pending,answer.detail);pending=null;$('status').textContent='';$('token').value='';
  }catch{$('status').textContent='Payment uncertain. Keep this tab open and retry the same request.';$('pay').textContent='Retry same payment'}
  finally{$('pay').disabled=false;$('token').disabled=$('cancel').disabled&&!!pending;refresh();if(!pending)box.focus()}
 };
