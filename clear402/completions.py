@@ -1,0 +1,186 @@
+"""OpenAI Chat Completions transport over the existing Clear402 payment path."""
+
+import hashlib
+import json
+import time
+
+from aiohttp import web
+
+from . import conversation
+
+
+def error(status, message, code, **headers):
+    kind = "server_error" if status >= 500 else "invalid_request_error"
+    return web.json_response(
+        {"error": {"message": message, "type": kind, "param": None, "code": code}},
+        status=status,
+        headers=headers,
+    )
+
+
+def parse_chat(data, history_turns):
+    if not isinstance(data, dict) or set(data) - {"model", "messages", "stream", "n"}:
+        raise ValueError("Supported fields: model, messages, stream=false and n=1.")
+    if (
+        data.get("stream", False) is not False
+        or type(data.get("n", 1)) is not int
+        or data.get("n", 1) != 1
+    ):
+        raise ValueError("Only one non-streaming completion is supported.")
+    model, messages = data.get("model"), data.get("messages")
+    if not isinstance(model, str) or not model:
+        raise ValueError("Choose a model from /v1/models.")
+    if (
+        not isinstance(messages, list)
+        or len(messages) > 2 * history_turns + 1
+        or len(messages) % 2 != 1
+    ):
+        raise ValueError(
+            "Send complete conversation turns followed by one user message."
+        )
+    for i, item in enumerate(messages):
+        if (
+            not isinstance(item, dict)
+            or set(item) != {"role", "content"}
+            or item["role"] != ("assistant" if i % 2 else "user")
+            or not isinstance(item["content"], str)
+        ):
+            raise ValueError(
+                "Alternate plain text user and assistant messages, starting with user."
+            )
+    message = messages[-1]["content"].strip()
+    if not 1 <= len(message) <= 500:
+        raise ValueError("Enter a message of up to 500 characters.")
+    try:
+        message.encode("utf-8")
+        history = conversation.validate_history(
+            [
+                {
+                    "question": messages[i]["content"],
+                    "answer": messages[i + 1]["content"],
+                }
+                for i in range(0, len(messages) - 1, 2)
+            ],
+            history_turns,
+        )
+    except ValueError:
+        raise ValueError(
+            "Invalid text or conversation history. Check /api/terms."
+        ) from None
+    return model, message, history
+
+
+def register(app, routes, describe, charge, history_turns):
+    offers = {}
+    for policy, model in routes.items():
+        offers.setdefault(model, []).append(policy)
+
+    async def models(request):
+        return web.json_response(
+            {
+                "object": "list",
+                "data": [
+                    {
+                        "id": model,
+                        "object": "model",
+                        "created": 0,
+                        "owned_by": "clear402",
+                        "clear402": [describe(p) for p in policies],
+                    }
+                    for model, policies in offers.items()
+                ],
+            }
+        )
+
+    async def complete(request):
+        try:
+            data = await request.json()
+        except web.HTTPRequestEntityTooLarge:
+            return error(413, "Request too large.", "request_too_large")
+        except (ValueError, LookupError, RecursionError, web.HTTPBadRequest):
+            return error(400, "Expected a JSON request.", "invalid_json")
+        try:
+            model, message, history = parse_chat(data, history_turns)
+        except ValueError as exc:
+            return error(400, str(exc), "invalid_messages")
+        if model not in offers:
+            return error(404, "Unknown model. Check /v1/models.", "model_not_found")
+        # Resolve from the trusted rate sheet before inspecting any bearer material.
+        selectors = {"route": "route_id", "mint": "mint", "unit": "unit"}
+        query = request.query
+        if any(
+            k not in selectors or not v or len(query.getall(k)) != 1
+            for k, v in query.items()
+        ):
+            return error(400, "Invalid or duplicate payment selector.", "invalid_route")
+        matches = [
+            p
+            for p in offers[model]
+            if all(getattr(p, selectors[k]) == v for k, v in query.items())
+        ]
+        if len(matches) != 1:
+            return error(
+                400,
+                "Select one matching offer with ?route= or ?mint= and unit=. See /v1/models.",
+                "ambiguous_offer",
+            )
+        policy = matches[0]
+        auth = request.headers.getall("Authorization", [])
+        tokens = request.headers.getall("X-Cashu", [])
+        if auth:
+            scheme, _, value = auth[0].partition(" ")
+            if (
+                len(auth) != 1
+                or tokens
+                or scheme.lower() != "bearer"
+                or not value.startswith("cashuB")
+            ):
+                return error(
+                    400,
+                    "Send one Cashu token via Bearer or X-Cashu.",
+                    "invalid_payment",
+                )
+            tokens = [value]
+        keys = request.headers.getall("Idempotency-Key", [])
+        # SDKs can retry without an explicit key. A token buys exactly one operation.
+        if tokens and not keys:
+            keys = [
+                hashlib.sha256(tokens[0].encode("utf-8", "surrogateescape")).hexdigest()
+            ]
+        response = await charge(request, policy, message, history, tokens, keys)
+        result = json.loads(response.body)
+        if response.status != 200:
+            if response.status == 402:
+                return error(
+                    402,
+                    result["detail"],
+                    "payment_required",
+                    **{"X-Cashu": response.headers["X-Cashu"]},
+                )
+            return error(response.status, result["detail"], "clear402_error")
+        completion_id = hashlib.sha256(
+            ("completion:" + tokens[0]).encode()
+        ).hexdigest()[:32]
+        return web.json_response(
+            {
+                "id": "chatcmpl-" + completion_id,
+                "object": "chat.completion",
+                "created": int(time.time()),
+                "model": model,
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": result["detail"]},
+                        "finish_reason": "stop",
+                    }
+                ],
+                **{
+                    key: result[key]
+                    for key in ("settlement", "ticket")
+                    if key in result
+                },
+            }
+        )
+
+    app.router.add_get("/v1/models", models)
+    app.router.add_post("/v1/chat/completions", complete)

@@ -20,6 +20,8 @@ disables redirects. The retry header extends the [NUT-24 flow](https://github.co
 
 | Endpoint | Purpose |
 | --- | --- |
+| GET /v1/models | Model IDs and accepted credit offers |
+| POST /v1/chat/completions | One OpenAI-compatible text answer paid with Clear credits |
 | GET /rates | Public price comparison with links to each active payment choice |
 | GET /admin | Public, read-only overview of accepted CMUs, model routes, prices, confirmed receipts and spendable balances |
 | GET /health | Local gateway status and version |
@@ -28,6 +30,89 @@ disables redirects. The retry header extends the [NUT-24 flow](https://github.co
 | POST /api/chat | One question of up to 500 characters |
 | GET /api/free | Free connectivity check |
 | GET /api/paid | Paid test returning fixed content |
+
+## Pay for Chat Completions with Clear credits
+
+An agent can buy one answer with an exact-value Cashu token. Clear402 uses
+its own provider credentials for hosted models. The agent needs a funded
+wallet and the address of a trusted gateway. No customer registration is
+required.
+
+### Choose an offer before spending
+
+1. Call `GET /v1/models` without credentials. Each model appears once.
+   Its `clear402` array lists the accepted credit offers from the rate sheet.
+   Use the exact model ID, including any provider prefix.
+2. Select a named offer with `?route=...` or supply `mint` and `unit` as
+   URL-encoded query parameters. You can omit the query if the model has
+   only one offer. Clear402 rejects ambiguous or conflicting selections.
+3. Post the intended request without a payment. Expect HTTP 402 with a
+   `creqA` challenge in `X-Cashu`. Compare its mint, unit and amount with
+   the offer and your spending policy. Verify the full keyset and model
+   before exporting an exact-price `cashuB` token. There is no change.
+
+For example, on a gateway configured for Inference Credits from Clear
+Brazil, check that `inference-mistral` offers one request for one credit
+of `cmu-008057f10479383f` at `https://brazil-mint.safebox.dev`.
+
+```sh
+curl -i 'https://compute.safebox.dev/v1/chat/completions?route=inference-mistral' \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"openrouter://mistralai/mistral-small-3.2-24b-instruct","messages":[{"role":"user","content":"What is a funded agent?"}]}'
+```
+
+### Pay from the OpenAI Python client
+
+Use a dedicated client for one purchase. The SDK puts the payment in
+`Authorization: Bearer <cashuB token>`. Set the trusted base URL explicitly.
+Keep the token out of logs, chat history and global SDK configuration.
+Anyone with a copy may spend it. Keep a private record until settlement.
+
+```python
+from getpass import getpass
+from openai import OpenAI
+
+token = getpass("Exact-price Cashu token: ").strip()
+with OpenAI(base_url="https://compute.safebox.dev/v1",
+            api_key=token, max_retries=0) as client:
+    answer = client.chat.completions.create(
+        model="openrouter://mistralai/mistral-small-3.2-24b-instruct",
+        messages=[{"role": "user", "content": "What is a funded agent?"}],
+        extra_query={"route": "inference-mistral"},
+    )
+    print(answer.choices[0].message.content)
+```
+
+Raw HTTP clients can instead send the token in `X-Cashu`. Use exactly
+one payment header. The gateway passes the conversation to the model,
+keeping the payment headers local. Disable redirects and use HTTPS.
+Never supply a wallet private key or an upstream provider key.
+
+### Retries and settlement
+
+On this endpoint alone, an omitted `Idempotency-Key` defaults to a digest
+of the token. An explicit key follows the same syntax as `/api/chat`.
+On a timeout or uncertain outcome, retry with the **same endpoint, offer,
+messages, token and key choice**. A successful retry returns the saved
+answer and the same completion ID. A new question needs a fresh payment.
+Errors use `error.message`. Check the HTTP status before deciding to retry.
+
+When early replies are enabled, the response also includes top-level
+`ticket` and `settlement` fields. Keep the ticket private and check
+`GET /api/settlement` with `X-Clear402-Ticket`. An answer can arrive while
+settlement is still pending.
+
+### Supported subset
+
+The adapter implements [Chat Completions](https://platform.openai.com/docs/api-reference/chat/create)
+for one non-streaming text answer. Send alternating plain-text `user` and
+`assistant` messages ending with `user`. Each message has exactly `role` and
+`content`. The conversation limits below apply. The gateway sets the system
+instruction. Optional fields are `stream: false` and `n: 1`. Unsupported
+options, including tools, sampling parameters, system messages and images,
+are rejected before payment. The gateway charges per request and omits
+token usage. Preview and scripted test modes do not register these endpoints.
+QR, Lightning and prepaid chat continue to use their existing APIs.
 
 ## Select an offer
 

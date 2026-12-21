@@ -25,6 +25,14 @@ Build the documentation with `poetry install --with docs`
 and `poetry run mkdocs build --strict`. GitHub Actions publishes the docs on main and
 checks the application image separately.
 
+## Pay from an OpenAI client
+
+Discover configured offers with `GET /v1/models`. Send one non-streaming
+text request to `POST /v1/chat/completions` with a single-use, exact-price
+Cashu token in the SDK’s API-key field or the `X-Cashu` header. An unpaid
+request returns HTTP 402. Use a trusted Clear402 base URL and a fresh token
+for each new question. [See the Python example and retry rules](website/api.md#pay-for-chat-completions-with-clear-credits).
+
 ## Prepay a chat
 
 Choose **Prepay requests** before asking a question to buy 2–20 requests

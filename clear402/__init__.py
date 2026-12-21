@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
-from . import conversation, hosted, prepaid
+from . import completions, conversation, hosted, prepaid
 from .admin import admin_handler
 from .lightning import MINT
 from .rates import rates_handler
@@ -452,6 +452,16 @@ def create_app(
             if "X-Clear402-Preview" not in request.headers:
                 return reply(402, "Preview only. Simulate payment to continue.")
             return reply(200, sample_reply(message))
+        return await charge(
+            request,
+            policy,
+            message,
+            history,
+            tokens,
+            request.headers.getall("Idempotency-Key", []),
+        )
+
+    async def charge(request, policy, message, history, tokens, keys):
         if not tokens:
             return reply(
                 402,
@@ -459,7 +469,6 @@ def create_app(
                 + (" for a scripted reply" if paid_stub else ""),
                 **{"X-Cashu": policy.challenge()},
             )
-        keys = request.headers.getall("Idempotency-Key", [])
         if (
             len(tokens) != 1
             or len(keys) != 1
@@ -671,6 +680,8 @@ def create_app(
     app.router.add_get("/", home)
     app.router.add_get("/api/terms", terms)
     app.router.add_post("/api/chat", paid)
+    if not (preview or paid_stub):
+        completions.register(app, routes, describe, charge, history_turns)
     app.router.add_get("/api/free", free)
     app.router.add_get("/api/paid", paid, allow_head=False)
     return app
