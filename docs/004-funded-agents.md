@@ -148,4 +148,7 @@ from an uncertain bank transfer without duplicate payment. In the example,
 the closing records should reconcile 100 credits allocated, 100 accepted,
 100 retired and CAD 10.00 paid across two providers.
 
+[005 · Payment with Change for Funded Agents](005-payment-with-change.md)
+explores how an agent could recover the remainder of a larger token.
+
 [Clear’s shared mint and independent treasury model](https://github.com/trbouma/clear/blob/main/docs/SHARED-MINTING-INFRASTRUCTURE-FOR-INDEPENDENT-TREASURIES.md)

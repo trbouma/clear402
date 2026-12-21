@@ -109,5 +109,8 @@ budget in a wallet and choose where to spend it one request at a time.
 The automated purchases and bank payouts in this story are proposals for
 a future pilot.
 
+What if the assistant holds one ten-credit token and a translation costs
+only one? [Explore the proposal for payment with change](milestone-005.md).
+
 [See how payments work](payments.md){ .md-button }
 [Read the design brief](https://github.com/trbouma/clear402/blob/main/docs/004-funded-agents.md)

@@ -51,6 +51,9 @@ required.
    the offer and your spending policy. Verify the full keyset and model
    before exporting an exact-price `cashuB` token. There is no change.
 
+[Brief 005](milestone-005.md) explores a future option for returning change.
+The current API rejects overpayment.
+
 For example, on a gateway configured for Inference Credits from Clear
 Brazil, check that `inference-mistral` offers one request for one credit
 of `cmu-008057f10479383f` at `https://brazil-mint.safebox.dev`.
