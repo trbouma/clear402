@@ -18,6 +18,19 @@ title: Clear402
 
 </section>
 
+## 004 · Funded Agents
+
+What happens when an AI assistant spends its last credit?
+[Follow a proposed 100-credit research budget](milestone-004.md) from
+the sponsor’s wallet to two providers and see how a treasurer could
+pay them in Canadian dollars.
+
+## Milestone 003 · Who needs the AI account?
+
+In the pilot, one Clear Brazil credit paid for one answer from either
+DeepSeek or Mistral. [See how a wallet holder could use either model](milestone-003.md)
+without opening an account with either AI service.
+
 ## Milestone 002 · HTTP 402 in practice
 
 Two ImagineIF credits can buy two answers from different models or one

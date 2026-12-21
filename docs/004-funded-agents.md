@@ -1,0 +1,111 @@
+# 004 · Funded Agents
+
+**Design brief · Proposed pilot**
+
+[Visitor overview](../website/milestone-004.md) · [Milestone 003](003-identity-payment-and-compute.md) · [HTTP API and retries](../website/api.md)
+
+## Give an agent a budget it can hold
+
+A sponsor wants a software agent to buy computing services from several
+providers. With delegated access, the sponsor gives the agent permission
+to spend against an account. With a funded agent, the sponsor transfers
+a finite amount of value into a separate wallet. The agent can spend that
+value with any willing provider. To spend more, it must obtain more funds.
+
+The two approaches can coexist. A sponsor might fund a wallet with 100
+credits and also restrict each purchase to two credits. The balance limits
+aggregate spending from that wallet. A spending policy controls which
+purchases the agent may make. An ordinary transferable credit carries no
+built-in restriction to compute.
+
+## A proposed research pilot
+
+A foundation authorizes a research team to allocate 100 compute credits
+to an agent. The foundation has arranged to pay participating providers
+CAD 0.10 per credit returned under the program. These are illustrative
+terms for a hypothetical unit. They imply no redemption value for Clear
+Brazil, ImagineIF or any other live credit.
+
+| Activity | Agent balance | Provider receipts |
+| --- | ---: | ---: |
+| Team funds a dedicated wallet | 100 | 0 |
+| Provider A delivers 60 translations at one credit each | 40 | 60 |
+| Provider B runs 20 analyses at two credits each | 0 | 40 |
+| Agent requests more funding | 0 | 100 in total |
+
+The agent reports what it completed and the quoted cost of unfinished work.
+The team can decline, fund another round or change the assignment. Exhausting
+the budget triggers no automatic debit to the team’s account.
+
+## Purchase cycle
+
+1. **Fund.** The sponsor transfers credits to an isolated Safebox-Acorn
+   wallet. Keep sponsor credentials, treasury authority and broker keys
+   outside the agent. Disable automatic refills and other spending paths
+   if the allocation is intended as a hard limit.
+2. **Quote.** The agent checks a trusted Clear402 endpoint's `/api/terms`
+   and the HTTP 402 challenge. Match the mint, unit, keyset, model, route
+   and exact price against the intended purchase. Check any provider and
+   per-request restrictions before releasing funds.
+3. **Pay.** Reserve the amount before concurrent work can spend it twice.
+   Submit the exact token using `X-Cashu`, a fresh `Idempotency-Key` and
+   the selected `X-Clear402-Model`. Retain the original purchase data
+   securely until the outcome is known.
+4. **Reconcile.** Record the answer and payment status separately. Follow
+   the [retry rules](../website/api.md) after an interruption. Retry the
+   original purchase with the same reference. Keep uncertain amounts
+   reserved until resolved.
+5. **Stop or replenish.** When no acceptable offer fits the available
+   balance, pause and ask the sponsor. Report any unspent balance and
+   unresolved payments. A fresh transfer requires a sponsor decision.
+
+A provider can run Clear402 in front of its own compute or operate a
+gateway to an external broker. The party receiving the credits is the
+one eligible to submit them for redemption under the agreement. A broker
+such as Numes does not automatically become a participant.
+
+## How a provider could receive fiat
+
+The issuer establishes the redemption commitment and funds it. Before
+accepting credits, providers agree with the treasurer on eligible units,
+provider eligibility, the rate, fees, limits, deadlines, payment schedule,
+payout details and dispute handling. This may involve provider onboarding
+even if the agent needs no personal account.
+
+1. **Submit.** Each provider requests a redemption reference and transfers
+   the eligible credits to the designated treasury wallet. Record the
+   reference, provider, unit, quantity and agreed payout.
+2. **Verify.** The treasurer matches the incoming transfer to the claim
+   and verifies acceptance of the correct mint, unit and amount. Check
+   that the transfer has not already funded a claim.
+3. **Retire.** Under the proposed policy, the treasurer retires the
+   returned credits through Clear and records the retirement reference.
+   This reduces outstanding supply. An ordinary wallet transfer or swap
+   leaves that supply unchanged.
+4. **Pay and reconcile.** The treasurer sends CAD 6.00 to A and CAD 4.00
+   to B through a bank or other agreed payment channel, assuming no fees.
+   Link each payment confirmation to its claim. Close a claim only when
+   both retirement and payout are confirmed.
+
+Retirement and fiat payment occur in separate systems. If a transfer fails
+after retirement, the treasury still owes the provider. Keep the claim
+open, check the bank’s status before retrying and reuse the claim reference.
+Never require a second surrender of credits for the same claim. Clear can
+verify retirement. The payment channel supplies evidence of fiat settlement.
+
+## What exists and what needs testing
+
+Clear402 already supports priced routes, HTTP 402 challenges, direct
+token payments, QR checkout and retries. [Milestone 003](003-identity-payment-and-compute.md)
+demonstrated a person replenishing prepaid requests on a single route.
+Those requests are tied to that offer. An agent’s unspent wallet credits
+remain usable across participating providers until spent.
+
+The autonomous purchasing loop and treasury payout workflow are proposed.
+A pilot should demonstrate a stop at budget exhaustion, sponsor-approved
+replenishment of the wallet, recovery from an interrupted purchase and recovery
+from an uncertain bank transfer without duplicate payment. In the example,
+the closing records should reconcile 100 credits allocated, 100 accepted,
+100 retired and CAD 10.00 paid across two providers.
+
+[Clear’s shared mint and independent treasury model](https://github.com/trbouma/clear/blob/main/docs/SHARED-MINTING-INFRASTRUCTURE-FOR-INDEPENDENT-TREASURIES.md)
