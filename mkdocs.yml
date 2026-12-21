@@ -36,7 +36,7 @@ theme:
 
 nav:
   - Home: index.md
-  - "004 · Funded Agents": milestone-004.md
+  - "004 · Funded Agents and Pay-Per-Use Services": milestone-004.md
   - "Milestone 003 · Who needs the AI account?": milestone-003.md
   - Milestone 002 · HTTP 402 in practice: milestone-002.md
   - Three ways to pay: payments.md

@@ -1,4 +1,4 @@
-# Funded Agents
+# Funded Agents and Pay-Per-Use Services
 
 **How much freedom would you give an AI assistant with a research budget?**
 
@@ -7,7 +7,23 @@ translations from one service and analysis from another. You give it
 100 credits in a separate digital wallet. You keep the keys to your
 organization’s accounts.
 
+**You fund the assistant once. It pays for each service as it goes.**
 When the wallet runs out, the assistant has to ask you for more.
+
+[![A delegated agent uses account permissions. A funded agent spends from its own wallet, going from 100 credits to 40 to zero.](assets/funded-agents.png)](assets/funded-agents.png)
+
+[View the full-size infographic](assets/funded-agents.png)
+
+## Why pay one request at a time?
+
+Suppose you prepay for 100 translations and only need 60. The 40 unused
+translations won’t buy an analysis from another service. If you put 100
+credits in the assistant’s wallet instead, it can buy just the translations
+it needs. The remaining credits can go to any provider that accepts them.
+
+Clear402 lets a service publish its price and ask for payment when the
+assistant makes a request. The assistant can check the offer before it
+spends anything.
 
 ## What 100 credits could buy
 
@@ -70,6 +86,18 @@ need to register with the treasury to receive a payout.
     Only if the issuer offers redemption and you qualify under its terms.
     The Canadian dollar rate above is fictional. Each issuer decides what
     it promises. Clear402 does not exchange credits for money.
+
+## Does a budget help an agent do better work?
+
+[Circle Agentic Works tested this question](https://agentic-works.circle.com/experiments/funded-agent-index)
+across seven AI models and 21 tasks. With a budget and tools to buy
+services, agents passed about **85% of the checks**, up from **54%**.
+A task could pass some checks and fail others. The study tested the
+budget and the tools together.
+
+The question for this pilot is whether the freedom to spend a budget
+across several providers helps an assistant finish more work for the
+same number of credits.
 
 ## What works today?
 

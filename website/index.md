@@ -18,9 +18,9 @@ title: Clear402
 
 </section>
 
-## 004 · Funded Agents
+## 004 · Funded Agents and Pay-Per-Use Services
 
-What happens when an AI assistant spends its last credit?
+How can an assistant buy translations from one provider and analysis from another without opening two accounts?
 [Follow a proposed 100-credit research budget](milestone-004.md) from
 the sponsor’s wallet to two providers and see how a treasurer could
 pay them in Canadian dollars.

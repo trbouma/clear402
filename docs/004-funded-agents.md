@@ -1,8 +1,15 @@
-# 004 · Funded Agents
+# 004 · Funded Agents and Pay-Per-Use Services
 
 **Design brief · Proposed pilot**
 
 [Visitor overview](../website/milestone-004.md) · [Milestone 003](003-identity-payment-and-compute.md) · [HTTP API and retries](../website/api.md)
+
+**Fund the agent. Pay for the service.**
+
+A funded agent holds a budget. A pay-per-use provider quotes a price for
+one unit of work. Together, they let a sponsor allocate funds before the
+agent knows which providers it will need. The agent can leave the rest
+of its budget in its wallet after each purchase.
 
 ## Give an agent a budget it can hold
 
@@ -17,6 +24,24 @@ credits and also restrict each purchase to two credits. The balance limits
 aggregate spending from that wallet. A spending policy controls which
 purchases the agent may make. An ordinary transferable credit carries no
 built-in restriction to compute.
+
+## Offer one service at a time
+
+A provider defines what a purchase covers, which credits it accepts and
+what each unit costs. In Clear402, the unit is a model request. The
+provider can run the model locally or arrange hosted inference. The
+agent does not need a personal account with the upstream broker.
+
+HTTP 402 signals that payment is required. Clear402 supplies the quote
+and payment conventions. Before comparing two offers, the agent needs
+to check what each includes. For example, a translation request might
+cover one paragraph or a whole report. A payment receipt alone says
+nothing about translation quality.
+
+The sponsor can fund the agent once while providers collect payment
+one request at a time. Switching providers works only if the next
+provider accepts the wallet’s mint and unit. Buying a provider-specific
+pack commits that portion of the budget to its route.
 
 ## A proposed research pilot
 
@@ -92,6 +117,21 @@ after retirement, the treasury still owes the provider. Keep the claim
 open, check the bank’s status before retrying and reuse the claim reference.
 Never require a second surrender of credits for the same claim. Clear can
 verify retirement. The payment channel supplies evidence of fiat settlement.
+
+## Related research
+
+In [The Funded Agent Index](https://agentic-works.circle.com/experiments/funded-agent-index)
+(November 19, 2026), Circle Agentic Works compared seven models on 21
+tasks. Agents with a USDC budget and tools for buying services passed
+84.5% of the predefined checks on average, compared with 53.7% in the
+baseline condition. The 30.8 percentage point difference includes partial
+credit. It does not measure the fraction of entire jobs completed.
+
+The experiment changed both the budget and access to paid tools. It
+cannot isolate the effect of funding alone. Clear402 could extend that
+question by holding the tools constant and comparing prepaid requests
+at one provider with a wallet budget accepted by multiple providers.
+Track checks passed, credits spent, unspent funds and any duplicate charges.
 
 ## What exists and what needs testing
 
