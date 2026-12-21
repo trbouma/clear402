@@ -100,8 +100,9 @@ For a model-by-model pricing file, copy [rates.example.yaml](rates.example.yaml)
 to `rates.yaml` and set `CLEAR402_ROUTES=./rates.yaml` in the server environment.
 The example offers Mistral Small 3.2 24B exclusively for one Clear Brazil
 credit per request from a second mint. Its `lightning_sats: null` setting
-disables sat payments for this model. Hosted models require an OpenRouter
-API key. The default Docker route list is unchanged.
+disables sat payments for this model. Each hosted provider needs its own API key.
+The optional [Numes route](website/deployment.md#optional-numes-route)
+offers DeepSeek V4.1 Flash for one Clear Brazil credit per request. The default Docker route list is unchanged.
 See [rate sheet setup](website/routes.md#configure-a-rate-sheet) for pricing,
 shared credits and safe changes. Existing route lists still work.
 
@@ -109,7 +110,7 @@ shared credits and safe changes. Existing route lists still work.
 
 Copy `routes.example.yaml` to `routes.yaml` in the working directory of the
 server and client. Replace the examples with trusted mint identities and
-installed Ollama models or [optional OpenRouter routes](website/deployment.md#optional-openrouter-routes). A single route looks like this.
+installed Ollama models, [OpenRouter](website/deployment.md#optional-openrouter-routes) or [Numes](website/deployment.md#optional-numes-route). A single route looks like this.
 
 ```yaml
 routes:

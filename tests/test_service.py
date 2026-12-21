@@ -270,6 +270,8 @@ def write_routes(path, *entries):
         {"provider": "other"},
         {"provider": "openrouter", "model": "https://other.example"},
         {"model": "openrouter://vendor/model"},
+        {"model": "numes://vendor/model"},
+        {"provider": "numes", "model": "https://other.example"},
         {"keyset": 123},
         {"unit": "Credits"},
         {"mint": "http://example.org"},
@@ -772,7 +774,14 @@ async def test_history_bounds_and_legacy_request(tmp_path, mint_check):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("model", ["gemma3:1b", "openrouter://vendor/model"])
+@pytest.mark.parametrize(
+    "model",
+    [
+        "gemma3:1b",
+        "openrouter://vendor/model",
+        "numes://deepseek/deepseek-v4.1-flash:free",
+    ],
+)
 async def test_prepaid_token_retries_refill_and_exhaustion(tmp_path, mint_check, model):
     import asyncio
     from dataclasses import replace
@@ -895,30 +904,42 @@ async def test_prepaid_token_retries_refill_and_exhaustion(tmp_path, mint_check,
 
 
 @pytest.mark.asyncio
-async def test_openrouter_paid_chat(route_file, tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "provider, model",
+    [
+        ("openrouter", "vendor/model"),
+        ("numes", "deepseek/deepseek-v4.1-flash:free"),
+    ],
+)
+async def test_hosted_paid_chat(route_file, tmp_path, monkeypatch, provider, model):
     from aiohttp import web
 
-    from clear402 import openrouter
+    from clear402 import hosted
     from clear402.check_models import check_models
 
-    entry = route_entry(provider="openrouter", model="vendor/model")
+    identity = provider + "://" + model
+    prefix = "CLEAR402_" + provider.upper()
+    other = "NUMES" if provider == "openrouter" else "OPENROUTER"
+    monkeypatch.setenv(f"CLEAR402_{other}_API_KEY", "wrong-key")
+    entry = route_entry(provider=provider, model=model)
     write_routes(route_file, entry, route_entry(unit="cmu-0022222222222222"))
-    assert list(load_routes().values()) == ["openrouter://vendor/model", "first"]
+    assert list(load_routes().values()) == [identity, "first"]
     write_routes(route_file, entry)
     routes = load_routes()
-    assert routes[policy] == "openrouter://vendor/model"
-    monkeypatch.delenv("CLEAR402_OPENROUTER_API_KEY", raising=False)
+    assert routes[policy] == identity
+    monkeypatch.delenv(f"{prefix}_API_KEY", raising=False)
     with pytest.raises(ValueError, match="API_KEY"):
-        openrouter.settings()
-    monkeypatch.setenv("CLEAR402_OPENROUTER_API_KEY", "private-test-key")
-    monkeypatch.setenv("CLEAR402_OPENROUTER_MAX_TOKENS", "0")
+        hosted.settings(provider)
+    monkeypatch.setenv(f"{prefix}_API_KEY", "private-test-key")
+    monkeypatch.setenv(f"{prefix}_MAX_TOKENS", "0")
     with pytest.raises(ValueError, match="MAX_TOKENS"):
-        openrouter.settings()
-    monkeypatch.setenv("CLEAR402_OPENROUTER_MAX_TOKENS", "256")
+        hosted.settings(provider)
+    monkeypatch.setenv(f"{prefix}_MAX_TOKENS", "256")
     calls = []
 
     async def models(request):
-        return web.json_response({"data": [{"id": "vendor/model"}]})
+        assert request.headers["Authorization"] == "Bearer private-test-key"
+        return web.json_response({"data": [{"id": model}]})
 
     async def chat(request):
         assert request.headers["Authorization"] == "Bearer private-test-key"
@@ -936,16 +957,22 @@ async def test_openrouter_paid_chat(route_file, tmp_path, monkeypatch):
     w = wallet()
     data = {"message": "next", "history": [{"question": "q", "answer": "a"}]}
     async with TestServer(upstream) as server:
-        monkeypatch.setattr(openrouter, "API", str(server.make_url("/")).rstrip("/"))
+        monkeypatch.setitem(
+            hosted.APIS, provider, str(server.make_url("/")).rstrip("/")
+        )
         await check_models()
         async with TestClient(
             TestServer(create_app(policy, w, tmp_path / "db", routes=routes))
         ) as c:
             terms = await (await c.get("/api/terms")).json()
-            assert (
-                terms["provider"] == "openrouter" and terms["model"] == routes[policy]
-            )
+            assert terms["provider"] == provider and terms["model"] == routes[policy]
             assert "private-test-key" not in str(terms)
+            rates = await (await c.get("/rates")).text()
+            assert (
+                hosted.NAMES[provider] in rates
+                and model in rates
+                and identity not in rates
+            )
             assert (await c.post("/api/chat", json=data)).status == 402 and not calls
             browser = {**headers(), "Origin": "https://chat.example"}
             stale = await c.post("/api/chat", json=data, headers=browser)
@@ -961,7 +988,7 @@ async def test_openrouter_paid_chat(route_file, tmp_path, monkeypatch):
                 assert r.status == 200 and (await r.json())["detail"] == "Answer"
     assert len(calls) == 2
     assert calls[0] == calls[1]
-    assert calls[0]["model"] == "vendor/model"
+    assert calls[0]["model"] == model
     assert calls[0]["max_tokens"] == 256
     assert [m["content"] for m in calls[0]["messages"][1:]] == ["q", "a", "next"]
     w.accept_pending_clear_receipt.assert_awaited_once()

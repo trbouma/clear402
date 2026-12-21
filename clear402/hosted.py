@@ -1,0 +1,80 @@
+"""Opt-in hosted chat. Only server-configured routes may select this provider."""
+
+import os
+import re
+
+from aiohttp import ClientSession, ClientTimeout
+
+from . import conversation
+
+# Only these server-defined endpoints may receive the corresponding credentials.
+APIS = {
+    "openrouter": "https://openrouter.ai/api/v1",
+    "numes": "https://api.numes.ai/api/v1",
+}
+NAMES = {"openrouter": "OpenRouter", "numes": "Numes", "ollama": "Ollama"}
+
+
+def provider_for(model):
+    prefix, sep, _ = model.partition("://")
+    return prefix if sep and prefix in APIS else "ollama"
+
+
+def route_model(provider, model):
+    if provider == "ollama" and provider_for(model) == "ollama":
+        return model
+    if (
+        isinstance(provider, str)
+        and provider in APIS
+        and re.fullmatch(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+(?::[a-zA-Z0-9_-]+)?", model)
+    ):
+        return provider + "://" + model
+    raise ValueError("Expected ollama, openrouter or numes with a valid model ID")
+
+
+def settings(provider):
+    prefix = "CLEAR402_" + provider.upper()
+    key = os.getenv(f"{prefix}_API_KEY", "").strip()
+    if not key or not key.isascii() or not key.isprintable() or " " in key:
+        raise ValueError(f"Configure {prefix}_API_KEY for hosted routes")
+    limit = int(os.getenv(f"{prefix}_MAX_TOKENS", "384"))
+    if not 1 <= limit <= 8192:
+        raise ValueError(f"{prefix}_MAX_TOKENS must be between 1 and 8192")
+    return {"Authorization": "Bearer " + key}, limit
+
+
+async def generate(model, message, history):
+    provider = provider_for(model)
+    api = APIS[provider]
+    headers, limit = settings(provider)
+    async with (
+        ClientSession(timeout=ClientTimeout(total=90)) as client,
+        client.post(
+            api + "/chat/completions",
+            headers=headers,
+            json={
+                "model": model.partition("://")[2],
+                "messages": conversation.messages(message, history),
+                "max_tokens": limit,
+                "stream": False,
+            },
+            allow_redirects=False,
+        ) as response,
+    ):
+        if response.status != 200:
+            raise ValueError(f"{NAMES[provider]} returned HTTP {response.status}")
+        body = await response.json()
+    try:
+        choice = body["choices"][0]
+        text = choice["message"]["content"]
+        if (
+            not body.get("error")
+            and not choice.get("error")
+            and choice["finish_reason"] == "stop"
+            and isinstance(text, str)
+            and text.strip()
+        ):
+            return text.strip()
+    except (KeyError, IndexError, TypeError, AttributeError):
+        pass
+    raise ValueError(f"Incomplete {NAMES[provider]} response")

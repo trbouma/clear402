@@ -96,7 +96,7 @@ follow its price on **Rates**.
 - Enable Lightning separately with `CLEAR402_LIGHTNING=1`. The default
   price is 21 sats. Each model needs at least one credit price.
 - Keep secrets outside this file. Follow [OpenRouter setup](deployment.md#optional-openrouter-routes)
-  for the hosted model.
+  or [Numes setup](deployment.md#optional-numes-route) for the hosted model.
 
 Set `CLEAR402_ROUTES=./rates.yaml` in the server's `.env`. Use either the
 sheet or the original route list in that file. They cannot be combined.
@@ -127,8 +127,8 @@ Keep the previous settings available until pending receipts are reconciled.
 | mint | Exact HTTPS URL without a trailing slash. Loopback HTTP is available for local tests. |
 | unit | Canonical CMU from an active, zero-fee entry in the mint's public keysets. |
 | keyset | Quoted full ID from that same entry. Preserve the leading zero. |
-| provider | Optional. Defaults to `ollama`. See [OpenRouter setup](deployment.md#optional-openrouter-routes) for hosted models. |
-| model | Installed Ollama tag or OpenRouter model ID for this route. |
+| provider | Optional. Defaults to `ollama`. Hosted options are [OpenRouter](deployment.md#optional-openrouter-routes) and [Numes](deployment.md#optional-numes-route). |
+| model | Installed Ollama tag or hosted model ID for this route. |
 | price | Positive whole number of units per request. |
 | route_id | Optional unique ID for an additional offer. Use 1–64 lowercase letters, digits, underscores or hyphens. Start with a letter or digit. |
 | lightning_sats | Optional positive whole sats per request. Defaults to 21. Set `null` to disable Lightning. Use the same value for every route to that model. |

@@ -5,7 +5,7 @@ import asyncio
 
 from aiohttp import ClientError, ClientSession, ClientTimeout
 
-from . import generate, load_routes, ollama_url, openrouter
+from . import generate, hosted, load_routes, ollama_url
 
 
 async def check_ollama(required):
@@ -23,28 +23,32 @@ async def check_ollama(required):
 
 async def check_models(probe=False):
     required = set(load_routes().values())
-    hosted = {m for m in required if m.startswith(openrouter.PREFIX)}
-    if required - hosted:
-        await check_ollama(required - hosted)
-    if hosted:
-        headers, _ = openrouter.settings()
+    groups = {}
+    for model in required:
+        groups.setdefault(hosted.provider_for(model), set()).add(model)
+    for provider, models in groups.items():
+        if provider == "ollama":
+            await check_ollama(models)
+            continue
+        headers, _ = hosted.settings(provider)
+        name = hosted.NAMES[provider]
         async with (
             ClientSession(timeout=ClientTimeout(total=10)) as client,
             client.get(
-                openrouter.API + "/models", headers=headers, allow_redirects=False
+                hosted.APIS[provider] + "/models",
+                headers=headers,
+                allow_redirects=False,
             ) as response,
         ):
             if response.status != 200:
-                raise SystemExit(
-                    f"OpenRouter model list returned HTTP {response.status}"
-                )
+                raise SystemExit(f"{name} model list returned HTTP {response.status}")
             available = {
-                openrouter.PREFIX + item["id"]
+                provider + "://" + item["id"]
                 for item in (await response.json())["data"]
             }
-        missing = hosted - available
+        missing = models - available
         if missing:
-            raise SystemExit("Missing OpenRouter models: " + ", ".join(sorted(missing)))
+            raise SystemExit(f"Missing {name} models: " + ", ".join(sorted(missing)))
     for model in sorted(required):
         if probe:
             await generate(model, "Reply with OK.")

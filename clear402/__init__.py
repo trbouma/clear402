@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
-from . import conversation, openrouter, prepaid
+from . import conversation, hosted, prepaid
 from .admin import admin_handler
 from .lightning import MINT
 from .rates import rates_handler
@@ -82,8 +82,8 @@ def sample_reply(message):
 
 
 async def generate(model, message, *, history=()):
-    if model.startswith(openrouter.PREFIX):
-        return await openrouter.generate(model, message, history)
+    if hosted.provider_for(model) != "ollama":
+        return await hosted.generate(model, message, history)
     async with (
         ClientSession(timeout=ClientTimeout(total=90)) as client,
         client.post(
@@ -415,10 +415,10 @@ def create_app(
             # Reject stale selections before a payment or change of provider.
             expected = request.headers.get("X-Clear402-Model")
             browser = "Origin" in request.headers or "Sec-Fetch-Mode" in request.headers
-            hosted = routes[policy].startswith(openrouter.PREFIX)
+            is_hosted = hosted.provider_for(routes[policy]) != "ollama"
             if (
                 not (preview or paid_stub)
-                and (expected is not None or (browser and hosted))
+                and (expected is not None or (browser and is_hosted))
                 and expected != routes[policy]
             ):
                 return reply(
@@ -533,9 +533,9 @@ def create_app(
             if paid_stub
             else routes[policy],
             **(
-                {"provider": "openrouter"}
+                {"provider": hosted.provider_for(routes[policy])}
                 if not (preview or paid_stub)
-                and routes[policy].startswith(openrouter.PREFIX)
+                and hosted.provider_for(routes[policy]) != "ollama"
                 else {}
             ),
             "paid_stub": paid_stub,
@@ -658,12 +658,7 @@ def create_app(
     mode_label = "Preview" if preview else "Scripted replies" if paid_stub else "Ollama"
     if not (preview or paid_stub):
         mode_label = " + ".join(
-            sorted(
-                {
-                    "OpenRouter" if m.startswith(openrouter.PREFIX) else "Ollama"
-                    for m in routes.values()
-                }
-            )
+            sorted({hosted.NAMES[hosted.provider_for(m)] for m in routes.values()})
         )
     app.router.add_get(
         "/admin",
@@ -700,10 +695,11 @@ async def startup():
     if mode not in ("ollama", "paid-stub"):
         raise ValueError("Unknown CLEAR402_MODE")
     if mode == "ollama":
-        if any(m.startswith(openrouter.PREFIX) for m in routes.values()):
-            openrouter.settings()
-        if any(not m.startswith(openrouter.PREFIX) for m in routes.values()):
-            ollama_url()
+        for provider in {hosted.provider_for(m) for m in routes.values()}:
+            if provider == "ollama":
+                ollama_url()
+            else:
+                hosted.settings(provider)
     relay = os.environ["CLEAR402_RELAY"]
     secret = receiver_key()
     lightning = os.getenv("CLEAR402_LIGHTNING") == "1"

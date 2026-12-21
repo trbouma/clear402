@@ -17,6 +17,12 @@ rates:
     lightning_sats: null
     prices: {brazil: 1}
 
+  # Optional with CLEAR402_NUMES_API_KEY. Uncomment all four lines.
+  # - provider: numes
+  #   model: "deepseek/deepseek-v4.1-flash:free"
+  #   lightning_sats: null
+  #   prices: {brazil: {price: 1, route_id: brazil-deepseek}}
+
 # Trusted payment identities. The first priced credit sets the default.
 credits:
   compute:

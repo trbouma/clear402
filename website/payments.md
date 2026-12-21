@@ -12,7 +12,7 @@ If you already have a Clear token, you can use it directly.
 Open **Rates** to compare prices and select a price to start a chat.
 You can also choose **Model**, then open **Pay with** to see the credits it accepts
 and the price per message. Select **Lightning** to use sats. You can
-review the amount before creating an invoice. When you choose OpenRouter,
+review the amount before creating an invoice. When you choose OpenRouter or Numes,
 your question and recent conversation go to an external provider.
 
 Changing models or credit types starts a fresh chat. Switching between

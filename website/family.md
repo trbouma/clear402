@@ -11,7 +11,7 @@ decides which credits pay for each model.
 | [Safebox-Acorn](https://github.com/trbouma/safebox-acorn) | Holds the receiving wallet and accepts payments against the mint. |
 | Clear402 | Quotes a price, matches a receipt to a request and returns the model response. |
 | Ollama | Runs the selected model on the configured inference host. |
-| OpenRouter | Connects hosted models to the gateway using the operator’s API key. |
+| OpenRouter and Numes | Connect hosted models to the gateway using separate operator API keys. |
 
 Clear402 runs as an independent application. The supplied Compose deployment
 uses an external mint, an existing wallet and a separate model server.

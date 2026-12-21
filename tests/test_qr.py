@@ -150,7 +150,14 @@ async def test_request_and_http_402(service):
         infer.assert_not_called()
 
 
-@pytest.mark.parametrize("model", ["gemma3:1b", "openrouter://vendor/model"])
+@pytest.mark.parametrize(
+    "model",
+    [
+        "gemma3:1b",
+        "openrouter://vendor/model",
+        "numes://deepseek/deepseek-v4.1-flash:free",
+    ],
+)
 async def test_match_once_and_restart(service, model, monkeypatch):
     monkeypatch.setitem(body, "model", model)
     start, w, infer = service

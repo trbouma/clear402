@@ -7,7 +7,7 @@ from urllib.parse import urlencode
 
 from aiohttp import web
 
-from .openrouter import PREFIX
+from .hosted import NAMES, provider_for
 
 
 def chat_link(policy, text, *, sats=False):
@@ -41,8 +41,9 @@ def rates_handler(routes, describe, preview, paid_stub):
     rows = []
     for model, offers in models.items():
         first = next(iter(offers.values()))
-        label = describe(first)["model"].removeprefix(PREFIX)
-        provider = "OpenRouter" if model.startswith(PREFIX) else "Ollama"
+        name = provider_for(model)
+        label = describe(first)["model"].removeprefix(name + "://")
+        provider = NAMES[name]
         if preview or paid_stub:
             provider = "No model connected"
         cells = []

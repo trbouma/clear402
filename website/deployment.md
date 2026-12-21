@@ -68,6 +68,34 @@ failures. Allow enough room for reasoning models. Set a spending limit
 on the provider account and account for input history and retries when
 pricing routes. Provider charges are independent of Clear402 payments.
 
+## Optional Numes route
+
+To offer DeepSeek V4.1 Flash for one Clear Brazil credit per request,
+set `CLEAR402_NUMES_API_KEY` in the server's private `.env`. Use
+`CLEAR402_MODE=ollama` for live inference. Append this entry under
+`rates` in your private rate sheet, keeping the existing
+[Clear Brazil credit definition](routes.md#configure-a-rate-sheet).
+
+```yaml
+  - provider: numes
+    model: "deepseek/deepseek-v4.1-flash:free"
+    lightning_sats: null
+    prices: {brazil: {price: 1, route_id: brazil-deepseek}}
+```
+
+The new route ID keeps existing Mistral links and prepaid sessions intact.
+Only Clear Brazil can pay for this offer, including prepaid packs.
+The `:free` suffix is part of the upstream model ID. Clear402 still
+charges the configured credit price. If the model disappears from the
+catalog, the model check fails. There is no fallback to a paid variant.
+
+The gateway sends the system prompt, question and enabled history to
+[Numes](https://numes.ai/docs) and its model provider. The chat shows
+the provider before payment. Use the exact `numes://` model identity
+from terms for the same client checks as OpenRouter. The optional
+`CLEAR402_NUMES_MAX_TOKENS` defaults to 384 (range 1–8192).
+Run the model checks below before accepting payments.
+
 ## Check the model
 
 For routes using the default provider, start Ollama separately and install the model with `ollama pull gemma3:1b`.

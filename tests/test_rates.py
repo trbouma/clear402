@@ -95,3 +95,22 @@ async def test_rate_page_and_checkout(sheet, tmp_path):
         r = await c.post("/api/chat?route=nano", json={"message": "hello"})
         assert r.status == 402 and r.headers["X-Cashu"] == terms["challenge"]
         assert (await (await c.get("/api/terms")).json())["price"] == 1
+
+
+def test_numes_brazil_only_offer(sheet):
+    config, load = sheet
+    original = load()
+    config["rates"].append(
+        {
+            "provider": "numes",
+            "model": "deepseek/deepseek-v4.1-flash:free",
+            "lightning_sats": None,
+            "prices": {"brazil": {"price": 1, "route_id": "brazil-deepseek"}},
+        }
+    )
+    offers = load()
+    assert original.items() <= offers.items()
+    (offer,) = offers.keys() - original.keys()
+    assert offers[offer] == "numes://deepseek/deepseek-v4.1-flash:free"
+    assert offer.mint == "https://brazil-mint.safebox.dev"
+    assert offer.price == 1 and offer.lightning_sats is None

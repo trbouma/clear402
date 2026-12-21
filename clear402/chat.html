@@ -52,7 +52,7 @@ footer{justify-content:space-between}#status{font-size:14px;color:#705318;margin
 <label>Pay with<select id="routes"></select></label>
 <small id="routehint">Changing the model or credit starts a new chat. Prepaid requests stay with the original selection.</small>
 </div>
-<p id="hosted" hidden>Your question and recent chat history will be sent to OpenRouter and its model provider.</p>
+<p id="hosted" hidden>Your question and recent chat history will be sent to <span id="hostedName"></span> and its model provider.</p>
 <div id="passes" hidden>
 <div class="row"><strong id="left" aria-live="polite"></strong><button id="addpass">Prepay requests</button></div>
 <div id="packpanel" hidden>
@@ -87,7 +87,8 @@ function routeURL(p){
  if(p.route_id)params.set('route',p.route_id);
  return '?'+params;
 }
-const modelName=p=>p.provider==='openrouter'?p.model.slice('openrouter://'.length):p.model;
+const providerName=p=>p.provider==='numes'?'Numes':p.provider==='openrouter'?'OpenRouter':'Ollama';
+const modelName=p=>p.provider?p.model.slice(p.provider.length+3):p.model;
 const lightningSelected=()=>$('routes').value==='sats';
 function lockChoice(locked){$('routes').disabled=$('models').disabled=locked}
 function updatePrice(){
@@ -107,7 +108,7 @@ function setupChoices(){
  for(const p of price.routes){
   if(!groups.has(p.model)){
    groups.set(p.model,[]);
-   const provider=price.preview||price.paid_stub?'':p.provider==='openrouter'?' · OpenRouter':' · Ollama';
+   const provider=price.preview||price.paid_stub?'':' · '+providerName(p);
    models.add(new Option(modelName(p)+provider,p.model));
   }
   groups.get(p.model).push(p);
@@ -345,8 +346,8 @@ async function init(){
  setupChoices();
  restoreChat();
  $('provider').textContent=price.preview?'Sample replies':'Ollama';
- if(price.provider==='openrouter'){
-  $('provider').textContent='OpenRouter';
+ if(price.provider){
+  $('provider').textContent=$('hostedName').textContent=providerName(price);
   $('hosted').hidden=false;
  }
  if(price.paid_stub){

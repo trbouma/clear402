@@ -93,7 +93,14 @@ def due(q):
         db.execute("update qr_orders set due=0")
 
 
-@pytest.mark.parametrize("model", ["gemma3:1b", "openrouter://vendor/model"])
+@pytest.mark.parametrize(
+    "model",
+    [
+        "gemma3:1b",
+        "openrouter://vendor/model",
+        "numes://deepseek/deepseek-v4.1-flash:free",
+    ],
+)
 async def test_lightning_payment(setup, model, monkeypatch):
     monkeypatch.setitem(body, "model", model)
     start, new, w, infer = setup
@@ -319,12 +326,15 @@ async def test_custom_price_on_shared_credit(setup, pack):
             infer.assert_awaited_once_with("other", "hi")
 
 
-async def test_credit_only_model_rejects_lightning_before_reservation(setup):
+@pytest.mark.parametrize(
+    "model", ["restricted", "numes://deepseek/deepseek-v4.1-flash:free"]
+)
+async def test_credit_only_model_rejects_lightning_before_reservation(setup, model):
     from dataclasses import replace
 
     start, new, _, infer = setup
     restricted = replace(policy, route_id="restricted", lightning_sats=None)
-    routes = {restricted: "restricted", policy: body["model"]}
+    routes = {restricted: model, policy: body["model"]}
     client, checkout = start(routes)
     async with client:
         page = await (await client.get("/rates")).text()
@@ -343,7 +353,7 @@ async def test_credit_only_model_rejects_lightning_before_reservation(setup):
                 path,
                 params=query,
                 headers={**ticket, "X-Clear402-Pass": "f" * 32},
-                json={"model": "restricted", **payload},
+                json={"model": model, **payload},
             )
             assert response.status == 403
         with closing(checkout.connect()) as db:

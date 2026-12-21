@@ -12,7 +12,7 @@ import cbor2
 import yaml
 from acorn.token_codec import decode_cashu_token
 
-from .openrouter import route_model
+from .hosted import route_model
 
 DEFAULT_SATS = 21
 MAX_SATS = 2_100_000_000_000_000
