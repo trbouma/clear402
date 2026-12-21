@@ -144,6 +144,10 @@ including `received = charged + change`. Save the token securely, then
 refresh it into the payer wallet once. Only pass `choices` to the agent's
 language model. Use exact payment if your SDK drops extra fields.
 
+[Walletless funded agents](milestone-006.md) explores keeping the returned
+token for another purchase. The provider may retain a spendable copy.
+If you refresh the change in a wallet, the original token is spent.
+
 A change request always waits for settlement, including on gateways with
 early replies. A lost response or HTTP 503 requires an identical retry.
 Never replace the token, regenerate the retry key or fall back to exact

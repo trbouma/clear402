@@ -18,6 +18,12 @@ title: Clear402
 
 </section>
 
+## 006 · Walletless Funded Agents
+
+Could an assistant buy three services without setting up a wallet?
+[Follow a three-credit token](milestone-006.md) to see how an assistant could
+use the change from one purchase to pay for the next.
+
 ## 005 · Payment with Change for Funded Agents
 
 A translation costs one credit. The assistant has a ten-credit token.

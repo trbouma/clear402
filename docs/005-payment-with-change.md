@@ -13,6 +13,8 @@ its OpenAI-compatible chat endpoint.
 routes and sets tender limits. The agent explicitly requests change for one
 purchase. [Read the configuration and client contract](../website/api.md#payment-with-change).
 
+[006 · Walletless Funded Agents](006-walletless-funded-agents.md) explores a client that carries the returned token into its next request.
+
 ## When change helps
 
 | Method | What the agent gives the provider | Where the remaining budget sits |
