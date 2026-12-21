@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
-from . import completions, conversation, hosted, prepaid
+from . import change, completions, conversation, hosted, prepaid
 from .admin import admin_handler
 from .lightning import MINT
 from .rates import rates_handler
@@ -170,6 +170,8 @@ def create_app(
     early=False,
     qr=False,
     lightning=False,
+    change_limits="",
+    change_secret=None,
     history_turns=conversation.DEFAULT_TURNS,
 ):
     if not 0 <= history_turns <= conversation.MAX_TURNS:
@@ -210,6 +212,26 @@ def create_app(
     if early and queue is None:
         raise ValueError("Early replies require encrypted settlement storage")
 
+    changes = {}
+    if change_limits:
+        if (
+            preview
+            or paid_stub
+            or not queue
+            or not wallet
+            or not change_secret
+            or str(database) == ":memory:"
+        ):
+            raise ValueError("Change requires a durable production receiver")
+        limits = change.limits_for(routes, change_limits)
+        journal = change.open_journal(database, change_secret)
+        changes = {
+            p: change.Offer.build(p, routes[p], limit, journal)
+            for p, limit in limits.items()
+        }
+
+    change_assets = {(p.mint, p.unit, p.keyset) for p in changes}
+
     def delivered(db, operation, result):
         if queue:
             job = db.execute(
@@ -243,7 +265,19 @@ def create_app(
             )
         return None
 
-    async def settle(operation, token, message, policy, proofs, history, pack=None):
+    async def settle(
+        operation,
+        token,
+        message,
+        policy,
+        proofs,
+        history,
+        pack=None,
+        *,
+        split=None,
+        retry=None,
+    ):
+        deferred = early and message is not None and split is None
         payment = digest(token)
         with closing(sqlite3.connect(database)) as db:
             row = db.execute(
@@ -253,7 +287,25 @@ def create_app(
             if row and row[:2] != (operation, payment):
                 return reply(409, "Operation or payment already bound")
             event, result = row[2:] if row else (None, None)
+            if split:
+                bound = db.execute(
+                    "SELECT operation FROM split_keys WHERE retry=?", (retry,)
+                ).fetchone()
+                if bound != ((operation,) if row else None):
+                    return reply(409, "Change request already bound")
             if result:
+                if split:
+                    async with wallet_lock:
+                        return await split.confirm(
+                            db,
+                            wallet,
+                            operation,
+                            token,
+                            policy,
+                            proofs,
+                            result,
+                            completed=True,
+                        )
                 return delivered(db, operation, result)
             # Older versions dispatched only after payment. Never replay an
             # unresolved legacy dispatch, even when the proof is now spent.
@@ -284,8 +336,7 @@ def create_app(
                 ):
                     return reply(409, "Mint Note already submitted")
                 if (
-                    early
-                    and message
+                    deferred
                     and db.execute(
                         "SELECT count(*) FROM settlement_jobs WHERE state='pending'"
                     ).fetchone()[0]
@@ -295,6 +346,10 @@ def create_app(
                 failure = await check_notes(policy, proofs)
                 if failure is not None:
                     return failure
+                if split and not await change.eligible(policy):
+                    return reply(
+                        503, "Change unavailable at this mint. Payment not attempted."
+                    )
                 answer = "Access granted"
                 if message:
                     try:
@@ -321,7 +376,26 @@ def create_app(
                             "INSERT INTO purchases VALUES (?, ?, NULL, NULL)",
                             (operation, payment),
                         )
-                    if early and message:
+                    if split:
+                        db.execute(
+                            "INSERT INTO split_keys VALUES (?,?,?,?,?,?)",
+                            (
+                                retry,
+                                operation,
+                                policy.mint,
+                                policy.unit,
+                                policy.keyset,
+                                policy.price,
+                            ),
+                        )
+                    # Protect the same inputs across exact, prepaid and split
+                    # requests. Deferred settlement reserves them in enqueue().
+                    if (
+                        not deferred
+                        and (policy.mint, policy.unit, policy.keyset) in change_assets
+                    ):
+                        change.reserve_proofs(db, operation, policy, proofs)
+                    if deferred:
                         queue.enqueue(db, operation, token, policy, proofs)
                         db.execute(
                             "UPDATE purchases SET result=? WHERE operation=?",
@@ -336,10 +410,14 @@ def create_app(
                             "INSERT INTO pending_answers VALUES (?, ?)",
                             (operation, answer),
                         )
-                if early and message:
+                if deferred:
                     return delivered(db, operation, answer)
 
             async with wallet_lock:
+                if split:
+                    return await split.confirm(
+                        db, wallet, operation, token, policy, proofs, answer
+                    )
                 return await accept(
                     db,
                     operation,
@@ -461,7 +539,7 @@ def create_app(
             request.headers.getall("Idempotency-Key", []),
         )
 
-    async def charge(request, policy, message, history, tokens, keys):
+    async def charge(request, policy, message, history, tokens, keys, *, split=None):
         if not tokens:
             return reply(
                 402,
@@ -475,12 +553,23 @@ def create_app(
             or not re.fullmatch(r"[a-zA-Z0-9_-]{16,128}", keys[0])
         ):
             return reply(400, "Supply one token and one Idempotency-Key")
+        if split and not re.fullmatch("[0-9a-f]{64}", keys[0]):
+            return reply(
+                400,
+                "Change requires a private 64-character lowercase hex Idempotency-Key",
+            )
         try:
-            proofs = policy.validate(tokens[0])
+            proofs = (
+                split.validate(policy, tokens[0])
+                if split
+                else policy.validate(tokens[0])
+            )
         except (ValueError, TypeError, IndexError, AttributeError):
             return reply(
                 400,
-                "Expected a cashuB token matching the mint, CMU, keyset and exact price",
+                "Expected a matching overpayment within the tender limit"
+                if split
+                else "Expected a cashuB token matching the mint, CMU, keyset and exact price",
             )
         operation = digest(
             json.dumps(
@@ -500,12 +589,20 @@ def create_app(
                 + ([message] if message else [])
                 + ([routes[policy]] if message and routes[policy] else [])
                 + ([history] if history else [])
+                + ([{"change": split.quote}] if split else [])
             )
         )
         async with lock:
             try:
                 return await settle(
-                    operation, tokens[0], message, policy, proofs, history
+                    operation,
+                    tokens[0],
+                    message,
+                    policy,
+                    proofs,
+                    history,
+                    split=split,
+                    retry=digest(keys[0]) if split else None,
                 )
             except sqlite3.IntegrityError:
                 return reply(409, "Receipt already bound")
@@ -549,6 +646,7 @@ def create_app(
             ),
             "paid_stub": paid_stub,
             "friendly_name": (names or {}).get(policy),
+            **({"change": changes[policy].describe()} if policy in changes else {}),
             "price": policy.price,
         }
 
@@ -671,7 +769,9 @@ def create_app(
         )
     app.router.add_get(
         "/admin",
-        admin_handler(routes, describe, wallet, wallet_lock, mode_label, early),
+        admin_handler(
+            routes, describe, wallet, wallet_lock, mode_label, early, database=database
+        ),
     )
     app.router.add_get("/rates", rates_handler(routes, describe, preview, paid_stub))
     app.router.add_get("/health", health)
@@ -681,7 +781,7 @@ def create_app(
     app.router.add_get("/api/terms", terms)
     app.router.add_post("/api/chat", paid)
     if not (preview or paid_stub):
-        completions.register(app, routes, describe, charge, history_turns)
+        completions.register(app, routes, describe, charge, history_turns, changes)
     app.router.add_get("/api/free", free)
     app.router.add_get("/api/paid", paid, allow_head=False)
     return app
@@ -732,6 +832,8 @@ async def startup():
         database,
         paid_stub=mode == "paid-stub",
         cipher=receiver_cipher(secret),
+        change_limits=os.getenv("CLEAR402_CHANGE_LIMITS", ""),
+        change_secret=secret,
         early=os.getenv("CLEAR402_EARLY_REPLY") == "1",
         qr=os.getenv("CLEAR402_QR") == "1",
         lightning=lightning,

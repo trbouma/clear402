@@ -49,10 +49,8 @@ required.
 3. Post the intended request without a payment. Expect HTTP 402 with a
    `creqA` challenge in `X-Cashu`. Compare its mint, unit and amount with
    the offer and your spending policy. Verify the full keyset and model
-   before exporting an exact-price `cashuB` token. There is no change.
-
-[Brief 005](milestone-005.md) explores a future option for returning change.
-The current API rejects overpayment.
+   before exporting an exact-price `cashuB` token. Only use a larger token
+   with the explicit [payment with change](#payment-with-change) extension.
 
 For example, on a gateway configured for Inference Credits from Clear
 Brazil, check that `inference-mistral` offers one request for one credit
@@ -93,7 +91,7 @@ Never supply a wallet private key or an upstream provider key.
 
 ### Retries and settlement
 
-On this endpoint alone, an omitted `Idempotency-Key` defaults to a digest
+For exact payments on this endpoint, an omitted `Idempotency-Key` defaults to a digest
 of the token. An explicit key follows the same syntax as `/api/chat`.
 On a timeout or uncertain outcome, retry with the **same endpoint, offer,
 messages, token and key choice**. A successful retry returns the saved
@@ -104,6 +102,75 @@ When early replies are enabled, the response also includes top-level
 `ticket` and `settlement` fields. Keep the ticket private and check
 `GET /api/settlement` with `X-Clear402-Ticket`. An answer can arrive while
 settlement is still pending.
+
+### Payment with change
+
+An agent can offer a ten-credit token for a one-credit answer and receive
+a new token worth nine. Prefer exact payment when possible. The provider
+can see the change token until the wallet refreshes it.
+
+**Check the offer.** Read `GET /api/terms?route=inference-mistral` or the
+corresponding offer under `GET /v1/models`. A `change` object contains
+`max_tender` (the total you may hand over) and `quote` (an opaque value
+bound to the configured offer). If it is missing, pay exactly. The HTTP
+402 challenge still quotes the service price. Check the trusted mint,
+unit, full keyset, model, price and your own spending cap before paying.
+
+**Request change.** Only `POST /v1/chat/completions` supports it. Use one
+plain `cashuB` token worth more than the price and at most `max_tender`.
+Keep the original token, messages, route, quote and a new private
+`secrets.token_hex(32)` retry key in durable, protected storage before
+sending. The key must be 64 lowercase hexadecimal characters. Use the
+existing SDK example with the larger token and these additional headers.
+Here `terms` is the checked offer and `retry_key` is the saved key.
+
+```python
+answer = client.chat.completions.create(
+    model=terms["model"],
+    messages=[{"role": "user", "content": "What is a funded agent?"}],
+    extra_query={"route": terms["route_id"]},
+    extra_headers={
+        "X-Clear402-Change": terms["change"]["quote"],
+        "Idempotency-Key": retry_key,
+    },
+)
+payment = answer.payment
+```
+
+**Recover the remainder.** A successful response has `settlement: settled`
+and a top-level `payment` object with `mint`, `unit`, `keyset`, `received`,
+`charged`, `change` and `change_token`. Verify the asset and amounts,
+including `received = charged + change`. Save the token securely, then
+refresh it into the payer wallet once. Only pass `choices` to the agent's
+language model. Use exact payment if your SDK drops extra fields.
+
+A change request always waits for settlement, including on gateways with
+early replies. A lost response or HTTP 503 requires an identical retry.
+Never replace the token, regenerate the retry key or fall back to exact
+payment after an uncertain result. A conflict or stale quote (409)
+requires reconciliation before making a new purchase. The gateway
+replays the saved answer and original change. A retry after wallet import
+can therefore return an already spent token.
+
+**Operator setup.** Leave `CLEAR402_CHANGE_LIMITS` empty to disable the
+feature. Configure a comma-separated list of existing named offers such
+as `inference-mistral=10` and restart. Each limit must exceed its price.
+Use a single gateway process and a dedicated receiving wallet. Confirm
+one active zero-fee keyset, mint proof-state checks and restore support
+before enabling an offer. The gateway checks those conditions on payment.
+
+On first enablement Clear402 adds retry and journal metadata to its
+receipt database. Acorn creates an encrypted SQLite journal alongside it
+(e.g. `receipts.sqlite3.splits`). Its key depends on both the receiver
+secret and the salt in the receipt database. Back up both files consistently
+with the service stopped, and protect the receiver key separately. Retain
+the same receiver, relay, offer and cap through the recovery window.
+A disabled or changed offer cannot serve the original change request.
+
+There is no automatic purge or separate public recovery endpoint. Keep
+claims private. If the mint cannot confirm the original swap, the claim
+stays pending for review. Never delete the journal to clear a pending
+payment. See [the pilot and its trade-offs](milestone-005.md).
 
 ### Supported subset
 
@@ -175,7 +242,7 @@ Y locally and sends only those identifiers to the configured mint’s
 the model for a complete answer. By default it checks the proofs again
 and waits for a matching Acorn receipt before releasing the answer.
 
-When `/api/terms` reports `early_reply: true`, chat saves the answer and
+For ordinary payments when `/api/terms` reports `early_reply: true`, chat saves the answer and
 queues the token in a single database transaction. HTTP 200 returns
 `detail`, `ticket` and `settlement`. Only `settled` confirms payment.
 Poll `GET /api/settlement` with the ticket in the `X-Clear402-Ticket`

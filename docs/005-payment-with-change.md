@@ -1,18 +1,17 @@
 # 005 · Payment with Change for Funded Agents
 
-**Design brief · Proposed pilot · 21 December 2026**
+**Design brief · Opt-in implementation · 21 December 2026**
 
 [Visitor overview](../website/milestone-005.md) · [004 · Funded Agents](004-funded-agents.md) · [Current HTTP API](../website/api.md)
 
 A research agent can afford a one-credit answer but holds a Cashu token
 worth ten. Could the agent pay with that token, receive nine credits back
-and take them to another provider? This proposal adds that option to
-Clear402’s OpenAI-compatible chat endpoint.
+and take them to another provider? Clear402 now offers that option on
+its OpenAI-compatible chat endpoint.
 
-**Today Clear402 requires exact payment.** The gateway validates the full
-amount against the offer, and settlement checks that the receipt matches
-the price. Sending ten credits for a one-credit request today fails
-validation. The fields below describe a proposed extension.
+**Exact payment remains the default.** The operator enables specific named
+routes and sets tender limits. The agent explicitly requests change for one
+purchase. [Read the configuration and client contract](../website/api.md#payment-with-change).
 
 ## When change helps
 
@@ -28,7 +27,7 @@ its own. The trade-off is real. The gateway temporarily controls all ten
 credits and can see the returned bearer proofs. The agent must trust it
 to return the difference and should refresh the change promptly.
 
-## A proposed exchange
+## Example exchange
 
 Use the existing `inference-mistral` offer as an example. The agent checks
 the price, model, mint, canonical unit and full keyset against its policy.
@@ -71,9 +70,11 @@ with a shortened answer and a non-spendable placeholder for the token.
       "finish_reason": "stop"
     }
   ],
+  "settlement": "settled",
   "payment": {
     "mint": "https://brazil-mint.safebox.dev",
     "unit": "cmu-008057f10479383f",
+    "keyset": "01cce3f368fe30d2557424c024ad6f6d5320f7934129c7d6b914fd9e2e5e3354e7",
     "received": 10,
     "charged": 1,
     "change": 9,
@@ -117,7 +118,7 @@ A timeout must never trigger a fresh purchase automatically.
 
 - **Clear Mint** validates inputs and signs replacement outputs. Prove the
   existing swap and recovery interfaces suffice using a disposable mint.
-- **Safebox-Acorn** needs a recoverable split that journals both output sets
+- **Safebox-Acorn** provides a recoverable split that journals both output sets
   before swap submission and can reconstruct them after a crash. Accepting
   the entire payment and separately exporting change leaves a failure gap.
 - **Clear402** advertises the offer, enforces limits, binds retries and
@@ -132,3 +133,13 @@ completed replay, one credit earned, nine spendable by the agent and zero
 increase in outstanding issuance. Spend some change with a second test
 provider and reconcile both wallets. Regression-test exact payments,
 prepaid chat, QR, Lightning and existing early replies before any rollout.
+
+## Isolated rehearsal
+
+The OpenAI Python client paid ten disposable credits for one answer.
+A temporary Clear ledger committed the swap before the test interrupted
+its HTTP reply. After a gateway restart, Acorn restored the original split
+and the agent imported nine credits. A second restart returned identical
+change after import. The test observed one simulated model call, one
+provider swap and one wallet import. Final balances were one and nine.
+This exercise used a local relay substitute and no live customer funds.

@@ -70,7 +70,7 @@ def parse_chat(data, history_turns):
     return model, message, history
 
 
-def register(app, routes, describe, charge, history_turns):
+def register(app, routes, describe, charge, history_turns, changes):
     offers = {}
     for policy, model in routes.items():
         offers.setdefault(model, []).append(policy)
@@ -142,12 +142,22 @@ def register(app, routes, describe, charge, history_turns):
                 )
             tokens = [value]
         keys = request.headers.getall("Idempotency-Key", [])
-        # SDKs can retry without an explicit key. A token buys exactly one operation.
-        if tokens and not keys:
+        selections = request.headers.getall("X-Clear402-Change", [])
+        split = changes.get(policy) if selections else None
+        if selections and (not split or selections != [split.quote]):
+            return error(
+                409,
+                "Change offer unavailable or stale. Review the terms.",
+                "invalid_change_offer",
+            )
+        # Keep the original SDK fallback for exact payments only.
+        if tokens and not keys and not split:
             keys = [
                 hashlib.sha256(tokens[0].encode("utf-8", "surrogateescape")).hexdigest()
             ]
-        response = await charge(request, policy, message, history, tokens, keys)
+        response = await charge(
+            request, policy, message, history, tokens, keys, split=split
+        )
         result = json.loads(response.body)
         if response.status != 200:
             if response.status == 402:
@@ -176,7 +186,7 @@ def register(app, routes, describe, charge, history_turns):
                 ],
                 **{
                     key: result[key]
-                    for key in ("settlement", "ticket")
+                    for key in ("settlement", "ticket", "payment")
                     if key in result
                 },
             }

@@ -21,7 +21,7 @@ title: Clear402
 ## 005 · Payment with Change for Funded Agents
 
 A translation costs one credit. The assistant has a ten-credit token.
-[Follow the other nine credits](milestone-005.md) in a proposed pilot
+[Follow the other nine credits](milestone-005.md) in an optional payment flow
 where the assistant can spend its change with another provider.
 
 ## 004 · Funded Agents and Pay-Per-Use Services

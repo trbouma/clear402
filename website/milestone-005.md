@@ -7,12 +7,12 @@ It finds a service that will translate a paragraph for one credit.
 The assistant has enough to pay, but its wallet holds the whole budget
 in one digital token.
 
-At a shop, you would hand over a banknote and expect change. We want to
-explore whether an assistant could do the same when it buys a service online.
+At a shop, you would hand over a banknote and expect change. An assistant can now do
+the same on a Clear402 service that explicitly offers change.
 
-!!! note "A proposed pilot"
-    Clear402 currently accepts exact-value tokens. Keep sending the quoted
-    amount. The return of change described here is a design for a future pilot.
+!!! note "Check the offer first"
+    This feature is optional and off by default. Only the agent API can
+    return change. In the browser, keep paying the exact amount.
 
 ## One translation, nine credits back
 
@@ -48,8 +48,11 @@ limit how large a token the assistant may offer, even for a small purchase.
 Imagine the translator has taken payment just as the connection fails.
 The assistant needs to recover **both the translation and the nine credits**.
 It should be able to repeat the original request, collect the same answer
-and change, and add the change to its wallet only once. Proving that works
-after a restart is a condition for trying this with real funds.
+and change, and add the change to its wallet only once. In a test with a disposable mint, we interrupted the mint’s reply and
+restarted the gateway twice. The model ran once. The provider kept one
+credit and the assistant recovered nine.
+
+[How to request and recover change](api.md#payment-with-change)
 
 [How funded agents work](milestone-004.md){ .md-button }
 [How to pay today](payments.md){ .md-button }

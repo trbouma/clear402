@@ -4,7 +4,7 @@ Clear402 is a Mainstay family HTTP 402 pilot for paying per AI request.
 It accepts Lightning and Clear Mint Notes through a dedicated Safebox-Acorn
 receiving wallet. The gateway needs no mint secrets or treasury credentials.
 
-[005 · Payment with Change for Funded Agents](docs/005-payment-with-change.md) — A proposed way to pay with ten credits, spend one and recover nine in the agent’s wallet.
+[005 · Payment with Change for Funded Agents](docs/005-payment-with-change.md) — An opt-in way to spend one credit from a ten-credit token and recover nine.
 
 [004 · Funded Agents and Pay-Per-Use Services](docs/004-funded-agents.md) — A proposed pilot in which agents buy individual services and providers redeem credits through a treasury.
 
@@ -34,6 +34,15 @@ text request to `POST /v1/chat/completions` with a single-use, exact-price
 Cashu token in the SDK’s API-key field or the `X-Cashu` header. An unpaid
 request returns HTTP 402. Use a trusted Clear402 base URL and a fresh token
 for each new question. [See the Python example and retry rules](website/api.md#pay-for-chat-completions-with-clear-credits).
+
+### Optional payment with change
+
+Exact payment remains the default. On a gateway offering the named
+`inference-mistral` route, `CLEAR402_CHANGE_LIMITS=inference-mistral=10`
+allows an agent to explicitly request change on tenders up to ten credits.
+The gateway waits for a confirmed zero-fee split. Keep the receipt database,
+its adjacent `.splits` journal and the receiving wallet key together in your
+recovery plan. [Configuration, SDK example and retries](website/api.md#payment-with-change).
 
 ## Prepay a chat
 
@@ -67,7 +76,7 @@ Open `/admin` from the chat for a read-only view of configured models, prices
 and wallet collections. The page groups confirmed Acorn receipts and current
 balances by exact mint, CMU and keyset. It counts each receipt once, including
 payments made before this page was added. Collection history covers the
-receipts retained in the wallet. Reload to refresh after 30 seconds.
+receipts retained in the wallet and the net price of completed splits retained in the gateway database. Reload to refresh after 30 seconds.
 The page shows the last successful snapshot or dashes on a wallet error.
 Restrict this path at the proxy if these totals should be private.
 
@@ -146,8 +155,8 @@ routes:
   publishes these settings, so keep credentials out of this file.
 - Price is a positive integer in that CMU per request. One cashuB token can
   contain several proofs from the configured keyset, such as 2 + 1 for a
-  price of 3. The sum and Acorn receipt must match exactly. No change is
-  returned. Choose prices the mint can issue within the 8192-character token limit.
+  price of 3. Ordinary payments must match exactly. Only explicitly enabled
+  Chat Completions offers can return change. Choose prices the mint can issue within the 8192-character token limit.
 - Restart after editing. Set `CLEAR402_ROUTES` to select another file.
   A missing explicitly selected file or invalid configuration stops startup.
   The YAML file replaces all environment routes. Without either file setting

@@ -1,0 +1,361 @@
+"""Opt-in overpayment. All tokens, wallets, and journal keys here are disposable."""
+
+import sqlite3
+from contextlib import closing
+from dataclasses import replace
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+from acorn.clear_split import ClearSplitResult, SplitPendingError
+from aiohttp.test_utils import TestClient, TestServer
+from test_completions import CHAT, INFERENCE, MODEL, OTHER, ROUTE
+from test_service import headers, wallet
+
+from clear402 import change, create_app
+from clear402.settlement import receiver_cipher
+
+LIMITS = "inference-mistral=10"
+CHANGE = "X-Clear402-Change"
+KEY = "Idempotency-Key"
+SECRET = "disposable"
+TENDER = headers("original-proof", 10)["X-Cashu"]
+RETURNED = headers("change-proof", 9)["X-Cashu"]
+
+
+@pytest.fixture
+def case(tmp_path, monkeypatch):
+    w = wallet()
+    w.pubkey_hex = "a" * 64
+    check = AsyncMock(return_value=True)
+    monkeypatch.setattr("clear402.unspent", check)
+    eligible = AsyncMock(return_value=True)
+    monkeypatch.setattr(change, "eligible", eligible)
+    db = tmp_path / "receipts"
+    infer = AsyncMock(return_value="Answer")
+    result = ClearSplitResult(
+        INFERENCE.mint,
+        INFERENCE.unit,
+        INFERENCE.keyset,
+        10,
+        1,
+        9,
+        "proof",
+        "history",
+        RETURNED,
+    )
+    split = w.accept_clear_payment_with_change
+    split.return_value = result
+
+    def start(limits=LIMITS, early=True):
+        return TestClient(
+            TestServer(
+                create_app(
+                    OTHER,
+                    w,
+                    db,
+                    routes={OTHER: MODEL, INFERENCE: MODEL},
+                    infer=infer,
+                    early=early,
+                    cipher=receiver_cipher(SECRET),
+                    change_secret=SECRET,
+                    change_limits=limits,
+                )
+            )
+        )
+
+    return SimpleNamespace(
+        start=start,
+        w=w,
+        split=split,
+        infer=infer,
+        check=check,
+        eligible=eligible,
+        db=db,
+        result=result,
+    )
+
+
+async def offer(c):
+    terms = await (await c.get("/api/terms?route=inference-mistral")).json()
+    assert terms["change"]["max_tender"] == 10 and terms["price"] == 1
+    models = await (await c.get("/v1/models")).json()
+    first, second = models["data"][0]["clear402"]
+    assert "change" not in first and second["change"] == terms["change"]
+    return {
+        CHANGE: terms["change"]["quote"],
+        KEY: "b" * 64,
+        "Authorization": "Bearer " + TENDER,
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("early", [True, False])
+async def test_opt_in_and_private_replay(case, early):
+    async with case.start(early=early) as c:
+        h = await offer(c)
+        quote = await c.post(ROUTE, json=CHAT, headers={CHANGE: h[CHANGE]})
+        assert quote.status == 402 and quote.headers["X-Cashu"] == INFERENCE.challenge()
+        r = await c.post(ROUTE, json=CHAT, headers=h)
+        assert r.status == 200 and r.headers["Cache-Control"] == "no-store"
+        data = await r.json()
+        assert data["choices"][0]["message"]["content"] == "Answer"
+        assert data["settlement"] == "settled" and "ticket" not in data
+        assert data["payment"] == {
+            "received": 10,
+            "charged": 1,
+            "change": 9,
+            "change_token": RETURNED,
+            "unit": INFERENCE.unit,
+            "keyset": INFERENCE.keyset,
+            "mint": INFERENCE.mint,
+        }
+        assert (
+            await c.post(ROUTE, json=CHAT, headers={**h, KEY: "c" * 64})
+        ).status == 409
+        assert (
+            await c.post(
+                ROUTE,
+                json=CHAT,
+                headers={
+                    **h,
+                    "Authorization": "Bearer " + headers("other", 10)["X-Cashu"],
+                },
+            )
+        ).status == 409
+        changed = dict(CHAT, messages=[{"role": "user", "content": "different"}])
+        assert (await c.post(ROUTE, json=changed, headers=h)).status == 409
+        assert (
+            await c.post(
+                ROUTE,
+                json=changed,
+                headers={
+                    **h,
+                    "Authorization": "Bearer " + headers("new", 10)["X-Cashu"],
+                },
+            )
+        ).status == 409
+        assert (
+            await c.post(
+                ROUTE,
+                json=CHAT,
+                headers={
+                    **h,
+                    KEY: "d" * 64,
+                    "Authorization": "Bearer "
+                    + headers("original-proof", 10, d="alternate")["X-Cashu"],
+                },
+            )
+        ).status == 409
+    case.infer.assert_awaited_once_with(MODEL, "Hello")
+    case.split.assert_awaited_once()
+    case.w.stage_pasted_clear_token.assert_not_called()
+    with closing(sqlite3.connect(case.db)) as db:
+        assert db.execute("SELECT count(*) FROM settlement_jobs").fetchone() == (0,)
+        assert db.execute("SELECT event,result FROM purchases").fetchone() == (
+            "proof",
+            "Answer",
+        )
+    for path in case.db.parent.iterdir():
+        for private in [TENDER, RETURNED, h[KEY], "change-proof", "original-proof"]:
+            assert private.encode() not in path.read_bytes()
+
+
+@pytest.mark.asyncio
+async def test_restart_after_uncertain_swap(case):
+    case.split.side_effect = [SplitPendingError(TENDER), case.result]
+    async with case.start() as c:
+        h = await offer(c)
+        r = await c.post(ROUTE, json=CHAT, headers=h)
+        assert r.status == 503 and TENDER not in await r.text()
+        assert "payment" not in await r.json()
+    case.check.return_value = False
+    async with case.start() as c:
+        replay = {KEY: h[KEY], CHANGE: h[CHANGE], "X-Cashu": TENDER}
+        r = await c.post(ROUTE, json=CHAT, headers=replay)
+        assert (
+            r.status == 200 and (await r.json())["payment"]["change_token"] == RETURNED
+        )
+        # Mock wallet has no real journal record. Never resubmit a completed payment.
+        assert (await c.post(ROUTE, json=CHAT, headers=replay)).status == 503
+    case.infer.assert_awaited_once()
+    case.check.assert_awaited_once()
+    first, last = case.split.await_args_list
+    assert first.args[1:] == last.args[1:] and first.kwargs == last.kwargs
+
+
+@pytest.mark.asyncio
+async def test_no_accidental_change(case):
+    async with case.start("") as c:
+        terms = await (await c.get("/api/terms?route=inference-mistral")).json()
+        assert "change" not in terms
+        assert (
+            await c.post(ROUTE, json=CHAT, headers={CHANGE: "stale", "X-Cashu": TENDER})
+        ).status == 409
+    assert not case.db.with_suffix(".splits").exists()
+    async with case.start() as c:
+        h = await offer(c)
+        for bad in (
+            {k: v for k, v in h.items() if k != KEY},
+            {**h, KEY: "short"},
+            {**h, KEY: "x" * 64},
+            {**h, CHANGE: "stale"},
+            {KEY: h[KEY], "X-Cashu": TENDER},
+            list(h.items()) + [(CHANGE, h[CHANGE])],
+            list(h.items()) + [(KEY, h[KEY])],
+            {**h, "X-Cashu": TENDER},
+            *[
+                {**h, "Authorization": "Bearer " + value["X-Cashu"]}
+                for value in [
+                    headers(amount=11),
+                    headers(amount=1),
+                    headers(amount=10, keyset="01" + "cc" * 32),
+                    headers(amount=10, m="https://wrong.invalid"),
+                    headers(amount=10, u="sat"),
+                ]
+            ],
+        ):
+            assert (await c.post(ROUTE, json=CHAT, headers=bad)).status in (400, 409)
+        assert (
+            await c.post(
+                "/api/chat?route=inference-mistral",
+                json={"message": "test"},
+                headers={CHANGE: h[CHANGE], KEY: h[KEY], "X-Cashu": TENDER},
+            )
+        ).status == 400
+        case.check.assert_not_called()
+        case.infer.assert_not_called()
+        case.split.assert_not_called()
+        r = await c.post(ROUTE, json=CHAT, headers=headers())
+        assert r.status == 200 and "payment" not in await r.json()
+
+
+@pytest.mark.asyncio
+async def test_failure_and_fee_guard(case):
+    async with case.start() as c:
+        h = await offer(c)
+        case.eligible.return_value = False
+        assert (await c.post(ROUTE, json=CHAT, headers=h)).status == 503
+        case.infer.assert_not_called()
+        case.eligible.return_value = True
+        case.infer.side_effect = TimeoutError()
+        assert (await c.post(ROUTE, json=CHAT, headers=h)).status == 502
+        case.split.assert_not_called()
+        case.infer.side_effect = None
+        case.split.return_value = replace(case.result, change_token=TENDER)
+        r = await c.post(ROUTE, json=CHAT, headers=h)
+        assert r.status == 503 and TENDER not in await r.text()
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "unknown=10",
+        "inference-mistral=1",
+        "inference-mistral=-1",
+        LIMITS + "," + LIMITS,
+    ],
+)
+def test_config_fail_closed(bad):
+    with pytest.raises(ValueError):
+        change.limits_for({INFERENCE: MODEL}, bad)
+
+
+def test_journal_must_survive_restart(tmp_path):
+    db = tmp_path / "db"
+    change.open_journal(db, SECRET)
+    (tmp_path / "db.splits").rename(tmp_path / "moved")
+    with pytest.raises(sqlite3.OperationalError):
+        change.open_journal(db, SECRET)
+
+
+@pytest.mark.asyncio
+async def test_retry_after_response_loss_and_admin_net_total(case, monkeypatch):
+    import asyncio
+
+    monkeypatch.setattr(change.ClearSplitJournal, "status", lambda *_: "complete")
+    case.w.get_clear_receipts.return_value = []
+    case.w.get_clear_balances.return_value = []
+    async with case.start() as c:
+        h = await offer(c)
+        replies = await asyncio.gather(
+            *(c.post(ROUTE, json=CHAT, headers=h) for _ in range(2))
+        )
+        for r in replies:
+            assert (
+                r.status == 200
+                and (await r.json())["payment"]["change_token"] == RETURNED
+            )
+    async with case.start() as c:
+        replay = await c.post(ROUTE, json=CHAT, headers=h)
+        assert (await replay.json())["payment"]["change_token"] == RETURNED
+    async with case.start("") as c:
+        page = await (await c.get("/admin")).text()
+        assert 'data-label="Collected">1<' in page
+        assert 'data-label="Collected">10<' not in page
+        assert RETURNED not in page and TENDER not in page
+    case.infer.assert_awaited_once()
+    case.check.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_reserved_proof_blocks_exact_and_prepaid_reuse(case):
+    case.split.side_effect = SplitPendingError()
+    async with case.start() as c:
+        h = await offer(c)
+        assert (await c.post(ROUTE, json=CHAT, headers=h)).status == 503
+        exact = headers("original-proof", 1)
+        assert (await c.post(ROUTE, json=CHAT, headers=exact)).status == 409
+        pack = {"requests": 10, "price": 10, "keyset": INFERENCE.keyset, "model": MODEL}
+        pack_headers = {KEY: "a" * 32, "X-Clear402-Pass": "e" * 32, "X-Cashu": TENDER}
+        r = await c.post(
+            "/api/prepay?route=inference-mistral", json=pack, headers=pack_headers
+        )
+        assert r.status == 409
+    case.infer.assert_awaited_once()
+    case.w.stage_pasted_clear_token.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_mint_capability_check():
+    from aiohttp import web
+
+    info = {"nuts": {"9": {"supported": True}}}
+    key = {
+        "id": INFERENCE.keyset,
+        "unit": INFERENCE.unit,
+        "active": True,
+        "input_fee_ppk": 0,
+    }
+    rows = [key]
+
+    async def meta(request):
+        return web.json_response(
+            info if request.path.endswith("info") else {"keysets": rows}
+        )
+
+    app = web.Application()
+    app.router.add_get("/v1/info", meta)
+    app.router.add_get("/v1/keysets", meta)
+    async with TestServer(app) as server:
+        policy = replace(INFERENCE, mint=str(server.make_url("/")).rstrip("/"))
+        assert await change.eligible(policy)
+        key["input_fee_ppk"] = 1
+        assert not await change.eligible(policy)
+        key["input_fee_ppk"] = 0
+        rows.append(key.copy())
+        assert not await change.eligible(policy)
+        rows.pop()
+        info["nuts"]["9"]["supported"] = False
+        assert not await change.eligible(policy)
+
+
+@pytest.mark.asyncio
+async def test_explicit_price_and_cap_are_bound_to_quote(case):
+    async with case.start() as c:
+        old = await offer(c)
+    async with case.start("inference-mistral=11") as c:
+        assert (await c.post(ROUTE, json=CHAT, headers=old)).status == 409
+    case.infer.assert_not_called()
+    case.check.assert_not_called()
+    case.split.assert_not_called()

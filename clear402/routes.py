@@ -78,6 +78,12 @@ class Policy:
         return "creqA" + base64.urlsafe_b64encode(cbor2.dumps(terms)).decode()
 
     def validate(self, token):
+        proofs = self.token_proofs(token)
+        if sum(p.amount for p in proofs) != self.price:
+            raise ValueError("Expected exact payment for this route")
+        return proofs
+
+    def token_proofs(self, token):
         if len(token) > 8192 or not re.fullmatch(r"cashuB[A-Za-z0-9_-]+={0,2}", token):
             raise ValueError("Invalid token")
         decoded = decode_cashu_token(token)
@@ -89,7 +95,6 @@ class Policy:
             or any(not p.secret for p in proofs)
             or any(p.id != self.keyset or p.amount <= 0 for p in proofs)
             or len({p.secret for p in proofs}) != len(proofs)
-            or sum(p.amount for p in proofs) != self.price
         ):
             raise ValueError("Expected exact payment for this route")
         return proofs

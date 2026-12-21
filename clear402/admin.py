@@ -1,7 +1,9 @@
 """Public, read-only summary of configured routes and the receiving wallet."""
 
 import asyncio
+import sqlite3
 import time
+from contextlib import closing
 from datetime import UTC, datetime
 from html import escape
 from pathlib import Path
@@ -31,7 +33,33 @@ def aggregate(routes, receipts, balances):
     return totals
 
 
-def admin_handler(routes, describe, wallet, wallet_lock, mode, early):
+def split_receipts(database):
+    # Acorn posts only the merchant share to proof state and history. Its
+    # ordinary receipt list excludes these splits, including after opt-out.
+    if not database or str(database) == ":memory:":
+        return []
+    with closing(sqlite3.connect(database)) as db:
+        if not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='split_keys'"
+        ).fetchone():
+            return []
+        return [
+            {
+                "mint": mint,
+                "unit": unit,
+                "keyset_ids": [keyset],
+                "event_id": event,
+                "status": "accepted",
+                "amount": price,
+            }
+            for mint, unit, keyset, event, price in db.execute(
+                "SELECT mint,unit,keyset,event,price FROM split_keys JOIN purchases USING(operation) "
+                "WHERE event IS NOT NULL AND result IS NOT NULL"
+            )
+        ]
+
+
+def admin_handler(routes, describe, wallet, wallet_lock, mode, early, *, database=None):
     template = Template(Path(__file__).with_name("admin.html").read_text())
     cache_lock = asyncio.Lock()
     snapshot = None
@@ -50,7 +78,9 @@ def admin_handler(routes, describe, wallet, wallet_lock, mode, early):
                         status="accepted", include_tokens=False
                     )
                     balances = await wallet.get_clear_balances()
-                    snapshot = aggregate(routes, receipts, balances)
+                    snapshot = aggregate(
+                        routes, [*receipts, *split_receipts(database)], balances
+                    )
                 updated = datetime.now(UTC).strftime("%d %b %Y · %H:%M:%S UTC")
                 stale = False
             except Exception:  # noqa: BLE001 - never expose wallet errors
