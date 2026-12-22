@@ -186,6 +186,8 @@ payment. See [the pilot and its trade-offs](milestone-005.md).
 
 ### Cashu sats with change
 
+[See the live 77-sat test](milestone-008.md) for a worked example with Gemma 3.
+
 A sponsor can fund an agent with a single sat-denominated `cashuB` token.
 The gateway swaps its proofs at `https://mint.safebox.dev` and credits the
 service price to its Cash balance. No Lightning invoice is created.

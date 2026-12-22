@@ -20,19 +20,35 @@ The Clear402 Agent SDK is a small Python package that developers can
 add to that software. It checks prices, pays for answers, collects
 change and keeps payment details out of the conversation.
 
-## Follow the budget
+## Two paid answers and a third request
 
-| The assistant’s task | What the payment software does | Credits left |
-| --- | --- | ---: |
-| Start the assignment | Accept one token worth two credits. | **2** |
-| Summarize the report | Pay two credits for a one-credit answer and collect one in change. | **1** |
-| Prepare for the next question | Exchange the change at the issuing mint for a fresh token at no cost. | **1** |
-| Compare the findings | Spend the fresh token on the second answer. | **0** |
-| Investigate a new lead | Pause and ask for more funding. | **0** |
+On **21 December 2026**, we tried this spending limit with the Python
+SDK on [Clear402](https://compute.safebox.dev). The sponsor had seven
+Inference Credits from Clear Brazil and gave the agent two. Each answer
+from Mistral cost one credit.
 
-The assistant can explain why another question matters. It cannot reach
-into your wallet to pay for it. You can give it another credit or decide
-the work is finished.
+We asked what limits a funded agent’s spending. Mistral replied,
+
+> A funded agent's spending is limited by the amount of funds allocated to it.
+
+The next question asked how many credits would remain after buying two
+answers. Mistral said **0**. Then we tried to buy one more.
+
+| What happened in the live test | Agent credits left |
+| --- | ---: |
+| The sponsor gave the agent a single token worth two credits. | **2** |
+| Clear402 took one credit for the first answer and returned one in change. | **1** |
+| Clear Brazil exchanged the change for a fresh token at no cost. | **1** |
+| The SDK spent that token and waited for confirmation of the second payment. | **0** |
+| The SDK stopped the third request before it reached the service. | **0** |
+
+**The sponsor still had five credits.** The agent could spend only the
+two it received. Buying another answer required a new funding decision.
+
+We also reopened the agent’s saved budget after each purchase and asked
+for the same result again. Both answers came back from local storage
+without another charge. The agent needed neither a wallet of its own
+nor a customer API key.
 
 ## What happens if the connection drops?
 
@@ -42,26 +58,20 @@ The harness can resume the same step using a private recovery key the
 SDK saved before payment. If the connection dropped while exchanging
 change, the SDK resumes that exchange without buying the answer again.
 
-## What works today?
+## What we tested separately
 
-In a [live test with Clear Brazil](milestone-006.md), a small program
-bought two Mistral answers with two Inference Credits. It refreshed its
-change directly with the mint between purchases. The seven credits left
-in the sponsor’s wallet stayed there.
-
-The **experimental Python client** packages this workflow for developers.
-In a separate test with a disposable Clear mint and simulated answers,
+With a disposable Clear mint and simulated answers,
 we interrupted the return of fresh change. The client recovered it after
 restart, completed the second purchase and paused at zero. One more
 credit let the assistant buy a third answer.
 
-[Install the Python client and try the example](https://github.com/trbouma/clear402/blob/main/sdk/README.md).
+The experimental Python SDK builds on the [earlier walletless test](milestone-006.md).
 A local proxy and integration with a third-party harness remain future work.
 
 [From one account to none](policy-briefs/accountless-inference.md) explores
 what portable payments could mean for buyers, compute providers and brokers.
 
-[Follow the live two-credit test](milestone-006.md){ .md-button .md-button--primary }
+[Install the Python SDK](https://github.com/trbouma/clear402/blob/main/sdk/README.md){ .md-button .md-button--primary }
 [How funded agents work](milestone-004.md){ .md-button }
 
-[Read design brief 007](https://github.com/trbouma/clear402/blob/main/docs/007-clear402-agent-sdk-and-agent-harness-integration.md)
+[Read the technical report for 007](https://github.com/trbouma/clear402/blob/main/docs/007-clear402-agent-sdk-and-agent-harness-integration.md)

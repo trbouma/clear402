@@ -1,6 +1,6 @@
 # 007 · Clear402 Agent SDK and Agent Harness Integration
 
-**Experimental Python client · 21 December 2026**
+**Python SDK 0.1.0 · Live test passed · 21 December 2026**
 
 [Visitor overview](../website/milestone-007.md) · [006 · Walletless Funded Agents](006-walletless-funded-agents.md) · [Clear402 payment API](../website/api.md#payment-with-change)
 
@@ -12,18 +12,44 @@ also a natural place to check a price and authorize a payment. The Python
 Clear402 Agent SDK handles that work for the harness while keeping
 spendable tokens out of the model’s context.
 
-## What we have demonstrated
+## Live test with Clear Brazil
 
-In [006](006-walletless-funded-agents.md), a sponsor exported two of its
-nine Inference Credits from Acorn. A standalone HTTP client paid Clear402
-two credits for a one-credit Mistral answer, refreshed the one-credit
-change directly at Clear Brazil and spent the replacement on a second
-answer. Both payments settled. The sponsor retained seven credits.
+On 21 December 2026 the [Python client](../sdk/README.md) bought two
+Mistral answers with two Inference Credits. A third purchase stopped
+locally even though the sponsor still held **five spendable credits**.
 
-The original live test used a purpose-built HTTP client. The new
-[standalone Python package](../sdk/README.md) implements this workflow
-without importing Acorn or changing the gateway. A local proxy and a
-third-party harness integration remain proposals.
+[006](006-walletless-funded-agents.md) used a purpose-built HTTP client
+and left seven credits in the sponsor’s Acorn on Spurline. For 007 we
+verified those seven credits, exported a two-credit `cashuB` token at
+zero fee and verified the five unspent credits left in Acorn. The
+purchasing process loaded the built `clear402-agent` wheel and reopened
+the funded, encrypted budget. It needed no Acorn wallet or customer API key.
+
+| Live operation | Verified result | SDK credits available |
+| --- | --- | ---: |
+| Fund | The sponsor supplied one token worth two credits. | 2 |
+| Buy the first answer | Clear402 accepted two credits, charged one and returned one in change. | 1 |
+| Refresh the change | Clear Brazil exchanged the change for a different one-credit proof at zero fee. | 1 |
+| Buy the second answer | The SDK spent the replacement token exactly and followed the pending settlement ticket until it settled. | 0 |
+| Attempt a third purchase | The SDK raised `FundingRequired` before sending a request. | 0 |
+
+After **each** purchase we reopened the encrypted store and repeated the
+same request with the same purchase ID. The SDK returned the saved result
+both times without another charge. Both purchases settled and no operation
+remained pending. The lost-response test and refill described below were
+separate, isolated checks.
+
+### Tested configuration
+
+- Gateway `https://compute.safebox.dev`, route `inference-mistral`,
+  model `openrouter://mistralai/mistral-small-3.2-24b-instruct`.
+- Mint `https://brazil-mint.safebox.dev`, Inference Credits
+  (`cmu-008057f10479383f`). The client checked the full pinned keyset.
+- One credit per answer, two-credit tender limit and `change="mint"`.
+  The SDK verified the live HTTP 402 offers before paying.
+
+The Python client remains experimental. A local proxy and a third-party
+harness integration remain proposals.
 
 ## Who controls the money?
 
@@ -118,7 +144,7 @@ prior answer without spending again. A new question needs a new ID.
 | Policy | Consequence |
 | --- | --- |
 | Reuse directly | Simplest client. The gateway may retain a spendable copy until the next exchange. |
-| Mint-assisted refresh | The path tested in 006. A successful exchange invalidates the gateway’s copy. The mint can see the replacement. |
+| Mint-assisted refresh | Tested live in 006 and 007. A successful exchange invalidates the gateway’s copy. The mint can see the replacement. |
 | Local blinded swap | A compatible wallet keeps new spending secrets private during the exchange. A lightweight helper remains a future option. |
 
 For mint assistance, check the issuing mint’s advertised capability and

@@ -1,5 +1,5 @@
 site_name: Clear402
-site_description: Pay for one AI request at a time with Lightning or Clear credits.
+site_description: Pay for one AI request at a time with Lightning, Clear credits or Cashu sats.
 site_url: https://trbouma.github.io/clear402/
 repo_url: https://github.com/trbouma/clear402
 repo_name: trbouma/clear402
@@ -38,6 +38,7 @@ nav:
   - Home: index.md
   - Policy briefs:
       - From one account to none: policy-briefs/accountless-inference.md
+  - "008 · Walletless Bitcoin Payments for AI Agents": milestone-008.md
   - "007 · Clear402 Agent SDK and Agent Harness Integration": milestone-007.md
   - "006 · Walletless Funded Agents": milestone-006.md
   - "005 · Payment with Change for Funded Agents": milestone-005.md

@@ -24,11 +24,18 @@ A broker lets buyers reach many AI models with one account. What if the
 change from one provider could pay another directly?
 [Read the policy brief on accountless inference](policy-briefs/accountless-inference.md).
 
+## 008 · Walletless Bitcoin Payments for AI Agents
+
+A sponsor gave an assistant 77 sats and four writing prompts.
+[Follow the change](milestone-008.md) to see what three answers cost,
+why the fourth request stopped and where the last 11 sats went.
+
 ## 007 · Clear402 Agent SDK and Agent Harness Integration
 
-What happens when an assistant has two credits and three questions?
-[Follow a research assignment](milestone-007.md) to see how the Python
-SDK manages payments and pauses when the budget runs out.
+Two Inference Credits from Clear Brazil bought two Mistral answers.
+[See the live Python SDK test](milestone-007.md#two-paid-answers-and-a-third-request)
+and find out why the third request stopped while the sponsor still had
+five credits.
 
 ## 006 · Walletless Funded Agents
 
