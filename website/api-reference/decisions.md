@@ -1,0 +1,97 @@
+# Decisions
+
+<span class="api-method api-post">POST</span> `/v1/decisions?route=decision-gemma`
+
+!!! info "Optional pilot · disabled by default"
+    One Clear payment buys one yes/no assessment. The pilot uses an existing
+    Gemma 3 model through [Ollama structured output](https://docs.ollama.com/capabilities/structured-outputs).
+    It does not require a TensorX account. Estimates are uncalibrated.
+
+## Enable on a test gateway
+
+Choose a configured Clear offer whose model is `gemma3:1b` or `gemma3:4b`.
+Ensure the model is installed on the gateway's configured Ollama server.
+Set `CLEAR402_DECISION_SOURCE` to that offer's route ID, or use `@default`
+when the default offer qualifies. The decision route inherits the model,
+mint, unit, keyset and per-request price. It reserves the name `decision-gemma`.
+
+For example, if a one-credit Gemma offer already has the ID `gemma-local`,
+use the following setting and recreate the gateway.
+
+```dotenv
+CLEAR402_DECISION_SOURCE=gemma-local
+```
+
+If that source already supports Clear change, the pilot inherits its
+tender limit and generates a distinct change quote. For exact-only testing
+leave the existing change settings alone. Enabling change for a new source
+also enables it for that source's chat offer. Review the
+[change requirements](../api.md#payment-with-change) before doing so.
+
+An empty setting disables the pilot. Keep the same source and limits while
+recovering a purchase. No decision route is added to browser chat, prepaid
+requests, Lightning, QR checkout or direct Cashu sat payments.
+
+## Discover and quote
+
+Run these commands against your test gateway. Check for `operation: "decisions"`
+in the offer and use the exact advertised model ID. Ordinary model discovery
+stays unchanged. The following example assumes the 1B model.
+
+```bash
+base=http://127.0.0.1:3341
+curl -sS "$base/v1/models?operation=decisions"
+curl -sS "$base/api/terms?route=decision-gemma"
+curl -i "$base/v1/decisions?route=decision-gemma" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "gemma3:1b",
+    "state": {"report": "All services are offline. Urgent help needed."},
+    "questions": {
+      "urgent": {"type": "noul", "instructions": "Does this need immediate review?"}
+    }
+  }'
+```
+
+A valid unpaid request returns HTTP 402 with a Cashu challenge. It runs no
+inference. Unknown models return 404. Invalid inputs or routes return 400.
+
+| Field | Pilot constraints |
+| --- | --- |
+| `state` | Nonempty text, object or array. Up to 4,096 UTF-8 bytes in compact JSON, including string quotes. |
+| `questions` | One question. Its ID starts with an ASCII letter and contains up to 64 letters, digits, underscores or hyphens. |
+| `type` | Only `noul`, a yes/no question. |
+| `instructions` | 1–500 characters with some non-whitespace text. |
+
+## Pay and recover
+
+Use HTTPS for real funds. Verify the challenge and [payment identity](models.md#verify-an-offer)
+before sending the same request with one exact Clear `cashuB` token in
+`X-Cashu` or the Bearer header. To overpay, use the [change headers](chat-completions.md#payment-with-change)
+with the **decision offer's** quote and a saved 64-character lowercase hex
+retry key. The pilot always waits for settlement, even on early-reply gateways.
+
+An illustrative exact payment returns HTTP 200.
+
+```json
+{
+  "model": "gemma3:1b",
+  "calibrated": false,
+  "answers": {"urgent": {"type": "noul", "noul": 0.9}},
+  "usage": {"input_tokens": 94, "output_tokens": 12, "total_tokens": 106},
+  "settlement": "settled"
+}
+```
+
+`answers.urgent.noul` estimates the chance of a yes answer. The adapter asks
+Gemma for a classification and confidence, then uses confidence for yes and
+one minus confidence for no. Usage is optional. Change purchases also return
+`payment.change_token`. Keep the payment details private.
+
+Invalid model output fails before collection. On timeout or HTTP 503,
+resume the identical purchase with the original token, key, state and
+question. A changed request with the same payment conflicts. Replaying a
+settled purchase returns the original result and any original change.
+Reconcile conflicts before spending again.
+
+[What the pilot tested](../milestone-011.md) · [Python SDK example](https://github.com/trbouma/clear402/blob/main/sdk/README.md#buy-a-decision)

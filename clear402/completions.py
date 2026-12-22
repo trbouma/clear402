@@ -70,12 +70,14 @@ def parse_chat(data, history_turns):
     return model, message, history
 
 
-def register(app, routes, describe, charge, history_turns, changes):
+def register(app, routes, describe, charge, history_turns, changes, pilot=None):
     offers = {}
     for policy, model in routes.items():
         offers.setdefault(model, []).append(policy)
 
     async def models(request):
+        if pilot and request.query.get("operation") == "decisions":
+            return pilot.models()
         return web.json_response(
             {
                 "object": "list",
@@ -126,78 +128,87 @@ def register(app, routes, describe, charge, history_turns, changes):
                 "ambiguous_offer",
             )
         policy = matches[0]
-        auth = request.headers.getall("Authorization", [])
-        tokens = request.headers.getall("X-Cashu", [])
-        if auth:
-            scheme, _, value = auth[0].partition(" ")
-            if (
-                len(auth) != 1
-                or tokens
-                or scheme.lower() != "bearer"
-                or not value.startswith("cashuB")
-            ):
-                return error(
-                    400,
-                    "Send one Cashu token via Bearer or X-Cashu.",
-                    "invalid_payment",
-                )
-            tokens = [value]
-        keys = request.headers.getall("Idempotency-Key", [])
-        selections = request.headers.getall("X-Clear402-Change", [])
-        split = changes.get(policy) if selections else None
-        if selections and (not split or selections != [split.quote]):
-            return error(
-                409,
-                "Change offer unavailable or stale. Review the terms.",
-                "invalid_change_offer",
-            )
-        if tokens and policy.unit == "sat" and not split:
-            return error(
-                409,
-                "Cashu sats require the current change quote.",
-                "invalid_change_offer",
-            )
-        # Keep the original SDK fallback for exact payments only.
-        if tokens and not keys and not split:
-            keys = [
-                hashlib.sha256(tokens[0].encode("utf-8", "surrogateescape")).hexdigest()
-            ]
-        response = await charge(
-            request, policy, message, history, tokens, keys, split=split
-        )
-        result = json.loads(response.body)
-        if response.status != 200:
-            if response.status == 402:
-                return error(
-                    402,
-                    result["detail"],
-                    "payment_required",
-                    **{"X-Cashu": response.headers["X-Cashu"]},
-                )
-            return error(response.status, result["detail"], "clear402_error")
-        completion_id = hashlib.sha256(
-            ("completion:" + tokens[0]).encode()
-        ).hexdigest()[:32]
-        return web.json_response(
-            {
-                "id": "chatcmpl-" + completion_id,
-                "object": "chat.completion",
-                "created": int(time.time()),
-                "model": model,
-                "choices": [
-                    {
-                        "index": 0,
-                        "message": {"role": "assistant", "content": result["detail"]},
-                        "finish_reason": "stop",
-                    }
-                ],
-                **{
-                    key: result[key]
-                    for key in ("settlement", "ticket", "payment")
-                    if key in result
-                },
-            }
-        )
+        return await purchase(request, policy, model, message, history, changes, charge)
 
     app.router.add_get("/v1/models", models)
     app.router.add_post("/v1/chat/completions", complete)
+
+
+async def purchase(
+    request, policy, model, message, history, changes, charge, *, decision=None
+):
+    """Use the same payment header, challenge and recovery contract for both operations."""
+    auth = request.headers.getall("Authorization", [])
+    tokens = request.headers.getall("X-Cashu", [])
+    if auth:
+        scheme, _, value = auth[0].partition(" ")
+        if (
+            len(auth) != 1
+            or tokens
+            or scheme.lower() != "bearer"
+            or not value.startswith("cashuB")
+        ):
+            return error(
+                400,
+                "Send one Cashu token via Bearer or X-Cashu.",
+                "invalid_payment",
+            )
+        tokens = [value]
+    keys = request.headers.getall("Idempotency-Key", [])
+    selections = request.headers.getall("X-Clear402-Change", [])
+    split = changes.get(policy) if selections else None
+    if selections and (not split or selections != [split.quote]):
+        return error(
+            409,
+            "Change offer unavailable or stale. Review the terms.",
+            "invalid_change_offer",
+        )
+    if tokens and policy.unit == "sat" and not split:
+        return error(
+            409,
+            "Cashu sats require the current change quote.",
+            "invalid_change_offer",
+        )
+    # Keep the original SDK fallback for exact payments only.
+    if tokens and not keys and not split:
+        keys = [
+            hashlib.sha256(tokens[0].encode("utf-8", "surrogateescape")).hexdigest()
+        ]
+    response = await charge(
+        request, policy, message, history, tokens, keys, split=split, decision=decision
+    )
+    result = json.loads(response.body)
+    if response.status != 200:
+        if response.status == 402:
+            return error(
+                402,
+                result["detail"],
+                "payment_required",
+                **{"X-Cashu": response.headers["X-Cashu"]},
+            )
+        return error(response.status, result["detail"], "clear402_error")
+    if decision:
+        return decision.response(result)
+    completion_id = hashlib.sha256(("completion:" + tokens[0]).encode()).hexdigest()[
+        :32
+    ]
+    return web.json_response(
+        {
+            "id": "chatcmpl-" + completion_id,
+            "object": "chat.completion",
+            "created": int(time.time()),
+            "model": model,
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": result["detail"]},
+                    "finish_reason": "stop",
+                }
+            ],
+            **{
+                key: result[key]
+                for key in ("settlement", "ticket", "payment")
+                if key in result
+            },
+        }
+    )

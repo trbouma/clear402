@@ -42,6 +42,15 @@ class Completion:
     fee: int = 0
 
 
+@dataclass(frozen=True)
+class Decision:
+    model: str
+    question_id: str
+    estimate: float
+    charged: int
+    calibrated: bool = False
+
+
 class _Completions:
     def __init__(self, client):
         self._client = client
@@ -121,7 +130,14 @@ class FundedClient:
             state.update(balance=amount, token=token)
             state["used"].extend(proofs)
 
-    def resume(self, purchase_id: str) -> Completion:
+    def decide(
+        self, *, state, question_id: str, instructions: str, purchase_id: str
+    ) -> Decision:
+        """Buy one uncalibrated yes/no assessment under this budget's policy."""
+        body = protocol.decision_body(self.policy, state, question_id, instructions)
+        return self._run(purchase_id, body)
+
+    def resume(self, purchase_id: str) -> Completion | Decision:
         """Continue a saved operation, including polling an early reply."""
         return self._run(purchase_id, None)
 
@@ -133,6 +149,13 @@ class FundedClient:
                 if step in state["completed"]:
                     saved = state["completed"][step]
                     require(body is None or body == saved["body"])
+                    if "questions" in saved["body"]:
+                        return Decision(
+                            self.policy.model,
+                            next(iter(saved["body"]["questions"])),
+                            saved["estimate"],
+                            self.policy.price,
+                        )
                     return Completion(
                         saved["id"],
                         self.policy.model,
@@ -245,7 +268,7 @@ class FundedClient:
         p = self.policy
         data = protocol.request(
             p.gateway,
-            "/v1/chat/completions?route=" + p.route,
+            protocol.endpoint(job["body"]) + "?route=" + p.route,
             body=job["body"],
             headers={
                 **job["headers"],
@@ -253,21 +276,40 @@ class FundedClient:
                 "Authorization": "Bearer " + state["token"],
             },
         )
-        require(
-            data["model"] == p.model
-            and data["object"] == "chat.completion"
-            and re.fullmatch(r"chatcmpl-[0-9a-f]{32}", data["id"])
-        )
-        (choice,) = data["choices"]
-        msg = choice["message"]
-        text = msg["content"]
-        require(msg["role"] == "assistant" and isinstance(text, str) and text.strip())
-        require(
-            job["key"] not in text
-            and ("ticket" not in data or data["ticket"] not in text)
-            and not re.search(r"cashuB[A-Za-z0-9_-]{40,}", text)
-        )
-        job["result"] = {"id": data["id"], "answer": text, "body": job["body"]}
+        if "questions" in job["body"]:
+            name = next(iter(job["body"]["questions"]))
+            require(
+                data["model"] == p.model
+                and data["calibrated"] is False
+                and data["settlement"] == "settled"
+                and set(data["answers"]) == {name}
+            )
+            answer = data["answers"][name]
+            require(
+                set(answer) == {"type", "noul"}
+                and answer["type"] == "noul"
+                and type(answer["noul"]) in (float, int)
+                and 0 <= answer["noul"] <= 1
+            )
+            job["result"] = {"estimate": answer["noul"], "body": job["body"]}
+        else:
+            require(
+                data["model"] == p.model
+                and data["object"] == "chat.completion"
+                and re.fullmatch(r"chatcmpl-[0-9a-f]{32}", data["id"])
+            )
+            (choice,) = data["choices"]
+            msg = choice["message"]
+            text = msg["content"]
+            require(
+                msg["role"] == "assistant" and isinstance(text, str) and text.strip()
+            )
+            require(
+                job["key"] not in text
+                and ("ticket" not in data or data["ticket"] not in text)
+                and not re.search(r"cashuB[A-Za-z0-9_-]{40,}", text)
+            )
+            job["result"] = {"id": data["id"], "answer": text, "body": job["body"]}
         status = data.get("settlement")
         if state["balance"] == p.price:
             require("payment" not in data)

@@ -2,6 +2,7 @@
 
 from .client import (
     Completion,
+    Decision,
     FundedClient,
     FundingRequired,
     PaymentPending,
@@ -12,6 +13,7 @@ from .store import EncryptedStore, StoreError
 
 __all__ = [
     "Completion",
+    "Decision",
     "EncryptedStore",
     "FundedClient",
     "FundingRequired",

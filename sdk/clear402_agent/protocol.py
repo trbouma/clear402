@@ -126,6 +126,46 @@ def decode(value, prefix):
     return result
 
 
+def endpoint(body):
+    return "/v1/decisions" if "questions" in body else "/v1/chat/completions"
+
+
+def decision_body(policy, state, question_id, instructions):
+    require(
+        policy.unit != "sat"
+        and isinstance(question_id, str)
+        and re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,63}", question_id)
+    )
+    require(
+        isinstance(instructions, str)
+        and instructions.strip()
+        and len(instructions) <= 500
+    )
+    require(
+        isinstance(state, (str, dict, list))
+        and state
+        and (not isinstance(state, str) or state.strip())
+    )
+    try:
+        raw = json.dumps(
+            state,
+            ensure_ascii=False,
+            allow_nan=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        require(len(raw.encode()) <= 4096 and json.loads(raw) == state)
+        instructions.encode()
+    except (TypeError, ValueError, RecursionError, OverflowError):
+        raise PolicyError("Invalid decision input") from None
+    require(not re.search(r"cashuB[A-Za-z0-9_-]{40,}", raw + instructions))
+    return {
+        "model": policy.model,
+        "state": json.loads(raw),
+        "questions": {question_id: {"type": "noul", "instructions": instructions}},
+    }
+
+
 def chat_body(policy, model, messages):
     require(
         model == policy.model
@@ -195,6 +235,17 @@ def preflight(policy, body, amount, *, proof_count=0):
         and terms["paid_stub"] is False
         and type(terms["early_reply"]) is bool
     )
+    if "questions" in body:
+        require(
+            terms.get("operation") == "decisions"
+            and terms["version"] == 1
+            and terms["backend"] == "ollama-structured"
+            and terms["calibrated"] is False
+            and terms["question_types"] == ["noul"]
+            and terms["early_reply"] is False
+        )
+    else:
+        require(terms.get("operation") != "decisions")
     headers = {}
     window = None
     fee = 0
@@ -227,7 +278,7 @@ def preflight(policy, body, amount, *, proof_count=0):
             )
     challenge = request(
         policy.gateway,
-        "/v1/chat/completions" + route,
+        endpoint(body) + route,
         body=body,
         headers=headers,
         status=402,

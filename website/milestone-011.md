@@ -11,10 +11,10 @@ The monitoring system can see that the clinic is online. The message adds
 something important. If the main connection drops again, the clinic has
 no backup.
 
-!!! info "A proposed service"
-    Clear402 already lets an assistant [buy an answer and return the change](milestone-010.md).
-    This example explores a new kind of purchase. The decision service is
-    still a proposal. The price and result below are illustrative.
+!!! info "Optional pilot"
+    The [decision API](api-reference/decisions.md) supports one yes/no question
+    on a gateway configured for Gemma 3. It is off by default. The following
+    price and assessment illustrate how an application might use it.
 
 ## One question, one credit
 
@@ -39,9 +39,25 @@ It says nothing about the odds that the connection will fail. Before
 using a threshold in service, the network would need to check how often
 the model misses urgent reports or raises false alarms.
 
+## What happened in testing?
+
+We tried three reports with two locally installed Gemma 3 models and
+simulated payments. The numbers below are the models’ estimates that a
+report needed immediate review.
+
+| Report | Gemma 3 1B | Gemma 3 4B |
+| --- | ---: | ---: |
+| Routine report, both connections stable | 5% | 10% |
+| Clinic running on an unreliable main connection | 20% | 90% |
+| Complete outage, urgent help requested | 90% | 90% |
+
+The models disagreed most on the clinic report. Six calls can demonstrate
+the payment and response flow. They cannot establish a safe alert threshold.
+No real credits moved or alerts went out.
+
 ## Three ways to ask
 
-The same report could support different questions. The application
+The pilot supports the first row. The other two remain design ideas. The application
 chooses the kind of answer it needs.
 
 | Ask the model | Example answer |

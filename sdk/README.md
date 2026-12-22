@@ -169,3 +169,25 @@ as an unrestricted model tool. The gateway and upstream provider can see
 the text of the conversation. Use only alternating user and assistant
 text messages ending with a user question. Streaming, tools, Lightning
 payments and browser prepaid sessions are outside this client.
+
+## Buy a decision
+
+Use a separate encrypted budget configured for an enabled
+[decision offer](../website/api-reference/decisions.md). Set the sponsor's
+policy route to `decision-gemma`, pin the advertised Gemma model and Clear
+asset, and fund the client as above. Use `change="exact"` for the quoted
+price or `change="direct"` for an approved larger tender with change.
+
+```python
+result = client.decide(
+    state={"report": "All services are offline. Urgent help needed."},
+    question_id="urgent",
+    instructions="Does this need immediate review?",
+    purchase_id="incident-42.review",
+)
+print(result.question_id, result.estimate, result.charged)
+```
+
+The returned `Decision` is uncalibrated. Apply your own review policy.
+The same pending, resume, change and release rules apply. Preserve the
+original purchase ID across retries. Never send a token inside the state.

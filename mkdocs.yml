@@ -40,6 +40,7 @@ nav:
       - Overview: api-reference/overview.md
       - Models and offers: api-reference/models.md
       - Chat completions: api-reference/chat-completions.md
+      - Decisions (pilot): api-reference/decisions.md
       - HTTP API and retries: api.md
   - Policy briefs:
       - From one account to none: policy-briefs/accountless-inference.md

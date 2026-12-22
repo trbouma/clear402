@@ -27,7 +27,7 @@ change from one provider could pay another directly?
 ## 011 · Pay-Per-Decision Inference Services
 
 A clinic has lost its backup connection. Should the network wake the duty
-engineer? [Explore a proposed one-credit assessment](milestone-011.md)
+engineer? [Explore the decision pilot](milestone-011.md)
 and see who controls the budget, the alert and the response.
 
 ## 010 · Two credits out, one credit back

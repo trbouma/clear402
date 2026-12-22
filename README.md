@@ -7,7 +7,7 @@ receiving wallet. The Chat Completions API also supports opt-in
 
 [Policy brief · From one account to none](website/policy-briefs/accountless-inference.md) — Could portable payments remove the need to register with an inference provider or broker?
 
-[011 · Pay-Per-Decision Inference Services](docs/011-pay-per-decision-inference-services.md) — A proposed API for buying structured assessments with a funded agent budget. The application controls what happens next.
+[011 · Pay-Per-Decision Inference Services](docs/011-pay-per-decision-inference-services.md) — An [opt-in Gemma pilot](website/api-reference/decisions.md) for buying a yes/no assessment with Clear credits. The application controls what happens next.
 
 [010 · The OakGate to Clear402 Funded Agent Round Trip](docs/010-oakgate-clear402-funded-agent-round-trip.md) — Two Inference Credits funded one Mistral answer. The sponsor redeemed the remaining credit in the original OakGate wallet.
 

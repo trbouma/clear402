@@ -1,6 +1,18 @@
 # 011 · Pay-Per-Decision Inference Services
 
-**Design proposal · 22 December 2026 · No live decision endpoint**
+**Design and local pilot · 22 December 2026 · Disabled by default**
+
+The [implemented pilot](../website/api-reference/decisions.md) uses the
+existing Ollama adapter configuration with Gemma 3 1B or 4B. It supports
+one uncalibrated yes/no estimate, exact Clear settlement and optional Clear
+change. The Python SDK exposes `FundedClient.decide()`. Use the pilot guide
+for current routes and configuration. The broader interface below is a design.
+
+Six local SDK-to-gateway calls used real Gemma inference and simulated mint
+settlement. [See the comparison](../website/milestone-011.md#what-happened-in-testing).
+Disposable tests covered malformed responses, a restart during settlement,
+a lost reply with change and conflicts with chat payments. A live OakGate
+decision purchase and return of change remain unverified.
 
 [Visitor overview](../website/milestone-011.md) · [Current API](../website/api-reference/overview.md) · [Python Agent SDK](../sdk/README.md)
 

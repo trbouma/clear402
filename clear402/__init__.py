@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
-from . import cash, change, completions, conversation, hosted, prepaid
+from . import cash, change, completions, conversation, decisions, hosted, prepaid
 from .admin import admin_handler
 from .lightning import MINT
 from .rates import rates_handler
@@ -173,6 +173,7 @@ def create_app(
     cashu_sats="",
     change_limits="",
     change_secret=None,
+    decision_source="",
     history_turns=conversation.DEFAULT_TURNS,
 ):
     if not 0 <= history_turns <= conversation.MAX_TURNS:
@@ -245,6 +246,13 @@ def create_app(
             )
 
     api_routes = routes | cash_routes
+    pilot = None
+    if decision_source:
+        if preview or paid_stub:
+            raise ValueError("Decision inference requires a real inference backend")
+        pilot = decisions.Pilot(
+            decision_source, routes, default, api_routes, changes, ollama_url()
+        )
     change_assets = {(p.mint, p.unit, p.keyset) for p in changes}
 
     def delivered(db, operation, result):
@@ -291,8 +299,9 @@ def create_app(
         *,
         split=None,
         retry=None,
+        decision=None,
     ):
-        deferred = early and message is not None and split is None
+        deferred = not decision and early and message is not None and split is None
         payment = digest(token)
         with closing(sqlite3.connect(database)) as db:
             row = db.execute(
@@ -368,13 +377,14 @@ def create_app(
                 answer = "Access granted"
                 if message:
                     try:
-                        answer = (
-                            sample_reply(message)
-                            if paid_stub
-                            else await conversation.respond(
+                        if decision:
+                            answer = await decision.infer(message)
+                        elif paid_stub:
+                            answer = sample_reply(message)
+                        else:
+                            answer = await conversation.respond(
                                 infer, api_routes[policy], message, history
                             )
-                        )
                         if not isinstance(answer, str) or not answer.strip():
                             raise ValueError("Empty model response")
                     except Exception:  # noqa: BLE001 - keep upstream errors private
@@ -554,7 +564,9 @@ def create_app(
             request.headers.getall("Idempotency-Key", []),
         )
 
-    async def charge(request, policy, message, history, tokens, keys, *, split=None):
+    async def charge(
+        request, policy, message, history, tokens, keys, *, split=None, decision=None
+    ):
         if not tokens:
             return reply(
                 402,
@@ -607,6 +619,7 @@ def create_app(
                 + ([api_routes[policy]] if message and api_routes[policy] else [])
                 + ([history] if history else [])
                 + ([{"change": split.quote}] if split else [])
+                + ([decisions.ROUTE, decisions.CAPABILITY] if decision else [])
             )
         )
         async with lock:
@@ -620,6 +633,7 @@ def create_app(
                     history,
                     split=split,
                     retry=digest(keys[0]) if split else None,
+                    decision=decision,
                 )
             except sqlite3.IntegrityError:
                 return reply(409, "Receipt already bound")
@@ -670,6 +684,8 @@ def create_app(
         }
 
     async def terms(request):
+        if pilot and request.query.get("route") == decisions.ROUTE:
+            return pilot.terms(request)
         # Never expose sat bearer offers as browser, prepaid or QR routes.
         policy = select_route(api_routes, default, request.query)
         if policy in cash_routes:
@@ -813,7 +829,11 @@ def create_app(
     app.router.add_get("/api/terms", terms)
     app.router.add_post("/api/chat", paid)
     if not (preview or paid_stub):
-        completions.register(app, api_routes, describe, charge, history_turns, changes)
+        completions.register(
+            app, api_routes, describe, charge, history_turns, changes, pilot
+        )
+        if pilot:
+            pilot.register(app, charge)
     app.router.add_get("/api/free", free)
     app.router.add_get("/api/paid", paid, allow_head=False)
     return app
@@ -868,6 +888,7 @@ async def startup():
         cashu_sats=cashu_sats,
         change_limits=os.getenv("CLEAR402_CHANGE_LIMITS", ""),
         change_secret=secret,
+        decision_source=os.getenv("CLEAR402_DECISION_SOURCE", "").strip(),
         early=os.getenv("CLEAR402_EARLY_REPLY") == "1",
         qr=os.getenv("CLEAR402_QR") == "1",
         lightning=lightning,
