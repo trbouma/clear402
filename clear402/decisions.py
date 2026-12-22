@@ -1,4 +1,4 @@
-"""Opt-in Gemma decision pilot. Only validated estimates reach settlement."""
+"""Opt-in structured decision pilot. Only validated estimates reach settlement."""
 
 import json
 import re
@@ -6,8 +6,9 @@ from dataclasses import replace
 
 from aiohttp import ClientSession, ClientTimeout, web
 
-from . import change, completions
+from . import change, completions, hosted
 
+NUMES_MODEL = "numes://deepseek/deepseek-v4.1-flash:free"
 ROUTE = "decision-gemma"
 CAPABILITY = {
     "operation": "decisions",
@@ -74,7 +75,7 @@ def parse(data):
 
 
 async def generate(url, data):
-    """No payment metadata, retry material or chat history goes to Ollama."""
+    """No payment metadata, retry material or chat history goes to the model."""
     schema = {
         "type": "object",
         "properties": {
@@ -107,22 +108,29 @@ async def generate(url, data):
             },
         ],
     }
-    async with (
-        ClientSession(timeout=ClientTimeout(total=90)) as client,
-        client.post(url + "/api/chat", json=body, allow_redirects=False) as response,
-    ):
-        if response.status != 200:
+    if data["model"] == NUMES_MODEL:
+        content, inputs, outputs = await numes_result(body["messages"], schema)
+    else:
+        async with (
+            ClientSession(timeout=ClientTimeout(total=90)) as client,
+            client.post(
+                url + "/api/chat", json=body, allow_redirects=False
+            ) as response,
+        ):
+            if response.status != 200:
+                raise ValueError
+            result = await response.json()
+        if (
+            result.get("done") is not True
+            or result.get("error")
+            or result.get("done_reason", "stop") != "stop"
+            or result.get("model") != data["model"]
+            or result["message"]["role"] != "assistant"
+        ):
             raise ValueError
-        result = await response.json()
-    if (
-        result.get("done") is not True
-        or result.get("error")
-        or result.get("done_reason", "stop") != "stop"
-        or result.get("model") != data["model"]
-        or result["message"]["role"] != "assistant"
-    ):
-        raise ValueError
-    value = strict_json(result["message"]["content"])
+        content = result["message"]["content"]
+        inputs, outputs = result.get("prompt_eval_count"), result.get("eval_count")
+    value = strict_json(content)
     if not isinstance(value, dict) or set(value) != {"answer", "confidence"}:
         raise ValueError
     confidence = value["confidence"]
@@ -136,7 +144,6 @@ async def generate(url, data):
     answer = {
         "answers": {next(iter(data["questions"])): {"type": "noul", "noul": score}}
     }
-    inputs, outputs = result.get("prompt_eval_count"), result.get("eval_count")
     if all(type(n) is int and n >= 0 for n in (inputs, outputs)):
         answer["usage"] = {
             "input_tokens": inputs,
@@ -146,34 +153,95 @@ async def generate(url, data):
     return canonical({"version": 1, **answer})
 
 
+async def numes_result(messages, schema):
+    headers, limit = hosted.settings("numes")
+    model = NUMES_MODEL.partition("://")[2]
+    body = {
+        "model": model,
+        "messages": messages,
+        "stream": False,
+        "max_tokens": min(limit, 384),
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {"name": "decision", "strict": True, "schema": schema},
+        },
+    }
+    async with (
+        ClientSession(timeout=ClientTimeout(total=90)) as client,
+        client.post(
+            hosted.APIS["numes"] + "/chat/completions",
+            headers=headers,
+            json=body,
+            allow_redirects=False,
+        ) as response,
+    ):
+        if response.status != 200:
+            raise ValueError
+        result = await response.json()
+    (choice,) = result["choices"]
+    message = choice["message"]
+    if (
+        result.get("error")
+        or result.get("model") != model
+        or choice.get("error")
+        or choice["finish_reason"] != "stop"
+        or message["role"] != "assistant"
+        or message.get("refusal")
+        or message.get("tool_calls")
+        or not isinstance(message["content"], str)
+    ):
+        raise ValueError
+    usage = result.get("usage") or {}
+    return (
+        message["content"],
+        usage.get("prompt_tokens"),
+        usage.get("completion_tokens"),
+    )
+
+
 class Pilot:
-    def __init__(self, source, routes, default, api_routes, changes, url):
+    def __init__(self, source, routes, default, api_routes, changes, url, model=""):
         self.policy = (
             default
             if source == "@default"
             else next((p for p in routes if p.route_id == source), None)
         )
-        self.model = routes.get(self.policy)
-        if self.model not in ("gemma3:1b", "gemma3:4b") or any(
-            p.route_id == ROUTE for p in api_routes
-        ):
+        if self.policy is None:
+            raise ValueError("Select a configured Clear decision source")
+        self.model = model or routes[self.policy]
+        self.route = ROUTE
+        self.capability = CAPABILITY
+        if model == NUMES_MODEL:
+            hosted.settings("numes")
+            self.route = "decision-deepseek"
+            self.capability = dict(CAPABILITY, backend="numes-structured")
+        elif model or self.model not in ("gemma3:1b", "gemma3:4b"):
             raise ValueError(
-                "Decision source must select Gemma 3 1B or 4B and leave decision-gemma unused"
+                "Use local Gemma 3 or the supported free Numes decision model"
             )
+        if any(p.route_id == self.route for p in api_routes):
+            raise ValueError("Decision route already in use")
         self.url = url
         self.changes = {}
         if self.policy in changes:
             offer = changes[self.policy]
             self.changes[self.policy] = replace(
-                offer, quote=change.digest(ROUTE, CAPABILITY, offer.quote)
+                offer,
+                model=self.model,
+                quote=change.digest(
+                    self.route,
+                    self.capability,
+                    offer.quote,
+                    *([model] if model else []),
+                ),
             )
 
     def describe(self):
         p = self.policy
         result = dict(
-            CAPABILITY,
+            self.capability,
             model=self.model,
-            route_id=ROUTE,
+            route_id=self.route,
             mint=p.mint,
             unit=p.unit,
             keyset=p.keyset,
@@ -203,7 +271,7 @@ class Pilot:
         )
 
     def terms(self, request):
-        if list(request.query.items()) != [("route", ROUTE)]:
+        if list(request.query.items()) != [("route", self.route)]:
             return completions.error(
                 400, "Use only the decision route.", "invalid_route"
             )
@@ -217,9 +285,9 @@ class Pilot:
 
     def register(self, app, charge):
         async def decide(request):
-            if list(request.query.items()) != [("route", ROUTE)]:
+            if list(request.query.items()) != [("route", self.route)]:
                 return completions.error(
-                    400, "Select ?route=decision-gemma.", "invalid_route"
+                    400, f"Select ?route={self.route}.", "invalid_route"
                 )
             try:
                 data = await request.json(loads=strict_json)

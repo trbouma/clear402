@@ -239,7 +239,12 @@ def preflight(policy, body, amount, *, proof_count=0):
         require(
             terms.get("operation") == "decisions"
             and terms["version"] == 1
-            and terms["backend"] == "ollama-structured"
+            and terms["backend"]
+            == (
+                "numes-structured"
+                if policy.model == "numes://deepseek/deepseek-v4.1-flash:free"
+                else "ollama-structured"
+            )
             and terms["calibrated"] is False
             and terms["question_types"] == ["noul"]
             and terms["early_reply"] is False

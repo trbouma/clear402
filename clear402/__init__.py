@@ -174,6 +174,7 @@ def create_app(
     change_limits="",
     change_secret=None,
     decision_source="",
+    decision_model="",
     history_turns=conversation.DEFAULT_TURNS,
 ):
     if not 0 <= history_turns <= conversation.MAX_TURNS:
@@ -251,7 +252,13 @@ def create_app(
         if preview or paid_stub:
             raise ValueError("Decision inference requires a real inference backend")
         pilot = decisions.Pilot(
-            decision_source, routes, default, api_routes, changes, ollama_url()
+            decision_source,
+            routes,
+            default,
+            api_routes,
+            changes,
+            ollama_url(),
+            decision_model,
         )
     change_assets = {(p.mint, p.unit, p.keyset) for p in changes}
 
@@ -454,10 +461,21 @@ def create_app(
                     answer,
                     saved,
                     pack,
+                    decision,
                 )
 
     async def accept(
-        db, operation, token, message, policy, proofs, event, answer, saved, pack
+        db,
+        operation,
+        token,
+        message,
+        policy,
+        proofs,
+        event,
+        answer,
+        saved,
+        pack,
+        decision,
     ):
         resuming = bool(event)
         if not event:
@@ -497,7 +515,7 @@ def create_app(
             if message:
                 db.execute(
                     "INSERT INTO dispatches VALUES (?, ?)",
-                    (operation, routes[policy]),
+                    (operation, decision.model if decision else routes[policy]),
                 )
         return reply(200, answer)
 
@@ -616,10 +634,16 @@ def create_app(
                 + ([{"route": policy.route_id}] if policy.route_id else [])
                 + (["paid-stub"] if paid_stub else [])
                 + ([message] if message else [])
-                + ([api_routes[policy]] if message and api_routes[policy] else [])
+                + (
+                    [decision.model]
+                    if decision
+                    else [api_routes[policy]]
+                    if message and api_routes[policy]
+                    else []
+                )
                 + ([history] if history else [])
                 + ([{"change": split.quote}] if split else [])
-                + ([decisions.ROUTE, decisions.CAPABILITY] if decision else [])
+                + ([decision.route, decision.capability] if decision else [])
             )
         )
         async with lock:
@@ -684,7 +708,7 @@ def create_app(
         }
 
     async def terms(request):
-        if pilot and request.query.get("route") == decisions.ROUTE:
+        if pilot and request.query.get("route") == pilot.route:
             return pilot.terms(request)
         # Never expose sat bearer offers as browser, prepaid or QR routes.
         policy = select_route(api_routes, default, request.query)
@@ -888,6 +912,7 @@ async def startup():
         cashu_sats=cashu_sats,
         change_limits=os.getenv("CLEAR402_CHANGE_LIMITS", ""),
         change_secret=secret,
+        decision_model=os.getenv("CLEAR402_DECISION_MODEL", "").strip(),
         decision_source=os.getenv("CLEAR402_DECISION_SOURCE", "").strip(),
         early=os.getenv("CLEAR402_EARLY_REPLY") == "1",
         qr=os.getenv("CLEAR402_QR") == "1",

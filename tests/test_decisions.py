@@ -49,7 +49,7 @@ def pilot(tmp_path, monkeypatch):
     monkeypatch.setattr(change, "eligible", AsyncMock(return_value=True))
     chat = AsyncMock(return_value="chat only")
 
-    def start(source="gemma", model=MODEL, early=True):
+    def start(source="gemma", model=MODEL, early=True, override=""):
         return TestServer(
             create_app(
                 SOURCE,
@@ -58,6 +58,7 @@ def pilot(tmp_path, monkeypatch):
                 routes={SOURCE: model},
                 infer=chat,
                 decision_source=source,
+                decision_model=override,
                 early=early,
                 cipher=receiver_cipher("test"),
                 change_limits="gemma=10",
@@ -336,3 +337,86 @@ async def test_inconsistent_sdk_decision_requires_review(tmp_path, monkeypatch):
     with pytest.raises(ReviewRequired):
         client.resume("one")
     assert client.remaining_amount == 0 and calls == [PATH]
+
+
+async def test_numes_decision_uses_separate_model_and_clear_change(
+    pilot, monkeypatch, tmp_path
+):
+    from clear402 import decisions, hosted
+
+    w, chat, start = pilot
+    model = decisions.NUMES_MODEL
+    monkeypatch.delenv("CLEAR402_NUMES_API_KEY", raising=False)
+    with pytest.raises(ValueError):
+        start(override=model)
+    monkeypatch.setenv("CLEAR402_NUMES_API_KEY", "test")
+    with pytest.raises(ValueError):
+        start(override=model.removesuffix(":free"))
+    modes = ["wrong", "length", "stop"]
+
+    async def handle(request):
+        data = await request.json()
+        assert request.headers["Authorization"] == "Bearer test"
+        assert "X-Cashu" not in request.headers and "cashuB" not in json.dumps(data)
+        assert data["response_format"]["json_schema"]["strict"] is True
+        assert data["model"] == model.partition("://")[2]
+        mode = modes.pop(0)
+        return web.json_response(
+            {
+                "model": "other" if mode == "wrong" else data["model"],
+                "choices": [
+                    {
+                        "finish_reason": "length" if mode == "length" else "stop",
+                        "message": {
+                            "role": "assistant",
+                            "content": '{"answer":"yes","confidence":0.95}',
+                        },
+                    }
+                ],
+            }
+        )
+
+    app = web.Application()
+    app.router.add_post("/chat/completions", handle)
+    async with TestServer(app) as upstream:
+        monkeypatch.setitem(
+            hosted.APIS, "numes", str(upstream.make_url("/")).rstrip("/")
+        )
+        async with TestClient(start(override=model)) as c:
+            assert (await (await c.get("/v1/models")).json())["data"][0]["id"] == MODEL
+            for _ in range(2):
+                assert (
+                    await c.post(
+                        "/v1/decisions?route=decision-deepseek",
+                        json=dict(BODY, model=model),
+                        headers=headers(),
+                    )
+                ).status == 502
+            w.stage_pasted_clear_token.assert_not_awaited()
+            monkeypatch.setattr(
+                protocol,
+                "HTTPSConnection",
+                lambda host, timeout: HTTPConnection(
+                    "127.0.0.1", c.server.port, timeout=timeout
+                ),
+            )
+            store = EncryptedStore.create(tmp_path / "budget", Fernet.generate_key())
+            client = FundedClient(
+                policy=replace(
+                    P, model=model, route="decision-deepseek", change="direct"
+                ),
+                store=store,
+            )
+            client.fund(START, amount=2)
+            result = await asyncio.to_thread(
+                client.decide,
+                state=BODY["state"],
+                question_id="urgent",
+                instructions=QUESTION["instructions"],
+                purchase_id="numes",
+            )
+            assert result.model == model and result.estimate == 0.95
+            assert client.remaining_amount == result.charged == 1
+            w.accept_clear_payment_with_change.assert_awaited_once()
+            chat.assert_not_called()
+            assert not modes

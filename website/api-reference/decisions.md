@@ -1,13 +1,14 @@
 # Decisions
 
-<span class="api-method api-post">POST</span> `/v1/decisions?route=decision-gemma`
+<span class="api-method api-post">POST</span> `/v1/decisions?route=<route-id>`
 
 !!! info "Optional pilot · disabled by default"
-    One Clear payment buys one yes/no assessment. The pilot uses an existing
-    Gemma 3 model through [Ollama structured output](https://docs.ollama.com/capabilities/structured-outputs).
+    One Clear payment buys one yes/no assessment. Operators can run Gemma 3 locally through Ollama or use DeepSeek V4.1 Flash through Numes.
     It does not require a TensorX account. Estimates are uncalibrated.
 
 ## Enable on a test gateway
+
+### Local Gemma
 
 Choose a configured Clear offer whose model is `gemma3:1b` or `gemma3:4b`.
 Ensure the model is installed on the gateway's configured Ollama server.
@@ -22,13 +23,34 @@ use the following setting and recreate the gateway.
 CLEAR402_DECISION_SOURCE=gemma-local
 ```
 
+### Hosted DeepSeek
+
+To charge one Inference Credit from Clear Brazil, use an existing one-credit
+Clear route such as `inference-mistral` and configure `CLEAR402_NUMES_API_KEY` privately.
+
+```dotenv
+CLEAR402_DECISION_SOURCE=inference-mistral
+CLEAR402_DECISION_MODEL=numes://deepseek/deepseek-v4.1-flash:free
+```
+
+Recreate the gateway. Use `POST /v1/decisions?route=decision-deepseek`
+and the full model ID above. The source supplies the payment terms. Its
+chat model stays unchanged. The `:free` suffix describes the upstream
+model. Check the gateway price before submitting a token.
+
+Numes receives the state and question. Keep sensitive data out of both.
+Clear402 keeps payment headers and chat history out of the model request.
+There is no automatic fallback to a paid model.
+
+### Payment settings
+
 If that source already supports Clear change, the pilot inherits its
 tender limit and generates a distinct change quote. For exact-only testing
 leave the existing change settings alone. Enabling change for a new source
 also enables it for that source's chat offer. Review the
 [change requirements](../api.md#payment-with-change) before doing so.
 
-An empty setting disables the pilot. Keep the same source and limits while
+An empty `CLEAR402_DECISION_SOURCE` disables the pilot. Keep the same source and limits while
 recovering a purchase. No decision route is added to browser chat, prepaid
 requests, Lightning, QR checkout or direct Cashu sat payments.
 
@@ -84,7 +106,7 @@ An illustrative exact payment returns HTTP 200.
 ```
 
 `answers.urgent.noul` estimates the chance of a yes answer. The adapter asks
-Gemma for a classification and confidence, then uses confidence for yes and
+the model for a classification and confidence, then uses confidence for yes and
 one minus confidence for no. Usage is optional. Change purchases also return
 `payment.change_token`. Keep the payment details private.
 
