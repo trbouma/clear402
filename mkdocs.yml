@@ -36,6 +36,11 @@ theme:
 
 nav:
   - Home: index.md
+  - API reference:
+      - Overview: api-reference/overview.md
+      - Models and offers: api-reference/models.md
+      - Chat completions: api-reference/chat-completions.md
+      - HTTP API and retries: api.md
   - Policy briefs:
       - From one account to none: policy-briefs/accountless-inference.md
   - "009 · The Clear402 Architectural Boundary": milestone-009.md
@@ -50,7 +55,6 @@ nav:
   - Docker deployment: deployment.md
   - Beelink and VPN: beelink.md
   - Mint and model routes: routes.md
-  - HTTP API and retries: api.md
   - Mainstay family: family.md
 
 markdown_extensions:
@@ -58,6 +62,8 @@ markdown_extensions:
   - md_in_html
   - admonition
   - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
 
 extra_css:
   - stylesheets/extra.css

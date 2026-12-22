@@ -1,5 +1,8 @@
 # HTTP API and retries
 
+For OpenAI-compatible clients, start with the [API reference](api-reference/overview.md).
+This guide also covers the native chat, QR checkout, prepaid requests and recovery.
+
 ## Request a quote
 
 ```sh

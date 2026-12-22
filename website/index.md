@@ -14,7 +14,7 @@ title: Clear402
 
 [Open the chat](https://compute.safebox.dev/){ .md-button .md-button--primary }
 [Run with Docker](deployment.md){ .md-button }
-[Explore the API](api.md){ .md-button }
+[API reference](api-reference/overview.md){ .md-button }
 
 </section>
 

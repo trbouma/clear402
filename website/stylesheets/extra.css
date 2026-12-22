@@ -125,3 +125,21 @@
 }
 
 .md-typeset code { overflow-wrap: anywhere; }
+
+/* HTTP method labels stay legible in both Material color schemes. */
+.md-typeset .api-method {
+  display: inline-block;
+  min-width: 3.5em;
+  padding: .18em .45em;
+  border-radius: .3em;
+  font: 700 .7rem/1.4 var(--md-code-font-family, monospace);
+  text-align: center;
+  vertical-align: middle;
+  background: #dcf6ec;
+  color: #08583f;
+}
+
+.md-typeset .api-post {
+  background: #e0edff;
+  color: #1b498e;
+}

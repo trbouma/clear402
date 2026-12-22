@@ -1,0 +1,80 @@
+# Models and offers
+
+<span class="api-method">GET</span> `/v1/models`
+
+Discover the models available through this gateway and the payment options for each one. This request requires no credentials or payment.
+
+```bash
+curl -sS https://compute.safebox.dev/v1/models
+```
+
+## Response
+
+Each `data[]` entry represents one model. Its `clear402[]` array contains the offers for that model. This excerpt shows one offer with the keyset and quote shortened for display.
+
+```json
+{
+  "object": "list",
+  "data": [{
+    "id": "openrouter://mistralai/mistral-small-3.2-24b-instruct",
+    "object": "model",
+    "created": 0,
+    "owned_by": "clear402",
+    "clear402": [{
+      "route_id": "inference-mistral",
+      "model": "openrouter://mistralai/mistral-small-3.2-24b-instruct",
+      "mint": "https://brazil-mint.safebox.dev",
+      "unit": "cmu-008057f10479383f",
+      "keyset": "01cce3f3…",
+      "price": 1,
+      "change": {"max_tender": 10, "quote": "…"}
+    }]
+  }]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Exact model ID for the request body. Keep any provider prefix. |
+| `route_id` | Optional name for a particular model and payment option. Pass it as `?route=`. |
+| `mint`, `unit`, `keyset` | Issuing mint URL, denomination and full keyset ID. Verify all three. |
+| `price` | Integer price for one answer in the selected unit. |
+| `friendly_name`, `provider` | Display information when available. Never authorize a payment by name alone. |
+| `change` | Optional tender limit and opaque quote. Cashu sat offers also include fee limits. |
+| `lightning_sats` | Optional invoice price for [Lightning checkout](../api.md#optional-lightning-payments). Direct Cashu payments require a separate `sat` offer. |
+
+## Route terms
+
+<span class="api-method">GET</span> `/api/terms`
+
+Choose a named route or supply URL-encoded `mint` and `unit` together. Use a named route when several offers share an asset. With no selector, this endpoint returns the default offer.
+
+=== "Inference Credits"
+
+    ```bash
+    curl -sS 'https://compute.safebox.dev/api/terms?route=inference-mistral'
+    ```
+
+=== "Cashu sats"
+
+    ```bash
+    curl -sS 'https://compute.safebox.dev/api/terms?route=cash-gemma'
+    ```
+
+The response contains the offer fields plus the following settings.
+
+| Field | How to use it |
+| --- | --- |
+| `challenge` | Encoded Cashu request for the service price. Preview mode can return `null`. |
+| `history_turns`, `history_chars` | Maximum complete prior exchanges and combined history characters. |
+| `early_reply` | An answer can arrive before final settlement on eligible exact payments. |
+| `preview`, `paid_stub` | Identify simulated payments or scripted replies. Check both before buying inference. |
+| `qr`, `prepay_max` | Optional browser checkout and prepaid capabilities. |
+
+## Verify an offer
+
+1. Match the gateway, model, mint, unit, full keyset and price to the sponsor’s approved settings.
+2. Send the intended [chat request](chat-completions.md) without payment. Decode the `X-Cashu` challenge returned with HTTP 402 using a Cashu client. Compare its amount, unit and mint with the selected offer.
+3. Check the budget and any fee cap. For change, save the exact `change.quote` and original purchase details before paying.
+
+Use the full values returned by the gateway. A display label or a shortened keyset cannot identify a balance safely.
