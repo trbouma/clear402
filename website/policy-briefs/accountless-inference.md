@@ -9,13 +9,18 @@ answer, she must first contact sales.
 
 A broker can solve that problem if it accepts her payment and carries
 the model. She opens one account and gains access to many suppliers.
-Now suppose the researcher already holds credits the supplier will
-accept. **Why should either party need a new account to trade?**
+But what if her university already has that account?
 
-For a routine, low-value request, the provider could publish a price,
-accept payment and deliver the answer. The researcher could take her
-remaining funds to another seller. That last step is where the economics
-change.
+The university could run Clear402, publish a price in campus credits
+and use its own broker account to obtain the answer. The researcher
+could pay for one request without registering with Clear402 or the
+broker. Tomorrow she could choose a model running on a university
+server and pay in the same way.
+
+**The buyer can go from one account to none while the broker keeps a
+paying customer.** The university decides how to obtain the computing
+power. The researcher decides whether the answer is worth the asking
+price.
 
 ## What a single account buys
 
@@ -30,21 +35,70 @@ and draws on the same balance across models. OpenRouter also offers a
 common interface, usage reporting and automatic fallbacks. Its FAQ
 describes a fee on credit purchases and pass-through inference pricing.
 
-A common payment instrument offers a different way to share the cost of
-getting started. A sponsor can fund a buyer once. Each participating
-seller can then decide whether to accept the funds on offer.
+Clear402 lets an operator offer that catalogue one request at a time.
+The operator selects the models it wants to offer and publishes a
+[rate sheet](../routes.md) listing the price and accepted payment methods
+for each. A buyer can choose an offer without managing the operator’s
+upstream accounts.
 
-| Question | Separate provider accounts | One broker account | Direct payment with portable funds |
-| --- | --- | --- | --- |
-| What must a new buyer do? | Register with each seller | Register with the broker | Obtain funds the seller accepts |
-| Where does unused purchasing power sit? | In each provider’s balance, if prepaid | In the broker’s balance | With the buyer as spendable change |
-| Who decides which sellers are reachable? | Each seller through its account process | The broker through its catalogue and routing rules | The buyer chooses among willing sellers |
-| What does switching require? | Another account if the buyer is new | A supported route inside the broker’s network | Compatible service terms and an accepted payment instrument |
+## Two ways to supply the same service
 
-The third column of choices can remove **customer onboarding at the point
-of purchase**. A sponsor, wallet service, treasury or exchange may still
-need to establish a relationship earlier. Some services will require
-identity checks regardless of how the buyer pays.
+| Question | Broker-backed inference | Directly hosted inference |
+| --- | --- | --- |
+| Who runs the model? | Clear402 sends the request through OpenRouter or Numes to an upstream provider. | The operator runs the model on its own hardware, for example through Ollama. |
+| Whose credentials are needed? | The gateway uses the operator’s API key for that broker. | The operator manages access to its own inference server. No broker key is needed. |
+| What does the buyer pay? | The gateway’s published price in an accepted credit or, where offered, sats. | The same pricing choices are available. The operator sets the rate for each model. |
+| What does the operator cover? | Upstream usage charges, gateway operations and support. | Hardware, electricity, spare capacity, maintenance and support. |
+
+An operator can offer both routes side by side. Consider a university
+that runs a local model for everyday translation but uses a broker for
+a specialist model it rarely needs. It can serve occasional demand
+without buying another GPU. A researcher can choose between the two
+offers without acquiring a second set of credentials.
+
+**The customer payment and the operator’s bill are separate transactions.**
+Clear402 collects the accepted payment. On a hosted route, the broker
+accounts for usage under its agreement with the operator. Clear credits
+do not automatically convert into an OpenRouter or Numes balance. If
+a long answer costs more upstream than the published price covers,
+the operator bears the difference.
+
+That separation also matters for privacy. A broker-backed request can
+send the prompt outside the university. A locally hosted model can keep
+inference on campus. The rate sheet should tell buyers where their
+requests go, particularly when the material is sensitive. Operators must
+check that their upstream agreements permit the access they offer.
+
+## What Clear402 has demonstrated
+
+- **OpenRouter.** In the [walletless agent test](../milestone-006.md),
+  a small program bought two Mistral answers through Clear402. It spent
+  two Inference Credits in total, refreshing the first payment’s change
+  at Clear Brazil before buying the second answer. Both payments settled.
+  The agent needed no OpenRouter account or API key.
+- **Numes.** In the [DeepSeek pilot](../milestone-003.md), a user paid
+  through OakGate with Clear Brazil credits. Two five-request purchases
+  funded ten requests at one credit each. The operator supplied the
+  Numes credentials. This trial demonstrated prepaid access, while the
+  Mistral trial demonstrated individual payments with change.
+- **Direct hosting.** Clear402 also supports local Ollama models. The
+  [rate sheet pilot](../milestone-002.md) offered Gemma 3 for one
+  ImagineIF credit or 21 sats. The operator supplied the computing
+  capacity directly.
+
+The [browser checkout](../payments.md#lightning) supports Lightning.
+The OpenAI-compatible agent test used Clear credits. Automated Lightning
+payments through that adapter and the [proposed harness SDK](../milestone-007.md)
+remain future work.
+
+These examples show how a single gateway can remove customer onboarding
+at the point of purchase. A sponsor, wallet service, treasury or exchange
+may still need to establish a relationship earlier. Some services will
+require identity checks regardless of how the buyer pays.
+
+**Can the buyer also take the change to an independent seller?** That
+would give the buyer a choice of gateways as well as models. It remains
+the next question for a pilot.
 
 ## The second purchase is the important one
 
@@ -74,34 +128,21 @@ which mint, unit and keyset qualify, how much the seller will accept and
 how it returns change. A price per answer is hard to compare with a price
 per million model tokens unless the buyer also knows the workload limits.
 
-## What Clear402 has demonstrated
-
-In the [live walletless agent test](../milestone-006.md), a sponsor
-exported two of nine Inference Credits. A small program bought a Mistral
-answer through Clear402, refreshed the one-credit change at Clear Brazil
-and spent the replacement on a second answer. Both payments settled.
-Seven credits remained in the sponsor’s wallet. The purchasing program
-used no customer account or provider API key.
-
-**Both purchases used the same gateway.** Clear402 itself used OpenRouter
-to reach Mistral. This is evidence that a broker can sit behind an
-accountless storefront. The experiment left open whether independent
-providers will accept the same credits on competitive terms.
-
-Clear402 supports [model-specific prices](../routes.md) and
-[Lightning checkout](../payments.md#lightning). The demonstrated
-OpenAI-compatible payment path used Clear credits. Automated Lightning
-payments through that adapter and the [proposed harness SDK](../milestone-007.md)
-remain future work. Other efforts, including
-[x402](https://docs.cdp.coinbase.com/x402/how-it-works), also explore
-payment per HTTP request. The Clear402 experiment specifically tested
-issuer-defined credits, spendable change and direct mint refresh.
+Other efforts, including [x402](https://docs.cdp.coinbase.com/x402/how-it-works),
+also explore payment per HTTP request. The distinctive question for this
+pilot is whether independently operated services will accept the same
+issuer-defined credits and return change the buyer can spend elsewhere.
 
 ## What would a broker still earn?
 
-If a buyer can reach a seller and pay from an existing budget, opening
-one account instead of five loses its appeal. A broker that offers
-only consolidated onboarding could become unnecessary for that buyer.
+A broker could gain demand from researchers who would never open
+individual accounts. One university account could represent hundreds of
+occasional buyers. Clear402 gives the broker a distribution channel even
+when the broker has no direct billing relationship with those buyers.
+
+The competitive pressure falls on the value of consolidated onboarding.
+If independent sellers accept the funds a buyer already holds, the buyer
+has less reason to join a broker solely to avoid opening several accounts.
 
 Routing remains valuable when capacity fluctuates, an endpoint fails
 or a buyer needs consistent reporting across providers. A company may
@@ -141,12 +182,17 @@ the prompt. Accountless access offers no guarantee of anonymity.
 
 ## A pilot that could settle the question
 
-Recruit two independently operated inference providers and one treasury.
-Have each provider publish its own rate sheet and redemption terms. Give
-participating researchers equal budgets and the same bounded tasks.
-Compare direct purchases with the same work bought through a broker,
-where both routes are available. Include researchers who cannot use a
-provider’s usual checkout. Record blocked attempts alongside successes.
+Run two comparisons. First, offer the same broker-hosted model through
+a personal broker account and through Clear402 using the operator’s
+account. Give researchers the same tasks and record how many reach a
+first paid answer, including those blocked at checkout. This isolates
+the cost of customer onboarding.
+
+Second, recruit two independent operators and one treasury. Have one
+operator source inference through a broker and the other host it directly.
+Publish each offer and the treasury’s redemption terms. Test whether
+change from the first operator buys service from the second. Record
+model and workload differences before comparing costs.
 
 | Measure | What to record |
 | --- | --- |
@@ -155,7 +201,7 @@ provider’s usual checkout. Record blocked attempts alongside successes.
 | Economics | Buyer cost per usable answer, seller proceeds after redemption, settlement delay, support time and unused balances. |
 | Reliability | Failed jobs, duplicate charges, recovery after a lost response and time to switch suppliers during an outage. |
 
-Publish the results even if the direct route loses. If most participants
+Publish the results for both comparisons, including failed purchases. If most participants
 must open a new account to acquire each seller’s preferred credit,
 onboarding has simply moved. If they can switch sellers with the change
 already in hand, providers can compete for the next request on price,
