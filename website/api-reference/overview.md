@@ -8,6 +8,7 @@ description: Discover Clear402 models, request an HTTP 402 quote and pay for a c
 Clear402 lets an app or agent buy one AI answer at a time. Choose a model, check its price and send a Cashu token with the request. The caller needs no Clear402 account or provider API key.
 
 [Get a free quote](#quickstart){ .md-button .md-button--primary }
+[Try a paid cURL request](#try-it-with-an-oakgate-token){ .md-button }
 [Browse live rates](https://compute.safebox.dev/rates){ .md-button }
 
 ## Base URL
@@ -161,6 +162,82 @@ Check the mint, unit and keyset against the approved offer. Here, `payment.chang
 Keep the change private and pass only the answer to the model. If the response is lost, [retry the original purchase](chat-completions.md#response-and-recovery) with the same token, quote, key and request body.
 
 Exact Clear payments omit the `payment` object. If an early reply includes a `ticket` and pending `settlement`, [check the ticket](../api.md#payment-timing).
+
+### Try it with an OakGate token
+
+This example uses **Terminal on macOS** with zsh, cURL and Python 3. It buys one Mistral answer with two Inference Credits and puts the one-credit change on your clipboard.
+
+!!! warning "This spends real credits"
+    Use a private Mac. The example saves the payment headers in a private folder on your Mac for retries. The file is unencrypted. Anyone who can read that file or your clipboard may be able to spend the funds.
+
+**1. Prepare the payment.** In OakGate, choose **Send payment → Issue token → Inference Credits** from Clear Brazil. Issue exactly **2 credits** and keep the token page open. Copy the block below into Terminal first. When the prompt appears, tap the QR code in OakGate, paste the raw `cashuB` token into Terminal and press Return. The token stays hidden.
+
+```zsh
+prepare_oakgate_payment() {
+  setopt localoptions pipefail
+  unset purchase
+  local quote token
+  quote=$(curl -qfsS 'https://compute.safebox.dev/api/terms?route=inference-mistral' |
+    python3 -c '
+import json, re, sys
+t = json.load(sys.stdin)
+c = t.get("change") or {}
+if not (t["model"] == "openrouter://mistralai/mistral-small-3.2-24b-instruct"
+        and t["mint"] == "https://brazil-mint.safebox.dev"
+        and t["unit"] == "cmu-008057f10479383f"
+        and t["keyset"] == "01cce3f368fe30d2557424c024ad6f6d5320f7934129c7d6b914fd9e2e5e3354e7"
+        and t["price"] == 1 and not t["preview"] and not t["paid_stub"]
+        and c.get("max_tender", 0) >= 2 and re.fullmatch("[0-9a-f]{64}", c.get("quote", ""))):
+    sys.exit("Offer changed. Stop and check the current terms.")
+print(c["quote"])') || return 1
+
+  read -rs 'token?Paste the 2-credit cashuB token: ' || return 1
+  echo
+  [[ $token =~ '^cashuB[A-Za-z0-9_-]+={0,2}$' ]] || { echo 'Check the token format.'; return 1; }
+  local key
+  key=$(python3 -c 'import secrets; print(secrets.token_hex(32))') || return 1
+  purchase=$(mktemp -d "$HOME/.clear402-payment.XXXXXXXX") || return 1
+  printf '%s\n' "X-Cashu: $token" "X-Clear402-Change: $quote" \
+    "Idempotency-Key: $key" > "$purchase/headers" || return 1
+  echo "Ready. Keep this folder for recovery: $purchase"
+}
+prepare_oakgate_payment
+```
+
+**2. Buy one answer.** Run this block in the same Terminal window only after you see **Ready**. The `-H` option reads all three payment headers from the file. The command displays the answer and replaces the clipboard contents with the returned token.
+
+```zsh
+curl -qsS --max-time 120 \
+  'https://compute.safebox.dev/v1/chat/completions?route=inference-mistral' \
+  -H 'Content-Type: application/json' -H "@${purchase:?Prepare the payment first}/headers" \
+  -d '{
+    "model":"openrouter://mistralai/mistral-small-3.2-24b-instruct",
+    "messages":[{"role":"user","content":"Explain Bitcoin in three sentences."}]
+  }' | python3 -c '
+import json, subprocess, sys
+try:
+    r = json.load(sys.stdin)
+except ValueError:
+    sys.exit("No valid reply. Keep the payment folder and retry step 2 only.")
+if "error" in r:
+    sys.exit(r["error"]["code"])
+p = r["payment"]
+if (r.get("settlement") != "settled" or p["mint"] != "https://brazil-mint.safebox.dev"
+        or p["unit"] != "cmu-008057f10479383f"
+        or p["keyset"] != "01cce3f368fe30d2557424c024ad6f6d5320f7934129c7d6b914fd9e2e5e3354e7"
+        or (p["received"], p["charged"], p["change"]) != (2, 1, 1)
+        or not p["change_token"].startswith("cashuB")):
+    sys.exit("Unexpected receipt. Keep the payment folder and check settlement.")
+subprocess.run(["pbcopy"], input=p["change_token"].encode(), check=True)
+print(r["choices"][0]["message"]["content"])
+print("1 Inference Credit copied to the clipboard.")
+'
+```
+
+**3. Return the change.** In OakGate select **Scan → Paste from clipboard → Review Code**. Verify **1 Inference Credit** from Clear Brazil, then tap **Accept**. After confirming the deposit, remove the private payment folder and clear the clipboard.
+
+!!! tip "If the reply is lost"
+    Repeat **step 2 only**, unchanged. In a new Terminal window, first set `purchase` to the saved folder path. A retry returns the same change token. Redeem it only once. If you see a conflict, [check the original purchase](chat-completions.md#response-and-recovery) before spending again.
 
 ## Errors and retries
 

@@ -59,7 +59,7 @@ X-Clear402-Change: <change.quote>
 Idempotency-Key: <64-lowercase-hex-characters>
 ```
 
-See the [full X-Cashu request and response](overview.md#pay-with-x-cashu-and-get-change) for a two-credit purchase with one credit returned.
+[Try the cURL example with a token from OakGate](overview.md#try-it-with-an-oakgate-token) or see the [full X-Cashu request and response](overview.md#pay-with-x-cashu-and-get-change) for a two-credit purchase with one credit returned.
 
 | Example offer | Tender | Price | Mint fee | Returned |
 | --- | ---: | ---: | ---: | ---: |
