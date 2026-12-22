@@ -2,7 +2,8 @@
 
 Clear402 is a Mainstay family HTTP 402 pilot for paying per AI request.
 It accepts Lightning and Clear Mint Notes through a dedicated Safebox-Acorn
-receiving wallet. The gateway needs no mint secrets or treasury credentials.
+receiving wallet. The Chat Completions API also supports opt-in
+[Cashu sat payments with change](website/api.md#cashu-sats-with-change). The gateway needs no mint secrets or treasury credentials.
 
 [Policy brief · From one account to none](website/policy-briefs/accountless-inference.md) — Could portable payments remove the need to register with an inference provider or broker?
 
@@ -49,6 +50,14 @@ allows an agent to explicitly request change on tenders up to ten credits.
 The gateway waits for a confirmed zero-fee split. Keep the receipt database,
 its adjacent `.splits` journal and the receiving wallet key together in your
 recovery plan. [Configuration, SDK example and retries](website/api.md#payment-with-change).
+
+### Cashu sats with change
+
+A named API offer can accept a sat-denominated `cashuB` token directly.
+For a 21-sat answer and a 1-sat mint fee, a 100-sat token returns 78 sats.
+The [Python SDK](sdk/README.md#pay-in-cashu-sats) checks the fee cap and
+keeps the change for the next request. Leave `CLEAR402_CASHU_SATS` empty
+to keep this off. Browser Lightning checkout works independently.
 
 ## Prepay a chat
 

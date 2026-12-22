@@ -102,6 +102,45 @@ store and key before retrying the same step. Never restore a stale copy or
 run two copies of the same budget. A process crash can leave a payment
 pending even when the caller did not receive an answer.
 
+## Pay in Cashu sats
+
+Version 0.2 adds direct sat payments for gateways that advertise them.
+Use a separate encrypted budget for each asset. The example assumes a
+sponsor has verified the `cash-gemma` offer, supplied `approved_keyset`
+and provisioned an empty `sat_store` as above. Each new purchase needs
+a durable ID. The same recovery rules apply after a timeout.
+
+```python
+sat_policy = Policy(
+    gateway="https://compute.safebox.dev", route="cash-gemma",
+    model="gemma3:1b", mint="https://mint.safebox.dev",
+    unit="sat", keyset=approved_keyset, price=21,
+    max_tender=100, max_fee=1, change="direct",
+)
+agent = FundedClient(policy=sat_policy, store=sat_store)
+agent.fund(getpass("100-sat cashuB token: ").strip(), amount=100)
+answer = agent.chat.completions.create(
+    model=sat_policy.model, purchase_id="research-01",
+    messages=[{"role": "user", "content": "What is a funded agent?"}],
+)
+print(answer.charged, answer.fee, agent.remaining_amount)
+```
+
+The SDK calculates the fee from the offered input rate and actual number
+of proofs before sending the token. It checks both fee caps and verifies
+the fee, asset and change in the settled receipt. A 21-sat purchase with
+a 1-sat fee leaves 78 sats. A pending operation locks the token. A result
+with inconsistent accounting requires review.
+
+Sat offers require positive change and `change="direct"`. The gateway
+can retain a copy of the change. A sponsor who wants fresh private proofs
+can release the idle token to a wallet for a separate swap. Keep the
+result of `sat_store.release("return-01")` private. If the remaining
+amount cannot cover another answer plus fees and positive change, the
+client raises `FundingRequired` and preserves the remainder for release.
+Release that remainder before refilling. Clear budgets created with
+version 0.1 continue to use a zero fee cap.
+
 ## Budget and trust choices
 
 - `change="exact"` (default) accepts an exact-price token only.

@@ -39,6 +39,7 @@ class Completion:
     model: str
     choices: tuple[Choice, ...]
     charged: int
+    fee: int = 0
 
 
 class _Completions:
@@ -78,11 +79,20 @@ class FundedClient:
         return self._policy
 
     def _check(self, state):
-        if state["policy"] != asdict(self.policy):
+        # Version 0.1 Clear budgets predate the explicit zero fee cap.
+        saved = state["policy"]
+        if self.policy.unit != "sat":
+            saved = {"max_fee": 0, **saved}
+        if saved != asdict(self.policy):
             raise PolicyError("Budget belongs to another policy")
 
     @property
     def remaining_credits(self):
+        """Backward-compatible balance in the policy's unit."""
+        return self.remaining_amount
+
+    @property
+    def remaining_amount(self):
         """Available face value. A pending operation locks the whole token."""
         with self._store.transaction() as state:
             self._check(state)
@@ -97,6 +107,8 @@ class FundedClient:
     def fund(self, token: str, *, amount: int) -> None:
         """Load one sponsor-supplied token into an empty budget."""
         proofs = self.policy.proofs(token, amount)
+        if self.policy.unit == "sat":
+            require(amount > self.policy.price)
         require(
             amount >= self.policy.price
             and (amount == self.policy.price or self.policy.change != "exact")
@@ -126,12 +138,16 @@ class FundedClient:
                         self.policy.model,
                         (Choice(Message(saved["answer"])),),
                         self.policy.price,
+                        saved.get("fee", 0),
                     )
                 job = state["pending"]
                 if not job:
                     require(body is not None)
-                    if state["balance"] < self.policy.price:
-                        raise FundingRequired("Insufficient credits for this offer")
+                    if state["balance"] < self.policy.price or (
+                        self.policy.unit == "sat"
+                        and state["balance"] == self.policy.price
+                    ):
+                        raise FundingRequired("Insufficient funds for this offer")
                     self._prepare(state, step, body)
                     # Commit the private key and exact request before any payment.
                     continue
@@ -151,9 +167,21 @@ class FundedClient:
 
     def _prepare(self, state, step, body):
         try:
-            headers, early, window = protocol.preflight(
-                self.policy, body, state["balance"]
+            count = (
+                len(self.policy.proofs(state["token"], state["balance"]))
+                if self.policy.unit == "sat"
+                else 0
             )
+            headers, early, window, fee = protocol.preflight(
+                self.policy, body, state["balance"], proof_count=count
+            )
+            if (
+                self.policy.unit == "sat"
+                and state["balance"] <= self.policy.price + fee
+            ):
+                raise FundingRequired(
+                    "Insufficient sats for price, fee and positive change"
+                )
         except (
             OSError,
             HTTPException,
@@ -178,6 +206,7 @@ class FundedClient:
                 "headers": headers,
                 "key": secrets.token_hex(32),
                 "window": window,
+                "fee": fee,
             }
             return
 
@@ -259,7 +288,11 @@ class FundedClient:
         paid = data["payment"]
         p.check_asset(paid)
         amounts = [paid[k] for k in ("received", "charged", "change")]
-        change = state["balance"] - p.price
+        fee = job.get("fee", 0)
+        if p.unit == "sat":
+            require(type(paid["fee"]) is int and paid["fee"] == fee)
+            job["result"]["fee"] = fee
+        change = state["balance"] - p.price - fee
         require(
             all(map(positive, amounts))
             and amounts == [state["balance"], p.price, change]

@@ -36,6 +36,7 @@ class Policy:
     price: int
     max_tender: int
     change: str = "exact"
+    max_fee: int = 0
 
     def __post_init__(self):
         for origin in (self.mint, self.gateway):
@@ -50,14 +51,22 @@ class Policy:
             )
         require(isinstance(self.model, str) and self.model.strip())
         require(re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", self.route))
-        require(re.fullmatch(r"cmu-[0-9a-f]{16}", self.unit))
-        require(re.fullmatch(r"01[0-9a-f]{64}", self.keyset))
+        require(type(self.max_fee) is int and 0 <= self.max_fee < 2**53)
+        if self.unit == "sat":
+            require(re.fullmatch(r"00[0-9a-f]{14}|01[0-9a-f]{64}", self.keyset))
+            require(self.change == "direct")
+        else:
+            require(re.fullmatch(r"cmu-[0-9a-f]{16}", self.unit))
+            require(re.fullmatch(r"01[0-9a-f]{64}", self.keyset))
+            require(self.max_fee == 0)
         require(
             positive(self.price)
             and positive(self.max_tender)
             and self.price <= self.max_tender
         )
         require(self.change in ("exact", "direct", "mint"))
+        if self.unit == "sat":
+            require(self.max_tender > self.price)
 
     def check_asset(self, data, key="keyset"):
         require(
@@ -98,7 +107,7 @@ class Policy:
             OverflowError,
             RecursionError,
         ):
-            raise PolicyError("Invalid or mismatched Clear bearer token") from None
+            raise PolicyError("Invalid or mismatched Cashu bearer token") from None
 
 
 def decode(value, prefix):
@@ -173,7 +182,7 @@ def request(origin, path, *, body=None, headers=None, status=200):
         conn.close()
 
 
-def preflight(policy, body, amount):
+def preflight(policy, body, amount, *, proof_count=0):
     route = "?route=" + policy.route
     terms = request(policy.gateway, "/api/terms" + route)
     policy.check_asset(terms)
@@ -188,6 +197,7 @@ def preflight(policy, body, amount):
     )
     headers = {}
     window = None
+    fee = 0
     if amount > policy.price:
         offer = terms["change"]
         require(
@@ -197,6 +207,12 @@ def preflight(policy, body, amount):
         )
         require(re.fullmatch("[0-9a-f]{64}", offer["quote"]))
         headers["X-Clear402-Change"] = offer["quote"]
+        if policy.unit == "sat":
+            rate, cap = offer["input_fee_ppk"], offer["max_fee"]
+            require(all(type(v) is int and 0 <= v < 2**53 for v in (rate, cap)))
+            require(positive(proof_count) and not terms["early_reply"])
+            fee = (rate * proof_count + 999) // 1000
+            require(fee <= min(cap, policy.max_fee))
         if policy.change == "mint":
             info = request(policy.mint, "/v1/info")
             capability = info["clear_token_refresh"]
@@ -222,4 +238,4 @@ def preflight(policy, body, amount):
         positive(quote["a"])
         and quote == {"a": policy.price, "u": policy.unit, "m": [policy.mint]}
     )
-    return headers, terms["early_reply"], window
+    return headers, terms["early_reply"], window, fee

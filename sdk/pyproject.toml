@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "clear402-agent"
-version = "0.1.0"
+version = "0.2.0"
 description = "Funded Python client for Clear402 Chat Completions"
 authors = ["Tim Bouma"]
 readme = "README.md"

@@ -68,6 +68,9 @@ class Policy:
             )
         ):
             raise ValueError("Configure a canonical HTTPS mint or loopback HTTP mint")
+        self._validate_asset()
+
+    def _validate_asset(self):
         if not re.fullmatch(r"cmu-[0-9a-f]{16}", self.unit):
             raise ValueError("Expected current Clear fingerprint unit")
         if not re.fullmatch(r"01[0-9a-f]{64}", self.keyset):

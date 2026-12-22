@@ -116,7 +116,8 @@ def register(app, routes, describe, charge, history_turns, changes):
         matches = [
             p
             for p in offers[model]
-            if all(getattr(p, selectors[k]) == v for k, v in query.items())
+            if (p.unit != "sat" or "route" in query or query.get("unit") == "sat")
+            and all(getattr(p, selectors[k]) == v for k, v in query.items())
         ]
         if len(matches) != 1:
             return error(
@@ -148,6 +149,12 @@ def register(app, routes, describe, charge, history_turns, changes):
             return error(
                 409,
                 "Change offer unavailable or stale. Review the terms.",
+                "invalid_change_offer",
+            )
+        if tokens and policy.unit == "sat" and not split:
+            return error(
+                409,
+                "Cashu sats require the current change quote.",
                 "invalid_change_offer",
             )
         # Keep the original SDK fallback for exact payments only.

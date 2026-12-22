@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
-from . import change, completions, conversation, hosted, prepaid
+from . import cash, change, completions, conversation, hosted, prepaid
 from .admin import admin_handler
 from .lightning import MINT
 from .rates import rates_handler
@@ -170,6 +170,7 @@ def create_app(
     early=False,
     qr=False,
     lightning=False,
+    cashu_sats="",
     change_limits="",
     change_secret=None,
     history_turns=conversation.DEFAULT_TURNS,
@@ -213,7 +214,8 @@ def create_app(
         raise ValueError("Early replies require encrypted settlement storage")
 
     changes = {}
-    if change_limits:
+    cash_routes = {}
+    if change_limits or cashu_sats:
         if (
             preview
             or paid_stub
@@ -223,13 +225,26 @@ def create_app(
             or str(database) == ":memory:"
         ):
             raise ValueError("Change requires a durable production receiver")
-        limits = change.limits_for(routes, change_limits)
-        journal = change.open_journal(database, change_secret)
-        changes = {
-            p: change.Offer.build(p, routes[p], limit, journal)
-            for p, limit in limits.items()
-        }
+        if cashu_sats:
+            cash_routes, cap = cash.offers(routes, cashu_sats)
+            cash_journal = change.open_journal(database, change_secret, sats=True)
+            changes.update(
+                {
+                    p: change.Offer.build(p, model, cap, cash_journal)
+                    for p, model in cash_routes.items()
+                }
+            )
+        if change_limits:
+            limits = change.limits_for(routes, change_limits)
+            journal = change.open_journal(database, change_secret)
+            changes.update(
+                {
+                    p: change.Offer.build(p, routes[p], limit, journal)
+                    for p, limit in limits.items()
+                }
+            )
 
+    api_routes = routes | cash_routes
     change_assets = {(p.mint, p.unit, p.keyset) for p in changes}
 
     def delivered(db, operation, result):
@@ -357,7 +372,7 @@ def create_app(
                             sample_reply(message)
                             if paid_stub
                             else await conversation.respond(
-                                infer, routes[policy], message, history
+                                infer, api_routes[policy], message, history
                             )
                         )
                         if not isinstance(answer, str) or not answer.strip():
@@ -543,7 +558,7 @@ def create_app(
         if not tokens:
             return reply(
                 402,
-                f"{policy.price} CMU required"
+                f"{policy.price} {'sat' if policy.unit == 'sat' else 'CMU'} required"
                 + (" for a scripted reply" if paid_stub else ""),
                 **{"X-Cashu": policy.challenge()},
             )
@@ -567,7 +582,9 @@ def create_app(
         except (ValueError, TypeError, IndexError, AttributeError):
             return reply(
                 400,
-                "Expected a matching overpayment within the tender limit"
+                "Expected a sat token within the tender and fee limits with positive change"
+                if policy.unit == "sat"
+                else "Expected a matching overpayment within the tender limit"
                 if split
                 else "Expected a cashuB token matching the mint, CMU, keyset and exact price",
             )
@@ -587,7 +604,7 @@ def create_app(
                 + ([{"route": policy.route_id}] if policy.route_id else [])
                 + (["paid-stub"] if paid_stub else [])
                 + ([message] if message else [])
-                + ([routes[policy]] if message and routes[policy] else [])
+                + ([api_routes[policy]] if message and api_routes[policy] else [])
                 + ([history] if history else [])
                 + ([{"change": split.quote}] if split else [])
             )
@@ -637,21 +654,36 @@ def create_app(
             if preview
             else "Scripted reply"
             if paid_stub
-            else routes[policy],
+            else api_routes[policy],
             **(
-                {"provider": hosted.provider_for(routes[policy])}
+                {"provider": hosted.provider_for(api_routes[policy])}
                 if not (preview or paid_stub)
-                and hosted.provider_for(routes[policy]) != "ollama"
+                and hosted.provider_for(api_routes[policy]) != "ollama"
                 else {}
             ),
             "paid_stub": paid_stub,
-            "friendly_name": (names or {}).get(policy),
+            "friendly_name": "Cashu sats"
+            if policy in cash_routes
+            else (names or {}).get(policy),
             **({"change": changes[policy].describe()} if policy in changes else {}),
             "price": policy.price,
         }
 
     async def terms(request):
-        policy = select(request)
+        # Never expose sat bearer offers as browser, prepaid or QR routes.
+        policy = select_route(api_routes, default, request.query)
+        if policy in cash_routes:
+            return web.json_response(
+                {
+                    **describe(policy),
+                    "history_turns": history_turns,
+                    "history_chars": conversation.MAX_CHARS,
+                    "preview": False,
+                    "early_reply": False,
+                    "challenge": policy.challenge(),
+                },
+                headers={"Cache-Control": "no-store"},
+            )
         if policy is None:
             return reply(400, "Unsupported CMU")
         max_requests = prepaid.MAX_REQUESTS
@@ -781,7 +813,7 @@ def create_app(
     app.router.add_get("/api/terms", terms)
     app.router.add_post("/api/chat", paid)
     if not (preview or paid_stub):
-        completions.register(app, routes, describe, charge, history_turns, changes)
+        completions.register(app, api_routes, describe, charge, history_turns, changes)
     app.router.add_get("/api/free", free)
     app.router.add_get("/api/paid", paid, allow_head=False)
     return app
@@ -815,7 +847,8 @@ async def startup():
     secret = receiver_key()
     lightning = os.getenv("CLEAR402_LIGHTNING") == "1"
     mints = list(dict.fromkeys(p.mint for p in routes))
-    if lightning and MINT not in mints:
+    cashu_sats = os.getenv("CLEAR402_CASHU_SATS", "")
+    if (lightning or cashu_sats) and MINT not in mints:
         mints.append(MINT)
     wallet = Acorn(
         nsec=secret,
@@ -832,6 +865,7 @@ async def startup():
         database,
         paid_stub=mode == "paid-stub",
         cipher=receiver_cipher(secret),
+        cashu_sats=cashu_sats,
         change_limits=os.getenv("CLEAR402_CHANGE_LIMITS", ""),
         change_secret=secret,
         early=os.getenv("CLEAR402_EARLY_REPLY") == "1",

@@ -1,4 +1,4 @@
-"""Opt-in Clear tender splitting for paid chat completions only."""
+"""Opt-in Clear and sat tender splitting for paid chat completions only."""
 
 import base64
 import hashlib
@@ -10,11 +10,13 @@ from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
+from acorn.cash_split import CashSplitJournal
 from acorn.clear_split import ClearSplitJournal
 from aiohttp import ClientSession, ClientTimeout, web
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
+from .cash import CashPolicy
 from .settlement import fingerprint
 
 
@@ -65,32 +67,35 @@ async def eligible(policy):
         and len(active) == 1
         and active[0]["id"] == policy.keyset
         and type(active[0].get("input_fee_ppk")) is int
-        and active[0]["input_fee_ppk"] == 0
+        and active[0]["input_fee_ppk"] == getattr(policy, "input_fee_ppk", 0)
     )
 
 
-def open_journal(database, secret):
+def open_journal(database, secret, *, sats=False):
     """Tie one encrypted Acorn journal to this receipt DB and receiver key."""
-    path = Path(str(database) + ".splits")
+    path = Path(str(database) + (".cash.splits" if sats else ".splits"))
+    table = "cash_split_config" if sats else "split_config"
+    journal_type = CashSplitJournal if sats else ClearSplitJournal
     with closing(sqlite3.connect(database)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         db.execute(
-            "CREATE TABLE IF NOT EXISTS split_config (id INTEGER PRIMARY KEY CHECK(id=1), salt BLOB NOT NULL)"
+            f"CREATE TABLE IF NOT EXISTS {table} (id INTEGER PRIMARY KEY CHECK(id=1), salt BLOB NOT NULL)"
         )
         db.execute(
             "CREATE TABLE IF NOT EXISTS split_keys (retry TEXT PRIMARY KEY, operation TEXT NOT NULL UNIQUE, "
             "mint TEXT NOT NULL, unit TEXT NOT NULL, keyset TEXT NOT NULL, price INTEGER NOT NULL)"
         )
-        row = db.execute("SELECT salt FROM split_config WHERE id=1").fetchone()
+        row = db.execute(f"SELECT salt FROM {table} WHERE id=1").fetchone()
         salt = row[0] if row else os.urandom(32)
         key = HKDF(
-            algorithm=hashes.SHA256(), length=32, salt=salt, info=b"clear402/change/v1"
+            algorithm=hashes.SHA256(),
+            length=32,
+            salt=salt,
+            info=b"clear402/cash/v1" if sats else b"clear402/change/v1",
         ).derive(secret.encode())
-        journal = ClearSplitJournal(
-            path, base64.urlsafe_b64encode(key), create=row is None
-        )
+        journal = journal_type(path, base64.urlsafe_b64encode(key), create=row is None)
         if not row:
-            db.execute("INSERT INTO split_config VALUES(1,?)", (salt,))
+            db.execute(f"INSERT INTO {table} VALUES(1,?)", (salt,))
         return journal
 
 
@@ -99,16 +104,26 @@ class Offer:
     model: str
     limit: int
     quote: str
-    journal: ClearSplitJournal
+    journal: ClearSplitJournal | CashSplitJournal
+    cash: CashPolicy | None = None
 
     @classmethod
     def build(cls, policy, model, limit, journal):
         return cls(
-            model, limit, digest("change-v1", model, policy.terms(), limit), journal
+            model,
+            limit,
+            digest("change-v1", model, policy.terms(), limit),
+            journal,
+            policy if isinstance(policy, CashPolicy) else None,
         )
 
     def describe(self):
-        return {"max_tender": self.limit, "quote": self.quote}
+        offer = {"max_tender": self.limit, "quote": self.quote}
+        if self.cash:
+            offer.update(
+                input_fee_ppk=self.cash.input_fee_ppk, max_fee=self.cash.max_fee
+            )
+        return offer
 
     def validate(self, policy, token):
         proofs = policy.token_proofs(token)
@@ -120,6 +135,20 @@ class Offer:
             )
         ):
             raise ValueError("Expected overpayment within the advertised limit")
+        if self.cash:
+            fee = self.cash.fee(len(proofs))
+            if (
+                fee > self.cash.max_fee
+                or sum(p.amount for p in proofs) <= policy.price + fee
+                or any(
+                    p.amount & (p.amount - 1)
+                    or p.secret.lstrip().startswith(("[", "{"))
+                    for p in proofs
+                )
+            ):
+                raise ValueError(
+                    "Require ordinary sat proofs and positive change after fees"
+                )
         return proofs
 
     async def confirm(
@@ -127,25 +156,39 @@ class Offer:
     ):
         if completed and self.journal.status(wallet, operation) != "complete":
             raise RuntimeError("Missing completed split")
-        result = await wallet.accept_clear_payment_with_change(
-            self.journal,
-            operation,
-            token,
-            mint=policy.mint,
-            unit=policy.unit,
-            keyset=policy.keyset,
-            price=policy.price,
-            max_tender=self.limit,
-            request_digest=operation,
-        )
+        args = {
+            "mint": policy.mint,
+            "keyset": policy.keyset,
+            "price": policy.price,
+            "max_tender": self.limit,
+            "request_digest": operation,
+        }
+        fee = 0
+        if self.cash:
+            fee = self.cash.fee(len(proofs))
+            result = await wallet.accept_cash_payment_with_change(
+                self.journal, operation, token, max_fee=fee, **args
+            )
+            if (
+                type(result.fee) is not int
+                or result.fee != fee
+                or not result.proof_event_ids
+            ):
+                raise ValueError("Unexpected Cashu fee or proof events")
+            event = result.proof_event_ids[0]
+        else:
+            result = await wallet.accept_clear_payment_with_change(
+                self.journal, operation, token, unit=policy.unit, **args
+            )
+            event = result.proof_event_id
         received = sum(p.amount for p in proofs)
-        change = received - policy.price
+        change = received - policy.price - fee
         if (
             (result.mint, result.unit, result.keyset)
             != (policy.mint, policy.unit, policy.keyset)
             or (result.received, result.charged, result.change)
             != (received, policy.price, change)
-            or not result.proof_event_id
+            or not event
         ):
             raise ValueError("Unexpected split receipt")
         returned = policy.token_proofs(result.change_token)
@@ -157,7 +200,7 @@ class Offer:
             with db:
                 db.execute(
                     "UPDATE purchases SET event=?,result=? WHERE operation=?",
-                    (result.proof_event_id, answer, operation),
+                    (event, answer, operation),
                 )
                 db.execute(
                     "DELETE FROM pending_answers WHERE operation=?", (operation,)
@@ -176,6 +219,7 @@ class Offer:
                     "keyset": policy.keyset,
                     "received": received,
                     "charged": policy.price,
+                    **({"fee": fee} if self.cash else {}),
                     "change": change,
                     "change_token": result.change_token,
                 },

@@ -20,8 +20,8 @@ disables redirects. The retry header extends the [NUT-24 flow](https://github.co
 
 | Endpoint | Purpose |
 | --- | --- |
-| GET /v1/models | Model IDs and accepted credit offers |
-| POST /v1/chat/completions | One OpenAI-compatible text answer paid with Clear credits |
+| GET /v1/models | Model IDs and accepted payment offers |
+| POST /v1/chat/completions | One OpenAI-compatible text answer paid with Clear credits or optional Cashu sats |
 | GET /rates | Public price comparison with links to each active payment choice |
 | GET /admin | Public, read-only overview of accepted CMUs, model routes, prices, confirmed receipts and spendable balances |
 | GET /health | Local gateway status and version |
@@ -33,7 +33,8 @@ disables redirects. The retry header extends the [NUT-24 flow](https://github.co
 
 ## Pay for Chat Completions with Clear credits
 
-An agent can buy one answer with an exact-value Cashu token. Clear402 uses
+An agent can buy one answer with an exact-value Clear token.
+For direct sat payments, see [Cashu sats with change](#cashu-sats-with-change). Clear402 uses
 its own provider credentials for hosted models. An agent can pay with a token
 supplied by a sponsor and the address of a trusted gateway. No customer
 registration is required.
@@ -44,11 +45,12 @@ and retries for a funded harness. [Install it from source](https://github.com/tr
 ### Choose an offer before spending
 
 1. Call `GET /v1/models` without credentials. Each model appears once.
-   Its `clear402` array lists the accepted credit offers from the rate sheet.
+   Its `clear402` array lists Clear offers and any enabled Cashu sat offers.
    Use the exact model ID, including any provider prefix.
 2. Select a named offer with `?route=...` or supply `mint` and `unit` as
    URL-encoded query parameters. You can omit the query if the model has
-   only one offer. Clear402 rejects ambiguous or conflicting selections.
+   only one Clear offer. Sat offers always require explicit selection.
+   Clear402 rejects ambiguous or conflicting selections.
 3. Post the intended request without a payment. Expect HTTP 402 with a
    `creqA` challenge in `X-Cashu`. Compare its mint, unit and amount with
    the offer and your spending policy. Verify the full keyset and model
@@ -181,6 +183,62 @@ There is no automatic purge or separate public recovery endpoint. Keep
 claims private. If the mint cannot confirm the original swap, the claim
 stays pending for review. Never delete the journal to clear a pending
 payment. See [the pilot and its trade-offs](milestone-005.md).
+
+### Cashu sats with change
+
+A sponsor can fund an agent with a single sat-denominated `cashuB` token.
+The gateway swaps its proofs at `https://mint.safebox.dev` and credits the
+service price to its Cash balance. No Lightning invoice is created.
+The payer covers the mint input fee and receives a fresh change token.
+
+| Example using three proofs worth 64, 32 and 4 sats | Sats |
+| --- | ---: |
+| Tender | 100 |
+| Answer | 21 |
+| Mint input fee at 100 parts per thousand per proof | 1 |
+| Spendable face value returned | **78** |
+
+**Selecting an offer.** Look for `unit: "sat"` in a model’s `clear402`
+array at `GET /v1/models`. Select the named route explicitly, for example
+`GET /api/terms?route=cash-gemma`. The HTTP 402 challenge quotes the
+service price. Verify the mint, full keyset, model, price and `change`
+fields before sending funds. The fee in sats is
+`(input_fee_ppk * proof_count + 999) // 1000` using integer division.
+Require it to fit both the advertised `max_fee` and the sponsor’s cap.
+The tender must fit `max_tender` and exceed price plus fee.
+
+**Paying.** Use the same Chat Completions JSON and private retry rules
+as for Clear change. Send `POST /v1/chat/completions?route=cash-gemma`
+with one bearer token, a fresh 64-character lowercase hex `Idempotency-Key`
+and `X-Clear402-Change` set to the offer’s `change.quote`. Only plain
+proofs from one active sat keyset qualify. The gateway waits for settlement.
+Verify `payment.fee` and `received = charged + fee + change`, then validate
+the returned `payment.change_token` and save it privately. A subsequent
+swap may cost another fee. The gateway can retain a copy of the change.
+The [Python SDK](https://github.com/trbouma/clear402/blob/main/sdk/README.md#pay-in-cashu-sats)
+supports direct reuse and sponsor recovery of a small remainder.
+
+**Operator setup.** Leave `CLEAR402_CASHU_SATS` empty by default. To enable
+a model, pin the active sat keyset and fee rate from the trusted mint’s
+`/v1/keysets` and verify NUT-09 restore support. Replace the placeholder
+and example rate with the verified values before starting the service.
+
+```dotenv
+CLEAR402_CASHU_SATS='{"routes":{"cash-gemma":"gemma3:1b"},"keyset":"REPLACE_WITH_FULL_SAT_KEYSET","input_fee_ppk":100,"max_fee":1,"max_tender":100}'
+```
+
+Map each new route ID to an existing exact model ID. The service reuses
+the model’s configured `lightning_sats` price. Credit-only models remain
+ineligible. This switch works independently of browser Lightning, QR,
+prepaid chat and `CLEAR402_CHANGE_LIMITS`. Price, keyset, fee or cap
+changes invalidate the quote. Keep the original settings through recovery.
+
+Run one gateway process with a dedicated receiving wallet. Back up
+the receipt database and its adjacent encrypted `.cash.splits` journal
+together while stopped. Include the Clear `.splits` file if enabled.
+Protect the original receiver key separately. A pending payment requires
+the original request, retry ID, token and quote. Never start a new purchase
+to recover one whose outcome is uncertain.
 
 ### Supported subset
 
