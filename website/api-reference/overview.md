@@ -31,6 +31,8 @@ Use this base URL with an OpenAI client. Native endpoints such as `/api/terms` u
 | <span class="api-method api-post">POST</span> | [`/v1/chat/completions`](chat-completions.md) | Quotes a request or returns one paid answer. |
 | <span class="api-method">GET</span> | [`/api/settlement`](../api.md#payment-timing) | Checks a private settlement ticket after an early reply. |
 
+The [World Brief pilot](briefings.md) sells a sourced summary using Clear tokens or OakGate QR.
+
 See the [opt-in decisions pilot](decisions.md) for a structured yes/no assessment paid in Clear credits.
 
 For browser chat, Lightning invoices, OakGate QR checkout and prepaid requests, see the [native HTTP API](../api.md).

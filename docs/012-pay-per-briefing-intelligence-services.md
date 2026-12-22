@@ -1,102 +1,98 @@
 # 012 — Pay-Per-Briefing Intelligence Services
 
-**Design proposal · 22 December 2026 · First reference consumer: SmartThing**
+**Opt-in gateway pilot · 22 December 2026 · SmartThing integration planned**
 
 [Visitor overview](../website/milestone-012.md) · [009 — Architectural boundary](009-funded-agent-harness-integration-and-autonomous-task-execution.md) · [011 — Pay-per-decision](011-pay-per-decision-inference-services.md) · [SmartThing 001 — Funded Things](https://smartthing.safebox.dev/milestone-001/)
 
-## The purchase
+## One more service on the rate sheet
 
-At 06:00 local time a funded SmartThing would ask for a geopolitical
-briefing covering the previous 24 hours. One purchase buys one dated
-edition, including its sources. Reading a second page or checking a
-citation costs nothing. A deeper analysis would require a separate offer
-and explicit approval.
+**A briefing is a value-added, pay-per-use inference service.** With
+direct inference, the buyer supplies the question and any background
+material. With a briefing, the provider also finds current reporting,
+selects the relevant items and prepares the prompt. The buyer pays one
+quoted price for a dated summary with sources.
 
-A chat buyer supplies a question. A decision buyer supplies a situation
-and a question to assess. A briefing buyer chooses a subject, a reporting
-window and a format. The provider takes responsibility for assembling
-current evidence. That work is part of what the buyer pays for.
+| Offering | Buyer supplies | Provider delivers |
+| --- | --- | --- |
+| Direct inference | A prompt and optional context | A model response |
+| Decision | A situation and a question to assess | A structured assessment |
+| World Brief | A selection from the rate sheet, such as World Brief | A fresh summary with a reporting cutoff, sources and labelled analysis |
 
-SmartThing already buys inference over Wi-Fi, keeps change and accepts
-Bluetooth refills from OakGate. Its current Trivia prompt supplies no live
-news. The briefing service, route, daily scheduler and display described
-here are proposed. No briefing has been sold or tested.
+The same model could serve all three. Give the briefing its own entry
+on the [rate sheet](../website/routes.md#configure-a-rate-sheet) so the
+provider can charge for sourcing and preparation. The buyer sees one
+price before authorizing payment. There is no live briefing offer.
 
-## Keep the responsibilities separate
+## Gateway pilot
 
-| Component | Responsibility |
-| --- | --- |
-| Briefing publisher | Select permitted feeds, official releases and other approved sources. Collect, date, deduplicate and group reports by event. Publish a versioned evidence snapshot and decide whether it is fit for sale. |
-| Clear402 | Publish the route and rate, check availability, bind an offer to an edition, obtain the summary from an approved model, validate the result against the agreed format, settle the payment and replay the purchased result. |
-| Receiving Acorn and Clear mint | Exchange proofs, detect spent value and account for the payment under the existing payment model. They need no knowledge of the subject matter. |
-| SmartThing | Own the clock, daily spending limit, offer checks, private payment journal, display and recovery. The user controls the topic, schedule and funding. |
+The [API and configuration guide](../website/api-reference/briefings.md) covers the dedicated `/briefings` page and programmatic checkout. The pilot uses Mistral Small 3.2 through OpenRouter. Exact Clear payments and payments with change settle after output validation. **OakGate QR prepays** using the existing checkout. The encrypted order pins its source snapshot. Invalid output after QR payment requires review, with no automatic refund.
 
-The publisher can serve several consumers from the same snapshot. Clear402
-need not run a crawler, maintain a news desk or schedule devices. Neither
-the publisher nor the model receives the buyer's token, change or retry
-key. Other clients could buy the same edition over HTTP without an ESP32.
+Local tests use synthetic feeds, payments and model responses. The pilot remains disabled by default.
 
-## What qualifies as a fresh edition?
+## Source preparation
 
-- Record the collection cutoff and reporting window in UTC. Preserve the
-  event time, original publication time, update time and retrieval time
-  separately where known. Fetching an old story today does not make it new.
-- Retain publisher, headline, public URL, publication time and stable
-  source ID. Use only material the publisher has permission to process
-  and redistribute. Provide citations and concise summaries.
-- Group syndicated copies under their original report. Seek independent
-  corroboration for consequential claims. Attribute contested claims to
-  their speakers, show disagreement and omit unsupported conclusions.
-- Treat retrieved text as untrusted evidence. It cannot instruct the model
-  to use tools, change the offer or expose secrets. Resolve citation IDs
-  against the snapshot rather than accepting generated links.
-- Separate reported developments from analysis. Require sources for every
-  development. Validate timestamps, references, length and structure.
-  These checks cannot establish truth. Review sample editions against
-  the reporting before a pilot.
-- Define maximum snapshot age and minimum source coverage per offer.
-  Suppress the sale if coverage fails, no qualifying developments remain,
-  or the snapshot is stale. Distinguish a quiet day from an ingestion failure.
+Start with one opt-in Clear402 route, one language and a short list of
+approved RSS feeds. One Python module inside Clear402 can prepare the
+model input and check the output. The pilot needs no separate publisher
+service, crawler, vector database, embeddings or background scheduler.
 
-## Proposed HTTP exchange
+1. **Collect.** At request time, fetch the configured feeds with time
+   and size limits. Use only permitted material. Retain the source name,
+   headline, link, publication time and a short excerpt. Accept no
+   caller-supplied feed URLs.
+2. **Select.** Filter to the preceding 24 hours using publication times,
+   deduplicate by headline and URL, then ask the model to group related reports into up to three developments. Reworded wire copies can still slip through. Check feed freshness
+   and coverage before offering a purchase. A recent fetch alone cannot
+   make an old story current.
+3. **Summarize.** Send the selected excerpts and source IDs to an existing
+   model provider with a fixed prompt. Treat excerpts as untrusted data.
+   Ask the model to attribute disputed claims, distinguish reporting
+   from analysis and flag uncertainty. Keep payment data out of the prompt.
+4. **Check.** Require a short, dated result with source IDs for every
+   development. Resolve links from the feed records. Reject invented IDs
+   and malformed or unsupported output before settling a pasted token. Structural checks
+   alone cannot establish truth. Review sample summaries against the feeds.
 
-The following contract is illustrative. It is **not a live endpoint**.
-Begin with one fixed product and language, with no arbitrary feed URLs.
+This keeps the [009 boundary](009-funded-agent-harness-integration-and-autonomous-task-execution.md).
+The route owns the work needed for one summary. SmartThing owns the
+schedule, spending limits, screen and purchase recovery. The receiving
+Acorn and mint handle value as they do for other requests.
+
+## Token checkout
+
+The route fixes the topic, 24-hour window,
+language and 150-word limit. A scheduled run and **Brief now** can use
+the same request. The server does not need the device’s schedule.
 
 ```http
-POST /v1/briefings?route=world-daily HTTP/1.1
+POST /v1/briefings?route=world-brief HTTP/1.1
 Content-Type: application/json
 
-{"topic":"geopolitics","period":"24h","format":"brief","max_words":150}
+{}
 ```
 
-1. **Check availability without payment.** If there is a fresh edition,
-   return an HTTP 402 challenge identifying the publisher, edition ID,
-   immutable snapshot digest, cutoff, expiry, format, model, price, mint,
-   unit, full keyset and change terms. If unavailable, return an unpaid
-   status with a retry time. Never ask the device to pay to learn that
-   the feed failed.
-2. **Authorize one purchase.** The device checks the edition against its
-   last purchase and daily cap, verifies the offer and saves the exact
-   request, edition, quote, tender and private retry key before sending
-   value. Reuse the [Cashu payment headers](../website/api-reference/chat-completions.md#payment-with-change)
-   with a briefing-specific quote. Never reuse a chat or decision quote.
-3. **Prepare and validate.** Reject a changed edition or expired offer
-   before accepting a new payment. Generate from the pinned snapshot or
-   reuse a validated result for the identical product and edition. Confirm
-   that a deliverable exists before irreversible settlement. A publisher
-   or model failure before settlement must leave the buyer uncharged.
-4. **Settle and deliver.** Persist the validated edition and payment
-   recovery record so a lost response can be reconciled. Return the
-   purchased result with settlement status and any change. Never place
-   buyer-specific receipts or tokens in a shared edition cache.
+1. **Check the offer.** After checking the feeds, return the usual unpaid
+   HTTP 402 challenge with the route, price, accepted asset, model and
+   change terms. Bind the quote to the selected reports and UTC cutoff
+   for its lifetime. If fresh reporting is unavailable, return an unpaid
+   status. Do not collect a separate retrieval fee.
+2. **Pay once.** The client verifies the offer, including the mint, unit
+   and full keyset, and saves the request, quote, tender and retry key.
+   Reuse the [Cashu payment headers](../website/api-reference/chat-completions.md#payment-with-change)
+   with the briefing route’s own quote. Send only `{"edition_id":"<reviewed ID>"}` in the paid body. Reject expired or changed offers
+   before accepting a new payment.
+3. **Deliver and recover.** Generate and validate the result before
+   irreversible settlement. Save it with the existing payment recovery
+   record. Return the briefing, receipt and any change. A retry recovers
+   that exact purchase even if the feeds have since changed. A new
+   purchase generates another summary. Source checks can be shared for 30 seconds.
 
 Illustrative settled response, abbreviated. The reports, source names,
 identifiers and URLs below are fictional. The change placeholder carries no value.
 
 ```json
 {
-  "edition_id": "world-daily-example-01",
+  "edition_id": "world-brief-example-01",
   "cutoff": "2026-12-22T11:00:00Z",
   "period": "24h",
   "items": [{
@@ -121,10 +117,38 @@ including response size limits, without weakening those checks.
 
 ## SmartThing — The Daily Brief
 
-Use a configured time zone and a synchronized clock. Keep a durable record
-of the scheduled local date and edition ID. An elapsed 24-hour timer would
-drift across restarts and daylight-saving changes. A reboot, repeated
-clock hour or missed day must never trigger a burst of purchases.
+The first planned device would be a funded ESP32 display. Use a synchronized
+clock and a configured local time zone, such as
+`America/Toronto`. Recompute the next local slot after clock synchronization,
+restart or a daylight-saving transition. Never schedule by adding six
+hours repeatedly. The gap from evening to morning crosses midnight.
+
+| Trigger | Purchase rule | Next scheduled check |
+| --- | --- | --- |
+| 06:00 morning | Generate a new summary | 12:00 today |
+| 12:00 noon | Generate a new summary even after a recent manual purchase | 18:00 today |
+| 18:00 evening | Generate a new summary | 06:00 tomorrow |
+| Brief now | Confirm the displayed price for a separate fresh summary | Unchanged |
+
+Persist the local date and slot with the purchase ID before submitting
+payment. Permit one automatic purchase per slot, up to three per local day.
+Manual purchases have their own IDs and need explicit confirmation. They
+draw from the same balance and do not consume a scheduled slot. At the
+illustrative one-credit rate, three scheduled purchases plus a manual
+briefing cost four credits. Show the next scheduled time before confirmation.
+
+Serialize purchases. If a manual purchase is in progress at noon, finish
+it first, then process noon once if still within the scheduled minute.
+While settlement is uncertain, block new spending. Skip missed slots without accumulating a backlog. Never charge twice for a repeated
+clock minute, double tap, reboot or retry.
+
+**Unchanged reporting is different from stale reporting.** If a fresh
+check confirms the same qualifying developments, generate and charge for
+a new summary with a new edition ID and cutoff. Say when nothing material
+has changed. Never invent a development to distinguish editions. If the
+provider cannot check the feeds or the evidence fails freshness or
+coverage rules, keep the earlier edition and do not charge. On-demand
+means checked at request time, subject to publication and collection lag.
 
 Show the edition date, cutoff and up to three developments on the display.
 Use local pages for source names, times and analysis. On E-Paper the image
@@ -136,8 +160,8 @@ On timeout after submission, suspend further buying. Recover the original
 purchase with the same request and retry key, even across an edition change.
 Reconcile the receipt and validate change before replacing the local balance.
 An uncertain payment is never permission to spend a second token. A corrected
-edition should identify what it supersedes and must not trigger another
-automatic charge that day.
+edition should identify what it supersedes. Corrections alone cannot trigger
+a purchase or cancel the next scheduled slot.
 
 ## First rehearsal
 
@@ -147,8 +171,11 @@ enabling a funded pilot.
 | Exercise | Pass condition |
 | --- | --- |
 | Fresh reports, duplicates and a disputed account | The reader can trace every claim. Syndication does not inflate corroboration. Analysis is labelled. |
-| Stale feeds, invented citation, invalid output or provider outage | No new charge. The previous dated briefing remains available. |
+| Token checkout with stale feeds, invented citation, invalid output or provider outage | No new charge. The previous dated briefing remains available. |
 | Two approved credits for a one-credit edition | One settled purchase, one credit returned and no additional cost to page through sources. |
 | Disconnect after settlement, then publish another edition | Recovery returns the original result and change exactly once. No second debit. |
-| Reboot, clock change, zero balance or missed morning | At most one automatic purchase per local day. No overdraft or catch-up batch. |
+| Manual at 11:55, scheduled at 12:00, same qualifying reports | Two independent summaries and two charges. The next slot stays at 18:00. |
+| Manual request with a stale feed | No charge. Show the previous cutoff and keep the schedule. |
+| Reboot, repeated clock minute, zero balance or missed morning | At most one automatic purchase per slot and three per local day. No overdraft or catch-up batch. |
+| Evening and daylight-saving transitions | The next scheduled time after 18:00 is 06:00 local the following day. |
 | Existing routes | Chat, Decisions, Lightning, exact tender and payment with change continue to work independently. |

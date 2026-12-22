@@ -13,7 +13,16 @@ from urllib.parse import urlsplit
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
-from . import cash, change, completions, conversation, decisions, hosted, prepaid
+from . import (
+    briefings,
+    cash,
+    change,
+    completions,
+    conversation,
+    decisions,
+    hosted,
+    prepaid,
+)
 from .admin import admin_handler
 from .lightning import MINT
 from .rates import rates_handler
@@ -175,6 +184,9 @@ def create_app(
     change_secret=None,
     decision_source="",
     decision_model="",
+    briefing_source="",
+    briefing_feeds="",
+    briefing_price="",
     history_turns=conversation.DEFAULT_TURNS,
 ):
     if not 0 <= history_turns <= conversation.MAX_TURNS:
@@ -261,6 +273,14 @@ def create_app(
             decision_model,
         )
         pilot.friendly_name = (names or {}).get(pilot.policy)
+    briefing = None
+    if briefing_source:
+        if preview or paid_stub or wallet is None:
+            raise ValueError("Briefings require a live receiving wallet and inference backend")
+        briefing = briefings.Pilot(
+            briefing_source, briefing_feeds, briefing_price, routes, api_routes,
+            names or {}, changes, qr,
+        )
     change_assets = {(p.mint, p.unit, p.keyset) for p in changes}
 
     def delivered(db, operation, result):
@@ -395,6 +415,8 @@ def create_app(
                             )
                         if not isinstance(answer, str) or not answer.strip():
                             raise ValueError("Empty model response")
+                    except briefings.Unavailable:
+                        return reply(410, "Briefing expired. No payment attempted. Review current reports.")
                     except Exception:  # noqa: BLE001 - keep upstream errors private
                         return reply(
                             502,
@@ -675,6 +697,8 @@ def create_app(
 
     async def home(request):
         page = Path(__file__).with_name("chat.html").read_text()
+        if briefing:
+            page = page.replace("<!-- decisions-link -->", '<!-- decisions-link --><a href="briefings">Briefings</a>')
         if pilot:
             page = page.replace(
                 "<!-- decisions-link -->", '<a href="decisions">Decisions</a>'
@@ -719,6 +743,8 @@ def create_app(
         }
 
     async def terms(request):
+        if briefing and request.query.get("route") == briefing.route:
+            return briefing.terms(request)
         if pilot and request.query.get("route") == pilot.route:
             return pilot.terms(request)
         # Never expose sat bearer offers as browser, prepaid or QR routes.
@@ -803,6 +829,7 @@ def create_app(
         app.router.add_get("/api/prepay", passes.status, allow_head=False)
         app.router.add_post("/api/prepay", passes.buy)
         app.router.add_post("/api/prepay/chat", passes.chat)
+    checkout = None
     if qr or lightning_mint:
         from .qr import Checkout
 
@@ -821,7 +848,7 @@ def create_app(
             wallet,
             wallet_lock,
             cipher,
-            routes,
+            routes | {briefing.policy: briefing.model} if briefing and qr else routes,
             qr_infer,
             paid_stub,
             lightning_mint,
@@ -856,7 +883,7 @@ def create_app(
             routes, describe, wallet, wallet_lock, mode_label, early, database=database
         ),
     )
-    app.router.add_get("/rates", rates_handler(routes, describe, preview, paid_stub))
+    app.router.add_get("/rates", rates_handler(routes, describe, preview, paid_stub, briefing))
     app.router.add_get("/health", health)
     app.router.add_get("/info", info)
     app.router.add_get("/logo.svg", logo)
@@ -865,10 +892,12 @@ def create_app(
     app.router.add_post("/api/chat", paid)
     if not (preview or paid_stub):
         completions.register(
-            app, api_routes, describe, charge, history_turns, changes, pilot
+            app, api_routes, describe, charge, history_turns, changes, pilot, briefing
         )
         if pilot:
             pilot.register(app, charge)
+        if briefing:
+            briefing.register(app, charge, checkout)
     app.router.add_get("/api/free", free)
     app.router.add_get("/api/paid", paid, allow_head=False)
     return app
@@ -923,6 +952,9 @@ async def startup():
         cashu_sats=cashu_sats,
         change_limits=os.getenv("CLEAR402_CHANGE_LIMITS", ""),
         change_secret=secret,
+        briefing_source=os.getenv("CLEAR402_BRIEFING_SOURCE", "").strip(),
+        briefing_feeds=os.getenv("CLEAR402_BRIEFING_FEEDS", "").strip(),
+        briefing_price=os.getenv("CLEAR402_BRIEFING_PRICE", "").strip(),
         decision_model=os.getenv("CLEAR402_DECISION_MODEL", "").strip(),
         decision_source=os.getenv("CLEAR402_DECISION_SOURCE", "").strip(),
         early=os.getenv("CLEAR402_EARLY_REPLY") == "1",

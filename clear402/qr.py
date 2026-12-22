@@ -13,7 +13,7 @@ import qrcode
 from acorn.payment_request import decode_payment_request
 from aiohttp import ClientConnectorError, web
 
-from . import conversation, prepaid
+from . import briefings, conversation, prepaid
 from . import lightning as ln
 from .routes import MAX_SATS
 from .settlement import matches
@@ -135,9 +135,12 @@ class Checkout:
             if show and remaining > 0:
                 if not pack:
                     prompt = self.read(row["id"], row["payload"])
-                    result["message"] = (
-                        prompt["message"] if isinstance(prompt, dict) else prompt
-                    )
+                    if isinstance(prompt, dict) and "briefing" in prompt:
+                        result["edition_id"] = prompt["briefing"]["edition_id"]
+                    else:
+                        result["message"] = (
+                            prompt["message"] if isinstance(prompt, dict) else prompt
+                        )
                 result["matrix"] = matrix(
                     row["code"].upper() if "lightning_sats" in result else row["code"]
                 )
@@ -504,12 +507,19 @@ class Checkout:
             key = row["id"]
             try:
                 prompt = self.read(key, row["payload"])
-                message = prompt["message"] if isinstance(prompt, dict) else prompt
-                history = prompt["history"] if isinstance(prompt, dict) else []
                 async with asyncio.timeout(95):
-                    answer = await conversation.respond(
-                        self.infer, row["model"], message, history
-                    )
+                    if isinstance(prompt, dict) and "briefing" in prompt:
+                        # Only a server-prepared encrypted order can select this path.
+                        policy, _ = prepaid.unpack(row)
+                        if policy.route_id != briefings.ROUTE or row["model"] != briefings.MODEL:
+                            raise ValueError
+                        answer = await briefings.generate(prompt["briefing"])
+                    else:
+                        message = prompt["message"] if isinstance(prompt, dict) else prompt
+                        history = prompt["history"] if isinstance(prompt, dict) else []
+                        answer = await conversation.respond(
+                            self.infer, row["model"], message, history
+                        )
                 if not isinstance(answer, str) or not answer.strip():
                     raise ValueError
                 encoded = self.seal("answer:" + key, answer)

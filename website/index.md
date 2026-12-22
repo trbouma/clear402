@@ -26,9 +26,9 @@ change from one provider could pay another directly?
 
 ## 012 · Pay-Per-Briefing Intelligence Services
 
-[What if your morning briefing came with an allowance?](milestone-012.md)
-In this proposal, SmartThing buys one dated edition at a time. See what
-the reader gets, who checks the sources and when the device skips a purchase.
+[What does a briefing add to an AI answer?](milestone-012.md)
+The [World Brief pilot](api-reference/briefings.md) turns recent reporting into a dated summary with sources. Pay with a Clear token or scan with OakGate. See how SmartThing could buy one
+at a time using the same credits and payment process.
 
 ## 011 · Pay-Per-Decision Inference Services
 

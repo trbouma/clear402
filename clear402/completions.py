@@ -70,12 +70,14 @@ def parse_chat(data, history_turns):
     return model, message, history
 
 
-def register(app, routes, describe, charge, history_turns, changes, pilot=None):
+def register(app, routes, describe, charge, history_turns, changes, pilot=None, briefing=None):
     offers = {}
     for policy, model in routes.items():
         offers.setdefault(model, []).append(policy)
 
     async def models(request):
+        if briefing and request.query.get("operation") == "briefings":
+            return briefing.models()
         if pilot and request.query.get("operation") == "decisions":
             return pilot.models()
         return web.json_response(

@@ -19,7 +19,7 @@ def chat_link(policy, text, *, sats=False):
     return f'<a href="./?{escape(urlencode(query))}">{text}</a>'
 
 
-def rates_handler(routes, describe, preview, paid_stub):
+def rates_handler(routes, describe, preview, paid_stub, briefing=None):
     template = Template(Path(__file__).with_name("rates.html").read_text())
     models = {}
     credits = {}
@@ -69,6 +69,10 @@ def rates_handler(routes, describe, preview, paid_stub):
     elif paid_stub:
         note = "Payment test. These prices buy scripted replies using real payments."
     page = template.substitute(note=note, columns="".join(columns), rows="".join(rows))
+
+    if briefing:
+        asset = escape(briefing.friendly_name or briefing.policy.unit)
+        page = page.replace("</table>", f'</table><p><a href="briefings">World Brief · Mistral Small 3.2</a> — {briefing.policy.price} {asset} per briefing</p>', 1)
 
     async def rates(request):
         return web.Response(

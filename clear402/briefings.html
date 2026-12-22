@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>World Brief · Clear402</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;max-width:950px;padding:0 5% 4rem;background:#f7f9f6;color:#152e38;font:16px/1.55 system-ui,sans-serif}
+header,nav,.row{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+header{border-bottom:1px solid #c8d6cf;padding:1.2rem 0;gap:.6rem}
+nav{margin-left:auto;font-size:.9rem}
+a,.label{color:#006552;font-weight:650;text-underline-offset:.22em}
+.label{font-size:.76rem;text-transform:uppercase;letter-spacing:.14em}
+main{margin:3rem auto;max-width:700px}
+h1,h2{font:normal clamp(3rem,8vw,5.4rem)/1 Georgia,serif;letter-spacing:-.045em;margin:.6rem 0 1rem}
+h2{font-size:2rem;letter-spacing:-.02em}
+p{margin:.6rem 0 1rem}
+small,.muted{color:#49616a;font-size:.9rem}
+section,article{padding:1.4rem 0;border-top:1px solid #bbccc5;overflow-wrap:anywhere}
+#purchase,#changeBox{background:white;padding:clamp(1rem,4vw,2rem);border:1px solid #cfdbd4;border-radius:16px}
+button,input,select,textarea{padding:.8rem;border:1px solid #94ada6;border-radius:8px;font:inherit;max-width:100%}
+button{cursor:pointer;background:#006552;color:white;font-weight:650;border:none;padding:.8rem 1.2rem}
+button:hover{background:#064c43}
+input,select,textarea{width:100%;margin:.35rem 0 1rem;background:white;color:inherit}
+summary{cursor:pointer;color:#006552;font-weight:650;margin:1rem 0}
+canvas{width:min(100%,380px);display:block;image-rendering:pixelated;margin:auto}
+[hidden]{display:none}
+#status{font-weight:600;overflow-wrap:anywhere}
+#reference{overflow-wrap:anywhere}
+#edition{border-top:3px solid #15343b}
+@media(max-width:520px){nav{gap:.65rem}main{margin-top:2rem}button{width:100%}}
+</style>
+<header><img src="logo.svg" width="34" height="34" alt=""><strong>Clear402</strong>
+<nav aria-label="Main"><a href="/">Chat</a><a href="/rates">Rates</a><a href="https://trbouma.github.io/clear402/api-reference/briefings/">API</a></nav></header>
+<main>
+<div class="label">Geopolitics · Last 24 hours</div>
+<h1>World Brief</h1>
+<p>Catch up on up to three developments, with analysis and links to the original reporting. Mistral Small via OpenRouter summarizes selected RSS feeds.</p>
+<p id="status" role="status"></p>
+<button id="review" hidden>Check current reports</button>
+<section id="purchase" hidden>
+<div class="label">One briefing</div>
+<h2 id="price"></h2>
+<div id="asset" class="muted"></div>
+<p id="coverage"></p>
+<div id="methods">
+<div id="scan" hidden>
+<button id="qr">Pay with OakGate</button>
+<p class="muted">Approve in OakGate to pay before generation. Keep this tab open. If generation fails, you may need the checkout reference for review. No automatic refund.</p>
+</div>
+<details id="manual"><summary>Pay with a Clear token</summary>
+<label id="option">Token amount<select id="amount"><option value="exact">Exact price</option></select></label>
+<label>Cashu token<input id="token" type="password" autocomplete="off" spellcheck="false" maxlength="8192" placeholder="Paste cashuB…"></label>
+<button id="pay">Buy briefing</button>
+<p class="muted">Payment settles after the summary passes validation. Keep this tab open until you have saved any change.</p>
+</details>
+</div>
+</section>
+<canvas id="code" hidden aria-label="Scan this payment request with OakGate"></canvas>
+<p id="reference" class="muted"></p>
+<button id="retry" hidden>Retry this purchase</button>
+<section id="changeBox" hidden><label><strong id="returned"></strong><textarea id="change" rows="2" readonly></textarea></label>
+<div class="row"><button id="copy">Copy change</button><label><input id="saved" type="checkbox" style="width:auto;margin:0"> I saved my change</label></div></section>
+<div id="edition" hidden></div>
+<button id="again" hidden>Review another briefing</button>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const path = '/v1/briefings?route=world-brief', storageKey = 'clear402.world-brief';
+const random = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), x => x.toString(16).padStart(2,'0')).join('');
+const statusText = text => $('status').textContent = text;
+const date = value => new Date(value).toLocaleString();
+const tokenFormat = /^cashuB[A-Za-z0-9_-]+={0,2}$/;
+const post = (url,body,headers={}) => fetch(url,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body),cache:'no-store',redirect:'error'});
+let offer, pending, order, timer;
+function add(parent,tag,text,cls=''){
+  const node=document.createElement(tag);
+  node.textContent=text;
+  node.className=cls;
+  parent.append(node);
+  return node;
+}
+function render(data,id){
+  if(data.edition_id!==id || !data.items?.length || !data.sources?.length) throw Error();
+  const root=$('edition');
+  root.replaceChildren();
+  add(root,'p','Reporting cutoff · '+date(data.cutoff),'label');
+  for(const item of data.items){
+    const story=add(root,'article','');
+    add(story,'h2',item.region);
+    add(story,'p',item.development);
+    add(story,'strong','Analysis','label');
+    add(story,'p',item.analysis);
+    for(const key of item.source_ids){
+      const source=data.sources.find(s=>s.id===key);
+      if(new URL(source.url).protocol!=='https:') throw Error();
+      const link=add(story,'a',source.title);
+      link.href=source.url;
+      link.target='_blank';
+      link.rel='noopener noreferrer';
+      add(story,'div',source.publisher+' · '+date(source.published_at),'muted');
+    }
+  }
+  add(root,'small','AI-generated from feed excerpts. Check the linked reporting before relying on this summary.');
+  $('purchase').hidden=true;
+  root.hidden=false;
+  $('again').hidden=!$('changeBox').hidden;
+  statusText('Payment confirmed · World Brief');
+}
+function reset(message){
+  $('purchase').hidden=true;
+  $('review').hidden=false;
+  statusText(message);
+}
+async function review(){
+  $('review').hidden=true;
+  statusText('Checking recent reports…');
+  try{
+    const response=await post(path,{});
+    if(response.status!==402) throw Error();
+    offer=await response.json();
+    if(!offer.reports || !offer.edition_id || !response.headers.get('X-Cashu')) throw Error();
+    $('price').textContent=offer.price+' '+(offer.price===1 ? offer.friendly_name?.replace(/Credits$/, 'Credit') || offer.unit : offer.friendly_name || offer.unit);
+    $('asset').textContent=offer.mint+' · '+offer.unit;
+    $('coverage').textContent=offer.reports+' recent report'+(offer.reports===1?'':'s')+' · Cutoff '+date(offer.cutoff)+'. Start checkout by '+new Date(offer.expires).toLocaleTimeString()+'.';
+    $('scan').hidden=!offer.qr;
+    $('manual').open=!offer.qr;
+    $('amount').length=1;
+    $('option').hidden=!offer.change;
+    if(offer.change) $('amount').add(new Option('Larger token up to '+offer.change.max_tender+' · return change','change'));
+    $('purchase').hidden=$('methods').hidden=false;
+    statusText('');
+  }catch{reset('No current offer available. No payment requested.');}
+}
+async function pay(){
+  if(!pending){
+    const token=$('token').value.trim();
+    if(!tokenFormat.test(token)) return statusText('Paste a CashuB token from the listed mint.');
+    const headers={'X-Cashu':token,'Idempotency-Key':random(32)};
+    if($('amount').value==='change') headers['X-Clear402-Change']=offer.change.quote;
+    pending={headers,body:{edition_id:offer.edition_id}};
+    $('token').value='';
+  }
+  $('methods').hidden=$('retry').hidden=true;
+  statusText('Preparing your briefing. Keep this tab open…');
+  try{
+    const response=await post(path,pending.body,pending.headers);
+    if(!pending.uncertain && [400,410,502].includes(response.status)){
+      const rejection=await response.json();
+      if(rejection.error?.code!=='clear402_error') throw Error();
+      $('token').value=pending.headers['X-Cashu'];
+      pending=null;
+      return reset(({400:'Check the token and amount.',410:'This edition expired.',502:'A valid briefing could not be produced.'})[response.status]+' No payment taken.');
+    }
+    if(!response.ok) throw Error();
+    const data=await response.json(), p=data.payment;
+    if(data.settlement!=='settled' || data.model!==offer.model) throw Error();
+    if(pending.headers['X-Clear402-Change']){
+      if(!p || p.mint!==offer.mint || p.unit!==offer.unit || p.keyset!==offer.keyset ||
+        p.charged!==offer.price || !Number.isSafeInteger(p.received) || p.received>offer.change.max_tender ||
+        p.change!==p.received-p.charged || p.change<=0 || !tokenFormat.test(p.change_token)) throw Error();
+      $('change').value=p.change_token;
+      $('returned').textContent=p.change+' returned · Save this token in your wallet';
+      $('changeBox').hidden=false;
+    }else if(p) throw Error();
+    render(data,offer.edition_id);
+    pending=null;
+  }catch{
+    pending.uncertain=true;
+    statusText('Payment unconfirmed. Keep this tab open. Retry with the same token and purchase key. Do not pay again.');
+    $('retry').hidden=false;
+  }
+}
+function draw(matrix){
+  const canvas=$('code'), ctx=canvas.getContext('2d');
+  canvas.width=canvas.height=matrix.length*5;
+  ctx.fillStyle='#fff';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle='#000';
+  matrix.forEach((row,y)=>Array.from(row).forEach((v,x)=>{if(v==='1') ctx.fillRect(x*5,y*5,5,5);}));
+  canvas.hidden=false;
+}
+async function checkout(action){
+  $('methods').hidden=$('retry').hidden=true;
+  const headers={'X-Clear402-Checkout':order.key,'X-Clear402-Show':'1'};
+  try{
+    const res=action==='create'?await post('/api/briefings/qr?route=world-brief',{edition_id:order.id},headers):
+      action==='retry'?await post('/api/qr/retry',{},headers):await fetch('/api/qr',{headers,cache:'no-store',redirect:'error'});
+    if(action==='create' && [400,410,429,503].includes(res.status)){
+      sessionStorage.removeItem(storageKey);
+      return reset('Checkout unavailable. Check for a fresh offer.');
+    }
+    if(res.status===404 && action==='status' && !order.seen){
+      return checkout('create');
+    }
+    if(!res.ok) throw Error();
+    const d=await res.json();
+    $('reference').textContent='Checkout reference · '+d.reference;
+    $('code').hidden=true;
+    clearTimeout(timer);
+    if(d.state==='complete'){
+      render(JSON.parse(d.detail),order.id);
+      sessionStorage.removeItem(storageKey);
+      return;
+    }
+    if(d.state==='expired'){
+      sessionStorage.removeItem(storageKey);
+      return reset('Checkout expired. If you paid, keep the reference for review.');
+    }
+    if(d.state==='retry'){
+      statusText('Paid. Retry generation without another payment.');
+      $('retry').hidden=false;
+      $('retry').textContent='Retry generation';
+      $('retry').onclick=()=>checkout('retry');
+      return;
+    }
+    if(d.state==='review') return statusText('Keep the reference for operator review. Do not pay again.');
+    if(d.state==='waiting' && d.seconds>0){
+      if(d.edition_id!==order.id) throw Error();
+      if(!order.seen){
+        order.seen=true;
+        sessionStorage.setItem(storageKey,JSON.stringify(order));
+      }
+      draw(d.matrix);
+      timer=setTimeout(()=>$('code').hidden=true,d.seconds*1000);
+      statusText('Scan with OakGate · '+order.price+' · '+d.seconds+' seconds left');
+    }else statusText('Checking payment and preparing your briefing…');
+    setTimeout(()=>checkout('status'),3000);
+  }catch{
+    $('code').hidden=true;
+    statusText('Checkout unconfirmed. Check this order again before paying.');
+    $('retry').textContent='Check payment';
+    $('retry').onclick=()=>checkout('status');
+    $('retry').hidden=false;
+  }
+}
+$('qr').onclick=()=>{
+  order={key:random(16),id:offer.edition_id,price:$('price').textContent};
+  try{sessionStorage.setItem(storageKey,JSON.stringify(order));}
+  catch{return statusText('Enable tab storage to use OakGate QR.');}
+  statusText('Creating your OakGate payment request…');
+  checkout('create');
+};
+$('pay').onclick=()=>{ $('retry').textContent='Retry this purchase'; $('retry').onclick=pay; pay(); };
+$('review').onclick=review;
+$('again').onclick=()=>location.reload();
+$('copy').onclick=async()=>{
+  try{await navigator.clipboard.writeText($('change').value);$('copy').textContent='Copied';}
+  catch{$('change').select();statusText('Copy the selected change token manually.');}
+};
+$('saved').onchange=()=> $('again').hidden=!$('saved').checked;
+window.addEventListener('beforeunload',event=>{
+  if(pending || (!$('changeBox').hidden && !$('saved').checked)){event.preventDefault();event.returnValue=true;}
+});
+try{order=JSON.parse(sessionStorage.getItem(storageKey));}catch{}
+if(order) checkout('status'); else review();
+</script>
+</html>
