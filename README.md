@@ -59,6 +59,10 @@ The gateway waits for a confirmed zero-fee split. Keep the receipt database,
 its adjacent `.splits` journal and the receiving wallet key together in your
 recovery plan. [Configuration, SDK example and retries](website/api.md#payment-with-change).
 
+On change-enabled API routes, [combine up to nine matching Cashu tokens](website/api-reference/chat-completions.md#multiple-tokens-one-change-token)
+in one comma-separated `X-Cashu` header. One purchase returns one change
+token. The combined amount must fit the existing tender and fee limits.
+
 ### Cashu sats with change
 
 A named API offer can accept a sat-denominated `cashuB` token directly.

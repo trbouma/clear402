@@ -604,16 +604,20 @@ def create_app(
                 400,
                 "Change requires a private 64-character lowercase hex Idempotency-Key",
             )
+        token = tokens[0]
+        batch = None
         try:
-            proofs = (
-                split.validate(policy, tokens[0])
-                if split
-                else policy.validate(tokens[0])
-            )
+            if split and "," in token:
+                token, batch = change.combine(policy, token)
+            # Apply the existing tender, proof, fee and size limits to the
+            # complete payment before any mint check or model invocation.
+            proofs = split.validate(policy, token) if split else policy.validate(token)
         except (ValueError, TypeError, IndexError, AttributeError):
             return reply(
                 400,
-                "Expected a sat token within the tender and fee limits with positive change"
+                "Use tokens from the same mint, unit and keyset with no conflicting or partially overlapping proofs. Unique funds must fit the offer and leave positive change."
+                if split and "," in tokens[0]
+                else "Expected a sat token within the tender and fee limits with positive change"
                 if policy.unit == "sat"
                 else "Expected a matching overpayment within the tender limit"
                 if split
@@ -644,6 +648,7 @@ def create_app(
                 )
                 + ([history] if history else [])
                 + ([{"change": split.quote}] if split else [])
+                + ([{"batch": batch}] if batch else [])
                 + ([decision.route, decision.capability] if decision else [])
             )
         )
@@ -651,7 +656,7 @@ def create_app(
             try:
                 return await settle(
                     operation,
-                    tokens[0],
+                    token,
                     message,
                     policy,
                     proofs,

@@ -359,3 +359,218 @@ async def test_explicit_price_and_cap_are_bound_to_quote(case):
     case.infer.assert_not_called()
     case.check.assert_not_called()
     case.split.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_multi_token_restart_and_overlap(case, monkeypatch):
+    first = headers("first-credit", 4, d="private memo")["X-Cashu"]
+    second = headers("second-credit", 6)["X-Cashu"]
+    case.split.side_effect = [SplitPendingError(first), case.result, case.result]
+    async with case.start() as c:
+        h = await offer(c)
+        del h["Authorization"]
+        h["X-Cashu"] = first + ", " + second
+        r = await c.post(ROUTE, json=CHAT, headers=h)
+        assert r.status == 503 and first not in await r.text()
+        combined = case.split.await_args.args[2]
+        assert [p.secret for p in INFERENCE.token_proofs(combined)] == [
+            "first-credit",
+            "second-credit",
+        ]
+        assert [p.amount for p in case.check.await_args.args[1]] == [4, 6]
+        # A second purchase cannot spend a pending batch member, even alone.
+        reuse = {**h, KEY: "c" * 64, "X-Cashu": first}
+        assert (await c.post(ROUTE, json=CHAT, headers=reuse)).status == 409
+        different = headers("first-credit", 4, d="other")["X-Cashu"]
+        for replacement in [combined, second + "," + first, different + "," + second]:
+            assert (
+                await c.post(ROUTE, json=CHAT, headers={**h, "X-Cashu": replacement})
+            ).status == 409
+    case.check.return_value = False
+    async with case.start() as c:
+        h["X-Cashu"] = first + "," + second
+        r = await c.post(ROUTE, json=CHAT, headers=h)
+        assert r.status == 200
+        response = await r.json()
+        assert response["settlement"] == "settled"
+        assert response["payment"]["received"] == 10
+        assert response["payment"]["change"] == 9
+        assert response["payment"]["change_token"] == RETURNED
+        assert first not in str(response) and second not in str(response)
+        monkeypatch.setattr(change.ClearSplitJournal, "status", lambda *_: "complete")
+        replay = await c.post(ROUTE, json=CHAT, headers=h)
+        assert (await replay.json())["payment"] == response["payment"]
+        assert (await replay.json())["id"] == response["id"]
+    case.infer.assert_awaited_once_with(MODEL, "Hello")
+    case.check.assert_awaited_once()
+    assert len(case.split.await_args_list) == 3
+    assert all(
+        call.args[1:] == case.split.await_args.args[1:]
+        for call in case.split.await_args_list
+    )
+    for path in case.db.parent.iterdir():
+        if path.is_file():
+            for private in (
+                first,
+                second,
+                combined,
+                RETURNED,
+                "first-credit",
+                "second-credit",
+                "private memo",
+            ):
+                assert private.encode() not in path.read_bytes()
+
+
+@pytest.mark.asyncio
+async def test_invalid_token_lists_are_atomic(case):
+    async with case.start() as c:
+        h = await offer(c)
+        del h["Authorization"]
+        terms = await (await c.get("/api/terms?route=inference-mistral")).json()
+        assert terms["change"]["max_tokens"] == 9
+        assert terms["change"]["max_payment_bytes"] == 8192
+        a = headers("a", 4)["X-Cashu"]
+        b = headers("b", 6)["X-Cashu"]
+        invalid = [
+            a + ",",
+            "," + b,
+            a + ", ," + b,
+            a + ",cashuBbroken",
+            a + "," + headers("a", 4, u="cmu-9999999999999999")["X-Cashu"],
+            a + "," + headers("b", 6, u="cmu-9999999999999999")["X-Cashu"],
+            a + "," + headers("a", 4, m="https://wrong.invalid")["X-Cashu"],
+            a + "," + headers("a", 4, keyset="01" + "cc" * 32)["X-Cashu"],
+            headers("only")["X-Cashu"] + "," + headers("only")["X-Cashu"],
+            a + "," + headers("a", 6, d="different")["X-Cashu"],
+            a + "," + headers("b", 7)["X-Cashu"],
+            a + "," + headers("b", 6, m="https://wrong.invalid")["X-Cashu"],
+            a + "," + headers("b", 6, u="sat")["X-Cashu"],
+            a + "," + headers("b", 6, keyset="01" + "bb" * 32)["X-Cashu"],
+            ",".join(headers(str(i))["X-Cashu"] for i in range(10)),
+        ]
+        for field in invalid:
+            r = await c.post(ROUTE, json=CHAT, headers={**h, "X-Cashu": field})
+            assert r.status == 400 and a not in await r.text()
+        field = a + "," + b
+        for bad in [
+            {KEY: h[KEY], "X-Cashu": field},
+            {**h, "Authorization": "Bearer " + field},
+            {**h, "X-Cashu": field, "Authorization": "Bearer " + a},
+            [*h.items(), ("X-Cashu", a), ("X-Cashu", b)],
+        ]:
+            assert (await c.post(ROUTE, json=CHAT, headers=bad)).status == 400
+        with pytest.raises(ValueError):
+            change.combine(INFERENCE, field + " " * 8192)
+        case.check.assert_not_called()
+        case.infer.assert_not_called()
+        case.split.assert_not_called()
+
+
+def test_combining_preserves_proofs_and_private_metadata_stays_local():
+    from acorn.token_codec import decode_cashu_token
+
+    group = {
+        "i": bytes.fromhex(INFERENCE.keyset),
+        "p": [
+            {
+                "s": "one",
+                "a": 2,
+                "c": b"\x02" + b"y" * 32,
+                "d": {"e": b"e" * 32, "s": b"s" * 32, "r": b"r" * 32},
+            },
+            {"s": "two", "a": 4, "c": b"\x03" + b"z" * 32},
+        ],
+    }
+    first = headers(t=[group], d="private")["X-Cashu"]
+    rest = [headers(f"additional-{i}")["X-Cashu"] for i in range(8)]
+    combined, _ = change.combine(INFERENCE, ",".join([first, *rest]))
+    decoded = decode_cashu_token(combined)
+    assert not decoded.memo
+    assert INFERENCE.token_proofs(combined) == [
+        p for t in [first, *rest] for p in INFERENCE.token_proofs(t)
+    ]
+    with pytest.raises(ValueError):
+        change.combine(INFERENCE, first + "," + headers("two")["X-Cashu"])
+
+
+@pytest.mark.asyncio
+async def test_smartthing_refill_uses_one_purchase(case):
+    parts = [headers("active", 46)["X-Cashu"], headers("reserve", 32)["X-Cashu"]]
+    replacement = headers("replacement", 77)["X-Cashu"]
+    case.split.return_value = ClearSplitResult(
+        INFERENCE.mint,
+        INFERENCE.unit,
+        INFERENCE.keyset,
+        78,
+        1,
+        77,
+        "proof",
+        "history",
+        replacement,
+    )
+    async with case.start("inference-mistral=100") as c:
+        terms = await (await c.get("/api/terms?route=inference-mistral")).json()
+        h = {
+            KEY: "b" * 64,
+            CHANGE: terms["change"]["quote"],
+            "X-Cashu": ",".join(parts),
+        }
+        case.check.return_value = False
+        assert (await c.post(ROUTE, json=CHAT, headers=h)).status == 409
+        case.infer.assert_not_called()
+        case.check.return_value = True
+        case.infer.side_effect = [RuntimeError("unavailable"), "Answer"]
+        assert (await c.post(ROUTE, json=CHAT, headers=h)).status == 502
+        case.split.assert_not_called()
+        r = await c.post(ROUTE, json=CHAT, headers=h)
+        assert r.status == 200
+        payment = (await r.json())["payment"]
+        assert (payment["received"], payment["charged"], payment["change"]) == (
+            78,
+            1,
+            77,
+        )
+        assert payment["change_token"] == replacement
+        case.split.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_duplicate_tokens_count_once_even_with_new_memo(case):
+    a = headers("a", 4)["X-Cashu"]
+    b = headers("b", 6)["X-Cashu"]
+    copy = headers("a", 4, d="another memo")["X-Cashu"]
+    async with case.start() as c:
+        h = await offer(c)
+        del h["Authorization"]
+        h["X-Cashu"] = f"{a},{b},{copy},{b}"
+        r = await c.post(ROUTE, json=CHAT, headers=h)
+        assert r.status == 200
+        payment = (await r.json())["payment"]
+        assert (payment["received"], payment["change"], payment["change_token"]) == (
+            10,
+            9,
+            RETURNED,
+        )
+        assert [p.secret for p in case.check.await_args.args[1]] == ["a", "b"]
+        case.split.assert_awaited_once()
+
+
+def test_whole_token_proof_order_and_partial_overlap():
+    def token(*pairs):
+        group = {
+            "i": bytes.fromhex(INFERENCE.keyset),
+            "p": [
+                {"s": secret, "a": 1, "c": b"\x02" + byte * 32}
+                for secret, byte in pairs
+            ],
+        }
+        return headers(t=[group])["X-Cashu"]
+
+    a, b, c = ("a", b"a"), ("b", b"b"), ("c", b"c")
+    original = token(a, b)
+    combined, _ = change.combine(INFERENCE, original + "," + token(b, a))
+    assert [p.secret for p in INFERENCE.token_proofs(combined)] == ["a", "b"]
+    for bad in [token(b, c), token(a), token(a, ("b", b"x"))]:
+        with pytest.raises(ValueError):
+            change.combine(INFERENCE, original + "," + bad)

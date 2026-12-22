@@ -404,3 +404,53 @@ async def test_actual_mint_rate_check(monkeypatch):
         for rate in (0, 101, True, None):
             meta["input_fee_ppk"] = rate
             assert not await change.eligible(p)
+
+
+@pytest.mark.asyncio
+async def test_batch_sats_aggregate_fee(service):
+    # Twelve proofs at 100 ppk cost two sats. Apply one aggregate rounding.
+    first = cash_token(48, "first", [8] * 6)
+    second = cash_token(24, "second", [4] * 6)
+    split = service.w.accept_cash_payment_with_change
+    split.return_value = CashSplitResult(
+        MINT,
+        "sat",
+        KEYSET,
+        72,
+        21,
+        2,
+        49,
+        ("72",),
+        "history",
+        cash_token(49, "returned"),
+    )
+    async with TestClient(service.start()) as c:
+        h = await quote(c)
+        del h["Authorization"]
+        for field in (
+            first + "," + cash_token(64, "over"),
+            first + "," + cash_token(16, "fee", [1] * 16),
+            first + "," + headers("wrong")["X-Cashu"],
+            cash_token(20, "short") + "," + cash_token(2, "small"),
+        ):
+            assert (
+                await c.post(ROUTE, json=CHAT, headers={**h, "X-Cashu": field})
+            ).status == 400
+        service.infer.assert_not_called()
+        split.assert_not_called()
+        r = await c.post(
+            ROUTE,
+            json=CHAT,
+            headers={**h, "X-Cashu": f"{first},{second},{first},{second}"},
+        )
+        assert r.status == 200
+        payment = (await r.json())["payment"]
+        assert (
+            payment["received"],
+            payment["charged"],
+            payment["fee"],
+            payment["change"],
+        ) == (72, 21, 2, 49)
+        assert payment["change_token"] == split.return_value.change_token
+        split.assert_awaited_once()
+        assert split.await_args.kwargs["max_fee"] == 2

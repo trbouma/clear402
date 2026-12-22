@@ -71,6 +71,51 @@ Both examples assume current terms permit the tender. The sat example uses three
 - **Clear credits** require a tender above `price` and at most `max_tender` for change. Omit the change header when paying exactly.
 - **Cashu sats** always require a change quote and a tender above `price + fee` and at most `max_tender`. Use plain proofs from the approved active keyset.
 
+## Multiple tokens, one change token
+
+A device with **46 active credits and 32 reserve credits** can spend them
+together on a one-credit answer. If the route allows a tender of 78, the
+device receives one new token worth **77 credits**. It can retire both
+originals after it verifies and saves the replacement.
+
+Check the selected offer for `change.max_tokens` and `change.max_payment_bytes`.
+If either is missing, use the single-token workflow. Send one comma-separated
+`X-Cashu` header with the existing change quote and a fresh private retry key.
+Keep the chat JSON unchanged. These placeholders are not spendable.
+
+```http
+X-Cashu: cashuB...ACTIVE,cashuB...RESERVE
+X-Clear402-Change: <change.quote>
+Idempotency-Key: <64-lowercase-hex-characters>
+```
+
+The same request in Python can build the header with `",".join(tokens)`.
+Use a trusted HTTPS endpoint, disable redirects and never log these headers.
+Do not repeat the header, use a Bearer list or put tokens in the prompt.
+
+- Send **2–9 tokens** with a combined header value of at most **8,192 bytes**,
+  including commas and spaces. The combined Cashu token must also fit 8,192
+  bytes. Some proxies enforce smaller limits.
+- Every token must match the selected mint, unit (the same CMU for Clear)
+  and keyset. Clear402 checks these fields even on duplicate entries.
+- Identical tokens count once, including copies with different memos or
+  proof order. For example, sending 46, 32 and a copy of the first 46
+  still tenders 78. Two independent tokens of the same value both count.
+  Conflicting copies or partial proof overlap reject the entire request.
+- After deduplication, the payment is limited to 128 proofs and the advertised
+  `max_tender`. It must leave positive change after the price and any fees.
+- For sats, calculate the fee once across all input proofs. Two tokens with
+  six proofs each at 100 parts per thousand cost two sats in total.
+- Clear402 validates the whole payment before inference. The response contains
+  the same single `payment.change_token` as a one-token purchase. There is no
+  separate consolidation call. Exact payments still take one token.
+
+Save the ordered list, request, quote and retry key privately before sending.
+If delivery is uncertain, lock **all** inputs and retry the same request in
+the same order, including any duplicates. Never retry a subset or spend one of the inputs separately.
+After settlement, replace the submitted tokens with the validated change in
+one durable update. Leave any unsubmitted reserves alone.
+
 ## Response and recovery
 
 The [full response](overview.md#response-format) includes the answer, `settlement` and `payment`. This excerpt shows the ten-credit example above with a non-spendable placeholder for the returned token.
@@ -93,6 +138,6 @@ The [full response](overview.md#response-format) includes the answer, `settlemen
 Verify the asset and `received = charged + change`. For sats, include `payment.fee` on the right. Save the validated change privately before using the answer. A wallet can refresh the change to prevent reuse of a copy retained by the gateway.
 
 !!! danger "Lost response"
-    Retry with the same endpoint, route, body, token, quote and retry key. A replay returns the original answer and change, even if that change has already been spent. On HTTP 409, reconcile the existing purchase before attempting another payment.
+    Retry with the same endpoint, route, body, token or ordered token list, quote and retry key. A replay returns the original answer and change, even if that change has already been spent. On HTTP 409, reconcile the existing purchase before attempting another payment.
 
 See [error handling](overview.md#errors-and-retries), the [payment recovery guide](../api.md#payment-with-change) and the [Python Agent SDK](https://github.com/trbouma/clear402/blob/main/sdk/README.md).

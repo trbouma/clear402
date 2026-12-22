@@ -442,3 +442,23 @@ async def test_decision_page_only_advertised_for_enabled_pilot(pilot):
         w.stage_pasted_clear_token.assert_not_awaited()
         w.accept_clear_payment_with_change.assert_not_awaited()
         chat.assert_not_called()
+
+
+async def test_decision_with_two_clear_tokens(pilot, monkeypatch):
+    w, chat, start = pilot
+    calls = []
+    async with ollama(['{"answer":"yes","confidence":0.75}'], calls) as llm:
+        monkeypatch.setenv("CLEAR402_OLLAMA_URL", str(llm.make_url("/")))
+        async with TestClient(start()) as c:
+            terms = await (await c.get(TERMS)).json()
+            h = {
+                "X-Clear402-Change": terms["change"]["quote"],
+                "Idempotency-Key": "c" * 64,
+                "X-Cashu": headers("one")["X-Cashu"] + "," + headers("two")["X-Cashu"],
+            }
+            r = await c.post(PATH, json=BODY, headers=h)
+            assert r.status == 200
+            assert (await r.json())["payment"]["change_token"] == CHANGE
+            assert len(calls) == 1
+            w.accept_clear_payment_with_change.assert_awaited_once()
+            chat.assert_not_called()

@@ -140,3 +140,10 @@ settled purchase returns the original result and any original change.
 Reconcile conflicts before spending again.
 
 [What the pilot tested](../milestone-011.md) · [Python SDK example](https://github.com/trbouma/clear402/blob/main/sdk/README.md#buy-a-decision)
+
+
+### Paying with multiple Clear tokens
+
+When the decision offer advertises `change.max_tokens`, use the
+[ordered X-Cashu list](chat-completions.md#multiple-tokens-one-change-token)
+with the decision route's own quote. The result includes one change token.

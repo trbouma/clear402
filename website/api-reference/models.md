@@ -40,7 +40,7 @@ Each `data[]` entry represents one model. Its `clear402[]` array contains the of
 | `mint`, `unit`, `keyset` | Issuing mint URL, denomination and full keyset ID. Verify all three. |
 | `price` | Integer price for one answer in the selected unit. |
 | `friendly_name`, `provider` | Display information when available. Never authorize a payment by name alone. |
-| `change` | Optional tender limit and opaque quote. Cashu sat offers also include fee limits. |
+| `change` | Optional tender limit and opaque quote. For [multi-token payments](chat-completions.md#multiple-tokens-one-change-token), check `max_tokens` and `max_payment_bytes`. Cashu sat offers also include fee limits. |
 | `lightning_sats` | Optional invoice price for [Lightning checkout](../api.md#optional-lightning-payments). Direct Cashu payments require a separate `sat` offer. |
 
 ## Route terms

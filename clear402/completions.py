@@ -146,6 +146,7 @@ async def purchase(
             len(auth) != 1
             or tokens
             or scheme.lower() != "bearer"
+            or "," in value
             or not value.startswith("cashuB")
         ):
             return error(
@@ -189,9 +190,9 @@ async def purchase(
         return error(response.status, result["detail"], "clear402_error")
     if decision:
         return decision.response(result)
-    completion_id = hashlib.sha256(("completion:" + tokens[0]).encode()).hexdigest()[
-        :32
-    ]
+    # Optional whitespace between tokens does not create a new completion.
+    tender = "".join(tokens[0].split())
+    completion_id = hashlib.sha256(("completion:" + tender).encode()).hexdigest()[:32]
     return web.json_response(
         {
             "id": "chatcmpl-" + completion_id,

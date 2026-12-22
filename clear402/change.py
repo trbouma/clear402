@@ -1,4 +1,4 @@
-"""Opt-in Clear and sat tender splitting for paid chat completions only."""
+"""Opt-in Clear and sat tender splitting for paid API requests."""
 
 import base64
 import hashlib
@@ -12,12 +12,60 @@ from pathlib import Path
 
 from acorn.cash_split import CashSplitJournal
 from acorn.clear_split import ClearSplitJournal
+from acorn.models import TokenV3, TokenV3Token
+from acorn.token_codec import encode_cashu_token
 from aiohttp import ClientSession, ClientTimeout, web
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from .cash import CashPolicy
 from .settlement import fingerprint
+
+# One active SmartThing token plus up to eight reserves. Keep the existing
+# Acorn token size bound even if a proxy accepts much larger HTTP fields.
+MAX_TOKENS = 9
+MAX_PAYMENT_BYTES = 8192
+
+
+def combine(policy, field):
+    """Repackage compatible proofs locally. Only the normal split spends them."""
+    if len(field) > MAX_PAYMENT_BYTES:
+        raise ValueError("Payment too large")
+    parts = [item.strip(" \t") for item in field.split(",")]
+    if not 2 <= len(parts) <= MAX_TOKENS:
+        raise ValueError("Invalid token count")
+    proofs = []
+    groups = {}
+    seen = set()
+    for part in parts:
+        # Validate *each* envelope before deduplication. Even a copy of an
+        # earlier proof must not smuggle in a different CMU, mint or keyset.
+        current = policy.token_proofs(part)
+        by_secret = {p.secret: p for p in current}
+        identities = frozenset(by_secret)
+        if identities in groups:
+            # Ignore memo, padding and proof order, but never a change to
+            # the amount, signature, witness or other proof data.
+            if groups[identities] != by_secret:
+                raise ValueError("Conflicting copies of a token")
+            continue
+        if not seen.isdisjoint(identities):
+            raise ValueError("Partially overlapping tokens")
+        groups[identities] = by_secret
+        seen.update(identities)
+        proofs.extend(current)
+    if len(proofs) > 128:
+        raise ValueError("Too many proofs")
+    # Preserve proof order, DLEQ and witnesses. Never forward input memos.
+    combined = encode_cashu_token(
+        TokenV3(
+            token=[TokenV3Token(mint=policy.mint, proofs=proofs)], unit=policy.unit
+        ),
+        "cashuB",
+    )
+    # Bind the original ordered envelopes too, even if re-encoding would
+    # drop a changed memo or erase the boundary between two input tokens.
+    return combined, digest("multi-token-v1", parts)
 
 
 def digest(*parts):
@@ -118,7 +166,12 @@ class Offer:
         )
 
     def describe(self):
-        offer = {"max_tender": self.limit, "quote": self.quote}
+        offer = {
+            "max_tender": self.limit,
+            "quote": self.quote,
+            "max_tokens": MAX_TOKENS,
+            "max_payment_bytes": MAX_PAYMENT_BYTES,
+        }
         if self.cash:
             offer.update(
                 input_fee_ppk=self.cash.input_fee_ppk, max_fee=self.cash.max_fee
