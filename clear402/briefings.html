@@ -7,17 +7,17 @@
 *{box-sizing:border-box}
 body{margin:auto;max-width:950px;padding:0 5% 4rem;background:#f7f9f6;color:#152e38;font:16px/1.55 system-ui,sans-serif}
 header,nav,.row{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
-header{border-bottom:1px solid #c8d6cf;padding:1.2rem 0;gap:.6rem}
+header{padding:.55rem 0;gap:.6rem}
 nav{margin-left:auto;font-size:.9rem}
 a,.label{color:#006552;font-weight:650;text-underline-offset:.22em}
 .label{font-size:.76rem;text-transform:uppercase;letter-spacing:.14em}
-main{margin:3rem auto;max-width:700px}
+main{margin:1rem auto;max-width:700px}
 h1,h2{font:normal clamp(3rem,8vw,5.4rem)/1 Georgia,serif;letter-spacing:-.045em;margin:.6rem 0 1rem}
 h2{font-size:2rem;letter-spacing:-.02em}
 p{margin:.6rem 0 1rem}
 small,.muted{color:#49616a;font-size:.9rem}
-section,article{padding:1.4rem 0;border-top:1px solid #bbccc5;overflow-wrap:anywhere}
-#purchase,#changeBox{background:white;padding:clamp(1rem,4vw,2rem);border:1px solid #cfdbd4;border-radius:16px}
+section,article{overflow-wrap:anywhere}
+#purchase,#changeBox{background:white;padding:clamp(1rem,4vw,2rem);border-radius:16px}
 button,input,select,textarea{padding:.8rem;border:1px solid #94ada6;border-radius:8px;font:inherit;max-width:100%}
 button{cursor:pointer;background:#006552;color:white;font-weight:650;border:none;padding:.8rem 1.2rem}
 button:hover{background:#064c43}
@@ -27,20 +27,29 @@ canvas{width:min(100%,380px);display:block;image-rendering:pixelated;margin:auto
 [hidden]{display:none}
 #status{font-weight:600;overflow-wrap:anywhere}
 #reference{overflow-wrap:anywhere}
-#edition{border-top:3px solid #15343b}
-@media(max-width:520px){nav{gap:.65rem}main{margin-top:2rem}button{width:100%}}
-#edition article{padding:.75rem 0}
-#edition article p{margin:0}
-#edition article p:first-child{font-weight:650}
-#edition article p+p{color:#37545a}
-#edition small{display:block;margin:.75rem 0 1rem}
+#status:empty,#reference:empty{display:none}
+body.reading{max-width:1200px;padding:0 .75rem .5rem;line-height:1.25}
+.reading header{padding:.25rem 0}
+.reading header img{width:24px;height:24px}
+.reading main{margin:0;max-width:none}
+.reading #intro,.reading main>.label{display:none}
+.reading h1{display:inline;font-size:1.45rem;letter-spacing:-.025em;margin:0}
+#cutoff:not([hidden]),.reading #status{display:inline;margin:0 0 0 .6rem;font-size:.82rem;color:#49616a}
+#edition article{margin:0;padding:0}
+#edition strong{font-weight:650}
+#edition span{color:#37545a}
+#edition small,.reading #reference:not(:empty){display:inline;font-size:.8rem;margin:0 .6rem 0 0}
+.reading #again{display:block;margin-top:.25rem;padding:.45rem .8rem;font-size:.9rem}
+.reading #changeBox{padding:.5rem}
+@media(max-width:520px){nav{gap:.65rem}button{width:100%}.reading #status{display:block;margin:0}}
+@media(max-height:320px) and (orientation:landscape){body.reading{font-size:15px;padding:0 .5rem}.reading header{display:none}.reading #again{margin:0;padding:.3rem .5rem}}
 </style>
 <header><img src="logo.svg" width="34" height="34" alt=""><strong>Clear402</strong>
 <nav aria-label="Main"><a href="/">Chat</a><a href="/rates">Rates</a><a href="https://trbouma.github.io/clear402/api-reference/briefings/">API</a></nav></header>
 <main>
 <div class="label">Geopolitics · Last 24 hours</div>
-<h1>World Brief</h1>
-<p>Up to three developments, ranked by importance. What changed and why it matters in 60 words or fewer.</p>
+<h1>World Brief</h1><time id="cutoff" hidden></time>
+<p id="intro">Up to three developments, ranked by importance. What changed and why it matters in 60 words or fewer.</p>
 <p id="status" role="status"></p>
 <button id="review" hidden>Check current reports</button>
 <section id="purchase" hidden>
@@ -62,11 +71,11 @@ canvas{width:min(100%,380px);display:block;image-rendering:pixelated;margin:auto
 </div>
 </section>
 <canvas id="code" hidden aria-label="Scan this payment request with OakGate"></canvas>
+<div id="edition" hidden></div>
 <p id="reference" class="muted"></p>
 <button id="retry" hidden>Retry this purchase</button>
 <section id="changeBox" hidden><label><strong id="returned"></strong><textarea id="change" rows="2" readonly></textarea></label>
 <div class="row"><button id="copy">Copy change</button><label><input id="saved" type="checkbox" style="width:auto;margin:0"> I saved my change</label></div></section>
-<div id="edition" hidden></div>
 <button id="again" hidden>Review another briefing</button>
 </main>
 <script>
@@ -90,18 +99,21 @@ function render(data,id){
   if(data.edition_id!==id || !data.items?.length || !data.sources?.length) throw Error();
   const root=$('edition');
   root.replaceChildren();
-  add(root,'p','Reporting cutoff · '+date(data.cutoff),'label');
+  $('cutoff').dateTime=data.cutoff;
+  $('cutoff').textContent=new Date(data.cutoff).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});
+  $('cutoff').hidden=false;
+  document.body.classList.add('reading');
   for(const item of data.items){
     const story=add(root,'article','');
-    add(story,'p',item.region+' · '+item.development);
-    add(story,'p','Impact: '+item.analysis);
+    add(story,'strong',item.region+' · '+item.development);
+    add(story,'span',' Impact: '+item.analysis);
   }
   const names=[...new Set(data.sources.map(s=>s.publisher))];
   add(root,'small','AI summary · '+names.join(' · '));
   $('purchase').hidden=true;
   root.hidden=false;
   $('again').hidden=!$('changeBox').hidden;
-  statusText('Payment confirmed · World Brief');
+  statusText('Payment confirmed');
 }
 function reset(message){
   $('purchase').hidden=true;
