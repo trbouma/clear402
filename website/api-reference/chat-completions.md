@@ -54,10 +54,12 @@ For an exact payment, Clear402 derives a retry ID from the token when you omit `
 Send a larger token only when the selected offer advertises `change`. Keep the same JSON body, choose the corresponding route and include all three headers below. Generate a private retry key with `secrets.token_hex(32)` in Python and persist it **before** the first attempt.
 
 ```http
-Authorization: Bearer <cashuB-token>
+X-Cashu: <cashuB-token>
 X-Clear402-Change: <change.quote>
 Idempotency-Key: <64-lowercase-hex-characters>
 ```
+
+See the [full X-Cashu request and response](overview.md#pay-with-x-cashu-and-get-change) for a two-credit purchase with one credit returned.
 
 | Example offer | Tender | Price | Mint fee | Returned |
 | --- | ---: | ---: | ---: | ---: |
@@ -71,7 +73,7 @@ Both examples assume current terms permit the tender. The sat example uses three
 
 ## Response and recovery
 
-The [standard answer](overview.md#response-format) gains two top-level fields for a successful payment with change. This excerpt omits the answer and redacts the spendable token.
+The [full response](overview.md#response-format) includes the answer, `settlement` and `payment`. This excerpt shows the ten-credit example above with a non-spendable placeholder for the returned token.
 
 ```json
 {
@@ -83,7 +85,7 @@ The [standard answer](overview.md#response-format) gains two top-level fields fo
     "received": 10,
     "charged": 1,
     "change": 9,
-    "change_token": "<redacted>"
+    "change_token": "cashuB...NINE_CREDIT_CHANGE_TOKEN"
   }
 }
 ```

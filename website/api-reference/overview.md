@@ -102,9 +102,33 @@ For exact Clear payments, the token must match the quoted price. Larger Clear to
 !!! warning "Protect the payment"
     Anyone holding a token can spend it. Keep tokens, change and retry keys out of URLs, logs, browser source and prompts. Use a trusted HTTPS gateway, disable redirects and save the original purchase securely before sending.
 
+## Pay with X-Cashu and get change
+
+Suppose you have a **2-credit token** from OakGate and the answer costs **1 Inference Credit**. Repeat the quickstart request with the token in the `X-Cashu` request header. Clear402 returns the answer and a **new 1-credit token** in the JSON response.
+
+### Paid request
+
+The two `cashuB...` strings below are illustrative and cannot be spent. Use the raw token from OakGate, the current `change.quote` from [route terms](models.md#route-terms) and a fresh private key generated with Python’s `secrets.token_hex(32)`. Save all three before sending.
+
+```http
+POST /v1/chat/completions?route=inference-mistral HTTP/1.1
+Host: compute.safebox.dev
+Content-Type: application/json
+X-Cashu: cashuB...TWO_CREDIT_TOKEN
+X-Clear402-Change: <change.quote>
+Idempotency-Key: <64-lowercase-hex-characters>
+
+{
+  "model": "openrouter://mistralai/mistral-small-3.2-24b-instruct",
+  "messages": [{"role": "user", "content": "What is a funded agent?"}]
+}
+```
+
+Use only one payment header. When sending `X-Cashu`, omit `Authorization`.
+
 ## Response format
 
-A paid request returns HTTP 200. Read the answer from `choices[0].message.content`. An example response follows.
+**HTTP 200 OK** · The answer is in `choices[0].message.content`. The spendable change is in **`payment.change_token`**.
 
 ```json
 {
@@ -116,11 +140,27 @@ A paid request returns HTTP 200. Read the answer from `choices[0].message.conten
     "index": 0,
     "message": {"role": "assistant", "content": "A funded agent spends a budget supplied by its sponsor."},
     "finish_reason": "stop"
-  }]
+  }],
+  "settlement": "settled",
+  "payment": {
+    "mint": "https://brazil-mint.safebox.dev",
+    "unit": "cmu-008057f10479383f",
+    "keyset": "01cce3f368fe30d2557424c024ad6f6d5320f7934129c7d6b914fd9e2e5e3354e7",
+    "received": 2,
+    "charged": 1,
+    "change": 1,
+    "change_token": "cashuB...ONE_CREDIT_CHANGE_TOKEN"
+  }
 }
 ```
 
-A response can also contain `payment`, `ticket` or `settlement`. Store these privately before passing the answer to your application. If settlement is pending, [check the ticket](../api.md#payment-timing).
+### Redeem the change
+
+Check the mint, unit and keyset against the approved offer. Here, `payment.change` is the **amount** left over. Copy only the **string** in `payment.change_token`, without the JSON quotes. In OakGate, choose **Scan → Paste from clipboard → Review Code**, verify the one credit and mint, then tap **Accept**.
+
+Keep the change private and pass only the answer to the model. If the response is lost, [retry the original purchase](chat-completions.md#response-and-recovery) with the same token, quote, key and request body.
+
+Exact Clear payments omit the `payment` object. If an early reply includes a `ticket` and pending `settlement`, [check the ticket](../api.md#payment-timing).
 
 ## Errors and retries
 

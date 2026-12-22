@@ -24,6 +24,12 @@ A broker lets buyers reach many AI models with one account. What if the
 change from one provider could pay another directly?
 [Read the policy brief on accountless inference](policy-briefs/accountless-inference.md).
 
+## 010 · Two credits out, one credit back
+
+An OakGate wallet holder gave an AI assistant two Inference Credits.
+[Follow the round trip](milestone-010.md) to see how the assistant bought
+one Mistral answer and returned the unused credit to the same wallet.
+
 ## 009 · The Clear402 Architectural Boundary
 
 An assistant has 11 sats left and can’t afford its next answer.

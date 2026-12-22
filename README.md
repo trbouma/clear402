@@ -7,6 +7,8 @@ receiving wallet. The Chat Completions API also supports opt-in
 
 [Policy brief · From one account to none](website/policy-briefs/accountless-inference.md) — Could portable payments remove the need to register with an inference provider or broker?
 
+[010 · The OakGate to Clear402 Funded Agent Round Trip](docs/010-oakgate-clear402-funded-agent-round-trip.md) — Two Inference Credits funded one Mistral answer. The sponsor redeemed the remaining credit in the original OakGate wallet.
+
 [009 · The Clear402 Architectural Boundary](docs/009-funded-agent-harness-integration-and-autonomous-task-execution.md) — Applications own tasks and tools. Clear402 provides paid inference and payment recovery through a framework-independent API and optional Python SDK.
 
 [008 · Walletless Bitcoin Payments for AI Agents](docs/008-walletless-bitcoin-payments-for-ai-agents.md) — A single 77-sat Cashu token paid for three Gemma 3 answers and three sats in fees, leaving 11 sats unspent.
