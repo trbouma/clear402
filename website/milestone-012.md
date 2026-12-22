@@ -5,7 +5,7 @@ description: How Clear402 could offer a sourced news briefing alongside direct m
 
 # Pay-Per-Briefing Intelligence Services
 
-**012 · World Brief pilot · SmartThing integration planned**
+**012 · World Brief pilot · CrowPanel hardware verification pending**
 
 **What does a briefing add to an AI answer?** Suppose you want to know
 whether a ferry crossing is reopening. With direct model access, you can
@@ -86,16 +86,18 @@ feeds, skips repeated links and headlines, and gives Mistral Small short excerpt
 from the past 24 hours. Clear402 matches the answer’s citations to
 the original reports and returns the summary with any change.
 
-SmartThing would use the same payment and recovery process it uses
-for AI answers today. If Wi-Fi drops after payment, it should recover
-the edition it bought. Getting the connection back should never cost
-a second credit.
+SmartThing saves the edition ID and payment details before sending a
+token. If Wi-Fi drops, **Resume purchase** requests the same edition
+with the original payment. New purchases pause until the device can
+confirm the outcome.
 
 ## What works today?
 
 [SmartThing already buys AI responses and keeps the change](https://smartthing.safebox.dev/milestone-001/).
 Clear402 has also [sold a structured assessment](milestone-011.md).
-The [briefing API and web checkout](api-reference/briefings.md) are available for local testing and disabled by default. Scheduled purchases on SmartThing are still planned.
+The [live World Brief checkout](https://compute.safebox.dev/briefings) charges one Clear Brazil Inference Credit. The [API](api-reference/briefings.md) is opt-in for other deployments. SmartThing’s CrowPanel firmware supports scheduled purchases and awaits physical testing.
+
+[013 · Intelligence Credits](milestone-013.md) explores how a separate credit program could fund specialist assessments alongside scheduled updates.
 
 The same approach could let a farm buy a morning conditions report or a
 community display purchase a digest of local announcements. Each provider

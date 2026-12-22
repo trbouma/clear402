@@ -1,6 +1,6 @@
 # 012 — Pay-Per-Briefing Intelligence Services
 
-**Opt-in gateway pilot · 22 December 2026 · SmartThing integration planned**
+**Opt-in gateway pilot · 22 December 2026 · CrowPanel hardware verification pending**
 
 [Visitor overview](../website/milestone-012.md) · [009 — Architectural boundary](009-funded-agent-harness-integration-and-autonomous-task-execution.md) · [011 — Pay-per-decision](011-pay-per-decision-inference-services.md) · [SmartThing 001 — Funded Things](https://smartthing.safebox.dev/milestone-001/)
 
@@ -21,7 +21,7 @@ quoted price for a dated summary with sources.
 The same model could serve all three. Give the briefing its own entry
 on the [rate sheet](../website/routes.md#configure-a-rate-sheet) so the
 provider can charge for sourcing and preparation. The buyer sees one
-price before authorizing payment. There is no live briefing offer.
+price before authorizing payment. The [live pilot](https://compute.safebox.dev/briefings) accepts one Clear Brazil Inference Credit. [013](013-intelligence-credits-and-pay-per-use-intelligence-services.md) proposes a separate Intelligence Credit program.
 
 ## Gateway pilot
 
@@ -110,14 +110,15 @@ and identifiers below are fictional. The change placeholder carries no value.
 }
 ```
 
-One Clear Brazil Inference Credit is a **pilot price to evaluate**. Verify
-retrieval, licensing and inference costs before publishing a rate. SmartThing
-currently pins the chat route. A briefing needs its own approved contract,
-including response size limits, without weakening those checks.
+The pilot charges one Clear Brazil Inference Credit. Operators should
+verify retrieval, licensing and inference costs before setting their own
+rates. SmartThing checks the briefing route, asset, price and display limits
+separately from its existing chat contract.
 
-## SmartThing — The Daily Brief
+## SmartThing — World Brief
 
-The first planned device would be a funded ESP32 display. Use a synchronized
+The [CrowPanel firmware](https://github.com/trbouma/smartthing/blob/main/website/daily-brief.md)
+implements the schedule below. Physical testing is pending. Use a synchronized
 clock and a configured local time zone, such as
 `America/Toronto`. Recompute the next local slot after clock synchronization,
 restart or a daylight-saving transition. Never schedule by adding six

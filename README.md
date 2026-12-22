@@ -7,6 +7,8 @@ receiving wallet. The Chat Completions API also supports opt-in
 
 [Policy brief · From one account to none](website/policy-briefs/accountless-inference.md) — Could portable payments remove the need to register with an inference provider or broker?
 
+[013 · Intelligence Credits and Pay-Per-Use Intelligence Services](docs/013-intelligence-credits-and-pay-per-use-intelligence-services.md) — A proposed credit program for purchasing daily briefings and specialist assessments from participating providers. [Explore a 300-credit allowance](website/milestone-013.md).
+
 [012 · Pay-Per-Briefing Intelligence Services](docs/012-pay-per-briefing-intelligence-services.md) — The [opt-in World Brief pilot](website/api-reference/briefings.md) uses RSS and Mistral Small. Pay on `/briefings` with Clear tokens or OakGate QR. [Follow SmartThing’s scheduled and on-demand purchases](website/milestone-012.md).
 
 [011 · Pay-Per-Decision Inference Services](docs/011-pay-per-decision-inference-services.md) — The [decision API](website/api-reference/decisions.md) handled a live DeepSeek assessment through Numes. One Clear Brazil Inference Credit paid for the decision and one returned to OakGate.

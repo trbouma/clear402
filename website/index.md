@@ -24,6 +24,12 @@ A broker lets buyers reach many AI models with one account. What if the
 change from one provider could pay another directly?
 [Read the policy brief on accountless inference](policy-briefs/accountless-inference.md).
 
+## 013 · Intelligence Credits and Pay-Per-Use Intelligence Services
+
+[What could a field office buy with 300 Intelligence Credits?](milestone-013.md)
+Follow a day of scheduled updates and a five-credit investigation into
+whether a ferry crossing has actually reopened.
+
 ## 012 · Pay-Per-Briefing Intelligence Services
 
 [What does a briefing add to an AI answer?](milestone-012.md)
