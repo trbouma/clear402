@@ -38,6 +38,7 @@ nav:
   - Home: index.md
   - Policy briefs:
       - From one account to none: policy-briefs/accountless-inference.md
+  - "009 · Funded Agent Harness Integration and Autonomous Task Execution": milestone-009.md
   - "008 · Walletless Bitcoin Payments for AI Agents": milestone-008.md
   - "007 · Clear402 Agent SDK and Agent Harness Integration": milestone-007.md
   - "006 · Walletless Funded Agents": milestone-006.md

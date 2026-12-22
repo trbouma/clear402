@@ -24,6 +24,12 @@ A broker lets buyers reach many AI models with one account. What if the
 change from one provider could pay another directly?
 [Read the policy brief on accountless inference](policy-briefs/accountless-inference.md).
 
+## 009 · Funded Agent Harness Integration and Autonomous Task Execution
+
+Would an extra comparison improve a weekly briefing enough to spend
+another 22 sats? [Explore the proposed LangGraph demonstration](milestone-009.md)
+and see how an assistant could make that decision within a fixed budget.
+
 ## 008 · Walletless Bitcoin Payments for AI Agents
 
 A sponsor gave an assistant 77 sats and four writing prompts.

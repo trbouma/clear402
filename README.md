@@ -7,6 +7,8 @@ receiving wallet. The Chat Completions API also supports opt-in
 
 [Policy brief · From one account to none](website/policy-briefs/accountless-inference.md) — Could portable payments remove the need to register with an inference provider or broker?
 
+[009 · Funded Agent Harness Integration and Autonomous Task Execution](docs/009-funded-agent-harness-integration-and-autonomous-task-execution.md) — A proposed LangGraph reference implementation for producing a sourced weekly briefing within a 100-sat budget.
+
 [008 · Walletless Bitcoin Payments for AI Agents](docs/008-walletless-bitcoin-payments-for-ai-agents.md) — A single 77-sat Cashu token paid for three Gemma 3 answers and three sats in fees, leaving 11 sats unspent.
 
 [007 · Clear402 Agent SDK and Agent Harness Integration](docs/007-clear402-agent-sdk-and-agent-harness-integration.md) — An [experimental Python client](sdk/README.md) for checking prices, paying for answers and recovering change within a fixed budget.
