@@ -24,8 +24,7 @@ with sources. The same AI model could do both jobs.
 | [World Brief](api-reference/briefings.md) | A summary based on current reports the provider selects and checks |
 
 A provider could charge more for a briefing to cover the extra work.
-You would see the price before paying, and you could read the sources
-again for free.
+You would see the price before paying, and you could reread the briefing for free.
 
 ## Buy one briefing
 
@@ -35,8 +34,7 @@ Paste a Clear token and save any change. Or choose **Pay with OakGate**
 and scan the QR code. QR payment comes first, so keep the checkout
 reference if generation fails. Token payments settle after validation.
 
-Read up to three developments with separate analysis. Follow a headline
-to check the reporting behind it. If no recent reports qualify, the page
+Read up to three developments in order of importance, each followed by its likely impact. The brief fits 60 words and contains no article links. If no recent reports qualify, the page
 offers no checkout.
 
 ## The Daily Brief
@@ -49,20 +47,16 @@ without moving the next scheduled edition.
 > **Tuesday, 22 December · 06:00 Toronto**<br>
 > *Illustrative edition. The place, events and sources are fictional.*
 >
-> **North Strait · Ferry talks resume Friday**<br>
-> The two delegations agreed to meet on Friday. Neither announced
-> a date for passenger service to resume.
->
-> **Why it matters · Analysis**<br>
-> Travellers still have no firm date to plan a crossing.
->
-> **Sources**<br>
-> Harbour Office notice, 03:00 · Strait Gazette report, 04:15<br>
-> Reporting window ends at 06:00 local time.
+> **North Strait · Ferry talks resume Friday.**<br>
+> Impact: No reopening date is agreed.<br>
+> **East Harbour · Customs extends inspections to all ships.**<br>
+> Impact: Perishable cargo faces longer delays.<br>
+> **South Coast · Parliament votes on fuel aid tomorrow.**<br>
+> Impact: Ferry operators still lack funding for winter.
 
-The distinction matters. An agreement to talk is easy to mistake for an
-agreement to reopen. A reader could turn the page to inspect the sources
-without buying another answer.
+The first line tells a minister what changed. The second flags the
+consequence or the decision still pending. A date for talks is easy
+to mistake for a date to reopen.
 
 ## What would one day cost?
 
@@ -75,7 +69,7 @@ day at an illustrative price of **one credit per briefing**.
 | 6:00 AM | The morning edition arrives. | 9 |
 | 11:55 AM | You confirm **Brief now** to check the latest ferry news. | 8 |
 | Noon | The device buys a new summary as scheduled, even though the talks have not advanced. | 7 |
-| 12:15 PM | You read the sources again for free. | 7 |
+| 12:15 PM | You reread the briefing for free. | 7 |
 | 6:00 PM | The evening edition arrives. The next one is due at 6 AM tomorrow. | 6 |
 
 The three scheduled editions cost three credits. Your extra request costs

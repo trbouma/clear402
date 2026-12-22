@@ -29,13 +29,18 @@ canvas{width:min(100%,380px);display:block;image-rendering:pixelated;margin:auto
 #reference{overflow-wrap:anywhere}
 #edition{border-top:3px solid #15343b}
 @media(max-width:520px){nav{gap:.65rem}main{margin-top:2rem}button{width:100%}}
+#edition article{padding:.75rem 0}
+#edition article p{margin:0}
+#edition article p:first-child{font-weight:650}
+#edition article p+p{color:#37545a}
+#edition small{display:block;margin:.75rem 0 1rem}
 </style>
 <header><img src="logo.svg" width="34" height="34" alt=""><strong>Clear402</strong>
 <nav aria-label="Main"><a href="/">Chat</a><a href="/rates">Rates</a><a href="https://trbouma.github.io/clear402/api-reference/briefings/">API</a></nav></header>
 <main>
 <div class="label">Geopolitics · Last 24 hours</div>
 <h1>World Brief</h1>
-<p>Catch up on up to three developments, with analysis and links to the original reporting. Mistral Small via OpenRouter summarizes selected RSS feeds.</p>
+<p>Up to three developments, ranked by importance. What changed and why it matters in 60 words or fewer.</p>
 <p id="status" role="status"></p>
 <button id="review" hidden>Check current reports</button>
 <section id="purchase" hidden>
@@ -88,21 +93,11 @@ function render(data,id){
   add(root,'p','Reporting cutoff · '+date(data.cutoff),'label');
   for(const item of data.items){
     const story=add(root,'article','');
-    add(story,'h2',item.region);
-    add(story,'p',item.development);
-    add(story,'strong','Analysis','label');
-    add(story,'p',item.analysis);
-    for(const key of item.source_ids){
-      const source=data.sources.find(s=>s.id===key);
-      if(new URL(source.url).protocol!=='https:') throw Error();
-      const link=add(story,'a',source.title);
-      link.href=source.url;
-      link.target='_blank';
-      link.rel='noopener noreferrer';
-      add(story,'div',source.publisher+' · '+date(source.published_at),'muted');
-    }
+    add(story,'p',item.region+' · '+item.development);
+    add(story,'p','Impact: '+item.analysis);
   }
-  add(root,'small','AI-generated from feed excerpts. Check the linked reporting before relying on this summary.');
+  const names=[...new Set(data.sources.map(s=>s.publisher))];
+  add(root,'small','AI summary · '+names.join(' · '));
   $('purchase').hidden=true;
   root.hidden=false;
   $('again').hidden=!$('changeBox').hidden;
@@ -122,7 +117,7 @@ async function review(){
     offer=await response.json();
     if(!offer.reports || !offer.edition_id || !response.headers.get('X-Cashu')) throw Error();
     $('price').textContent=offer.price+' '+(offer.price===1 ? offer.friendly_name?.replace(/Credits$/, 'Credit') || offer.unit : offer.friendly_name || offer.unit);
-    $('asset').textContent=offer.mint+' · '+offer.unit;
+    $('asset').textContent='Mistral Small via OpenRouter · '+offer.mint+' · '+offer.unit;
     $('coverage').textContent=offer.reports+' recent report'+(offer.reports===1?'':'s')+' · Cutoff '+date(offer.cutoff)+'. Start checkout by '+new Date(offer.expires).toLocaleTimeString()+'.';
     $('scan').hidden=!offer.qr;
     $('manual').open=!offer.qr;

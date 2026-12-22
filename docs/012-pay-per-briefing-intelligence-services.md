@@ -49,7 +49,7 @@ service, crawler, vector database, embeddings or background scheduler.
    Ask the model to attribute disputed claims, distinguish reporting
    from analysis and flag uncertainty. Keep payment data out of the prompt.
 4. **Check.** Require a short, dated result with source IDs for every
-   development. Resolve links from the feed records. Reject invented IDs
+   development. Check citations internally and omit article URLs and headlines. Reject invented IDs
    and malformed or unsupported output before settling a pasted token. Structural checks
    alone cannot establish truth. Review sample summaries against the feeds.
 
@@ -61,7 +61,7 @@ Acorn and mint handle value as they do for other requests.
 ## Token checkout
 
 The route fixes the topic, 24-hour window,
-language and 150-word limit. A scheduled run and **Brief now** can use
+language and 60-word limit. Rank up to three developments by consequence. Each uses two lines of up to 64 characters, including labels. Show the region and development first, then the impact. If the text exceeds the limits, request a shorter version once before accepting it. A scheduled run and **Brief now** can use
 the same request. The server does not need the device’s schedule.
 
 ```http
@@ -88,7 +88,7 @@ Content-Type: application/json
    purchase generates another summary. Source checks can be shared for 30 seconds.
 
 Illustrative settled response, abbreviated. The reports, source names,
-identifiers and URLs below are fictional. The change placeholder carries no value.
+and identifiers below are fictional. The change placeholder carries no value.
 
 ```json
 {
@@ -97,13 +97,13 @@ identifiers and URLs below are fictional. The change placeholder carries no valu
   "period": "24h",
   "items": [{
     "region": "North Strait",
-    "development": "The two delegations agreed to resume ferry talks on Friday.",
-    "analysis": "A date for talks leaves the reopening date unresolved.",
+    "development": "Ferry talks resume Friday.",
+    "analysis": "No reopening date is agreed.",
     "source_ids": ["s1", "s2"]
   }],
   "sources": [
-    {"id":"s1","publisher":"Harbour Office","published_at":"2026-12-22T08:00:00Z","url":"https://example.org/notice"},
-    {"id":"s2","publisher":"Strait Gazette","published_at":"2026-12-22T09:15:00Z","url":"https://example.org/report"}
+    {"id":"s1","publisher":"Harbour Office","published_at":"2026-12-22T08:00:00Z"},
+    {"id":"s2","publisher":"Strait Gazette","published_at":"2026-12-22T09:15:00Z"}
   ],
   "settlement": "settled",
   "payment": {"received":2,"charged":1,"change":1,"change_token":"<private replacement token>"}
@@ -151,7 +151,7 @@ coverage rules, keep the earlier edition and do not charge. On-demand
 means checked at request time, subject to publication and collection lag.
 
 Show the edition date, cutoff and up to three developments on the display.
-Use local pages for source names, times and analysis. On E-Paper the image
+Keep the cutoff and all six lines together. Source names and publication times are optional metadata. On E-Paper the image
 can remain visible after power loss, so always print an absolute date.
 Keep the last successful edition visible and mark it as old when awake
 if the device is offline, out of credits or unable to obtain fresh evidence.

@@ -1,6 +1,6 @@
 # Briefings
 
-**Opt-in pilot.** One World Brief purchase buys a short geopolitical summary with a reporting cutoff, labelled analysis and links to the reports cited. When enabled, open **Briefings** from the Clear402 home page or visit `/briefings`. No chat session is required.
+**Opt-in pilot.** One World Brief purchase buys a short geopolitical summary with a reporting cutoff, labelled impact and source names. When enabled, open **Briefings** from the Clear402 home page or visit `/briefings`. No chat session is required.
 
 ## Check availability for free
 
@@ -28,7 +28,7 @@ Idempotency-Key: <private-random-key>
 
 For a larger token, add `X-Clear402-Change` with the value of **this offer’s** `change.quote`. Stay within `change.max_tender`. Omit the header for exact payment. No Lightning, sat or prepaid chat balance is accepted here.
 
-A **200** includes `settlement: "settled"`, the model, edition ID, cutoff, period, and one to three items. Each item has a region, development, analysis and source IDs. Match those IDs to the returned `sources` for titles, publication times and links. When paying with change, verify the asset, amount charged and remaining value before saving `payment.change_token`. The browser keeps tokens in memory only. Save the change before leaving.
+A **200** includes `settlement: "settled"`, the model, edition ID, cutoff, period, and one to three items. Each item has a region, development, analysis and source IDs. Match those IDs to `sources` for publisher names and publication times. Article URLs and headlines stay off the display. Render each item as `region · development` followed by `Impact: analysis`. Each line fits 64 characters. The three text fields total at most 60 words across all items. The model identifier and payment metadata are separate from display text. When paying with change, verify the asset, amount charged and remaining value before saving `payment.change_token`. The browser keeps tokens in memory only. Save the change before leaving.
 
 A new token purchase with an expired edition returns **410**. A gateway **502** for invalid model output comes before token settlement. If delivery is uncertain, **retry the identical request with the same token and key**. A recorded purchase can be recovered after expiry. Never treat a connection failure, payment conflict or pending settlement as an invitation to pay again.
 

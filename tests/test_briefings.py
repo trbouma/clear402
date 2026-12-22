@@ -163,7 +163,8 @@ async def test_exact_openrouter_and_replay(pilot, monkeypatch):
             w.stage_pasted_clear_token.assert_not_called()
             result = await (await c.post(PATH, json=body, headers=headers())).json()
             assert result["settlement"] == "settled" and result["items"] == [STORY]
-            assert result["sources"][0]["url"] == "https://news.example/30"
+            assert set(result["sources"][0]) == {"id", "publisher", "published_at"}
+            assert "news.example" not in json.dumps(result)
     async with start() as c:
         assert await (await c.post(PATH, json=body, headers=headers())).json() == result
         assert len(calls) == 2
@@ -273,3 +274,33 @@ async def test_offer_expiry_and_invalid_tender(pilot, monkeypatch):
         assert (await c.post(PATH, json=body, headers=headers())).status == 410
         b.summarize.assert_not_called()
         w.stage_pasted_clear_token.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "link", ["https://example.org", "example.org/news", "www.example.org"]
+)
+async def test_no_links_in_brief(link):
+    with pytest.raises(ValueError):
+        b.validate({"items": [dict(STORY, analysis=link)]}, [{"id": "s1"}])
+
+
+async def test_compact_generation_and_retry(pilot, monkeypatch):
+    start, w = pilot
+    long = {"items": [dict(STORY, analysis="x" * 57)]}
+    with pytest.raises(b.TooLong):
+        b.validate(
+            {"items": [dict(STORY, development="a " * 23 + "b")] * 3}, [{"id": "s1"}]
+        )
+    monkeypatch.setattr(
+        b, "summarize", AsyncMock(side_effect=[long, long, long, ANSWER])
+    )
+    async with start() as c:
+        data = await offer(c)
+        assert (data["max_words"], data["max_line_chars"]) == (60, 64)
+        body = {"edition_id": data["edition_id"]}
+        assert (await c.post(PATH, json=body, headers=headers())).status == 502
+        w.stage_pasted_clear_token.assert_not_called()
+        result = await (await c.post(PATH, json=body, headers=headers())).json()
+        assert result["items"] == [STORY]
+        assert b.summarize.call_args.kwargs == {"shorten": True}
+        w.accept_pending_clear_receipt.assert_awaited_once()
