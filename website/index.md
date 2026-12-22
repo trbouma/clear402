@@ -24,6 +24,12 @@ A broker lets buyers reach many AI models with one account. What if the
 change from one provider could pay another directly?
 [Read the policy brief on accountless inference](policy-briefs/accountless-inference.md).
 
+## 012 · Pay-Per-Briefing Intelligence Services
+
+[What if your morning briefing came with an allowance?](milestone-012.md)
+In this proposal, SmartThing buys one dated edition at a time. See what
+the reader gets, who checks the sources and when the device skips a purchase.
+
 ## 011 · Pay-Per-Decision Inference Services
 
 [Follow two Inference Credits from Clear Brazil](milestone-011.md) as an
