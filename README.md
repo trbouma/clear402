@@ -4,6 +4,10 @@ Clear402 is a Mainstay family HTTP 402 pilot for paying per AI request.
 It accepts Lightning and Clear Mint Notes through a dedicated Safebox-Acorn
 receiving wallet. The gateway needs no mint secrets or treasury credentials.
 
+[Policy brief · From one account to none](website/policy-briefs/accountless-inference.md) — Could portable payments remove the need to register with an inference provider or broker?
+
+[007 · Clear402 Agent SDK and Agent Harness Integration](docs/007-clear402-agent-sdk-and-agent-harness-integration.md) — A proposed client for checking prices, paying for answers and recovering change within a fixed budget.
+
 [006 · Walletless Funded Agents](docs/006-walletless-funded-agents.md) — A live agent bought two answers with two Inference Credits and refreshed its change directly at Clear Brazil.
 
 [005 · Payment with Change for Funded Agents](docs/005-payment-with-change.md) — An opt-in way to spend one credit from a ten-credit token and recover nine.

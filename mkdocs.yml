@@ -36,6 +36,9 @@ theme:
 
 nav:
   - Home: index.md
+  - Policy briefs:
+      - From one account to none: policy-briefs/accountless-inference.md
+  - "007 · Clear402 Agent SDK and Agent Harness Integration": milestone-007.md
   - "006 · Walletless Funded Agents": milestone-006.md
   - "005 · Payment with Change for Funded Agents": milestone-005.md
   - "004 · Funded Agents and Pay-Per-Use Services": milestone-004.md

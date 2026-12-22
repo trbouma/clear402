@@ -18,6 +18,18 @@ title: Clear402
 
 </section>
 
+## From one account to none
+
+A broker lets buyers reach many AI models with one account. What if the
+change from one provider could pay another directly?
+[Read the policy brief on accountless inference](policy-briefs/accountless-inference.md).
+
+## 007 · Clear402 Agent SDK and Agent Harness Integration
+
+What happens when an assistant has two credits and three questions?
+[Follow a research assignment](milestone-007.md) to see how the proposed
+SDK would manage payments and pause when the budget runs out.
+
 ## 006 · Walletless Funded Agents
 
 One token paid for two AI answers. [Follow two Inference Credits](milestone-006.md)

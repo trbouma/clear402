@@ -34,9 +34,12 @@ disables redirects. The retry header extends the [NUT-24 flow](https://github.co
 ## Pay for Chat Completions with Clear credits
 
 An agent can buy one answer with an exact-value Cashu token. Clear402 uses
-its own provider credentials for hosted models. The agent needs a funded
-wallet and the address of a trusted gateway. No customer registration is
-required.
+its own provider credentials for hosted models. An agent can pay with a token
+supplied by a sponsor and the address of a trusted gateway. No customer
+registration is required.
+
+[Design brief 007](milestone-007.md) describes how a proposed SDK could
+manage these requests, payments and retries for an agent harness.
 
 ### Choose an offer before spending
 
