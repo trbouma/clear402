@@ -1,80 +1,57 @@
-# Funded Agent Harness Integration and Autonomous Task Execution
+# The Clear402 Architectural Boundary
 
-**What could an AI assistant accomplish with 100 sats?**
+**An application decides what work to do. Clear402 lets it buy an AI answer.**
 
-Imagine starting Monday with a short briefing on three projects you
-follow. It tells you what changed, why it matters and which question
-deserves your attention. Every finding links to the work behind it.
-At the bottom of the report, you can see what it cost to produce.
+Imagine two teams building different products. One helps a shopkeeper
+translate a product description. The other helps a researcher decide
+which papers to read. Both need an AI model, a price they can check
+and a way to pay.
 
-That’s the demonstration we’re planning for Clear402. We’ve already
-[paid for three answers with one digital cash token](milestone-008.md).
-The next step is to give the assistant an assignment and let it decide
-which questions are worth paying for.
+They can use the same Clear402 service without agreeing on how their
+applications should work.
 
-## The assignment
+## Who decides what?
 
-> Look back over the past week in Clear, Safebox-Acorn and OakGate.
-> Find the most important change and explain what it means for the
-> other projects. Show your sources. You have 100 sats to spend.
+| The application decides | Clear402 and its payment client handle |
+| --- | --- |
+| Which question is worth asking | Show available models and prices |
+| Which offer fits the budget | Check the price and applicable fees before paying |
+| How to use or verify the answer | Deliver the answer and account for the payment |
+| Where to resume an interrupted task | Recover the original purchase without buying it twice |
+| Whether to ask for more money | Report when the next purchase is unaffordable |
 
-A sat is a small unit of bitcoin. The sponsor gives the assistant one
-digital cash token worth 100 sats. The rest of the sponsor’s wallet
-stays out of reach.
+The person funding the work decides how much money to supply. The
+application developer decides which files the assistant may read,
+which tools it may use and whether anyone must approve its actions.
 
-## A decision worth 22 sats
+## What happens to the last 11 sats?
 
-Suppose a developer reports a change to how a wallet handles payments.
-The assistant finds a related update in OakGate. Do the two changes fit
-together, or do they just sound similar?
+In our [live Bitcoin test](milestone-008.md), an assistant started with
+77 sats and bought three answers. Each cost 21 sats plus a one-sat fee.
+The payment client kept the remaining 11 sats and blocked a fourth
+purchase.
 
-The assistant can read the public records and follow a link from its
-approved list. If it needs help comparing the changes, it can pay for
-another AI answer. If the evidence is already clear, it can skip that
-purchase and go straight to writing.
+That’s where the boundary becomes visible. A translation app could
+show the three finished translations. A research assistant could save
+its place and ask whether to continue. The same payment result leaves
+each developer free to choose what happens next.
 
-Here’s how the longer path could work at 21 sats per answer and a
-one-sat fee each time.
+## Where LangGraph fits
 
-| What the assistant does | Sats left |
-| --- | ---: |
-| Reads public updates from all three projects | **100** |
-| Asks which changes deserve a closer look | **78** |
-| Assesses the most important finding | **56** |
-| Buys a second opinion on the connection | **34** |
-| Drafts the briefing and saves it with source links | **12** |
+An **agent harness** is software that organizes an assistant’s work,
+remembers progress and decides when to use tools.
+[LangGraph](https://docs.langchain.com/oss/python/langgraph/overview)
+is one example. We could use it to check that an assistant can buy an
+answer and recover it after an interruption, just as a short Python
+script can.
 
-**Skipping the extra comparison would leave 34 sats.** The assistant
-doesn’t have to spend the entire budget to finish the job. These figures
-illustrate the proposed workflow. We haven’t run this assignment yet.
+That would be an interoperability test. Developers can choose their
+own harness, use the Python client directly or work with the HTTP API.
+The [Clear credit](milestone-007.md) and [Bitcoin](milestone-008.md)
+tests already demonstrated paid inference with the standalone client.
+A LangGraph test remains a proposal.
 
-## What is LangGraph doing?
+[Explore the HTTP API](api.md){ .md-button .md-button--primary }
+[Read the Python SDK guide](https://github.com/trbouma/clear402/blob/main/sdk/README.md){ .md-button }
 
-An **agent harness** is the software that keeps track of a job. Think
-of the difference between answering a question and remembering what
-still needs to be checked before a report is ready.
-
-We’ve chosen [LangGraph](https://docs.langchain.com/oss/python/langgraph/overview)
-for the first example. It will keep the task moving, remember decisions
-and pause when the assistant needs help. The Clear402 Python client will
-check the price, pay for each answer and keep the change. Local tools
-will look up public records and save the report.
-
-## What happens when the money runs out?
-
-If the assistant can’t afford the next required answer, it saves its
-progress and asks the sponsor what to do. The sponsor can stop there
-or supply more funds. If a payment is still being confirmed, the
-assistant must resolve it before asking for more money.
-
-The spending limit is only one safeguard. The assistant can read the
-approved public repositories and write a local briefing. It has no
-permission to change those projects or publish the report.
-
-The goal is a pair of files you can inspect together — **the briefing
-and a record of what it cost**.
-
-[See the live Bitcoin test](milestone-008.md){ .md-button .md-button--primary }
-[See the Clear credit test](milestone-007.md){ .md-button }
-
-[Read the technical design for 009](https://github.com/trbouma/clear402/blob/main/docs/009-funded-agent-harness-integration-and-autonomous-task-execution.md)
+[Read architecture decision 009](https://github.com/trbouma/clear402/blob/main/docs/009-funded-agent-harness-integration-and-autonomous-task-execution.md)
