@@ -38,8 +38,8 @@ its own provider credentials for hosted models. An agent can pay with a token
 supplied by a sponsor and the address of a trusted gateway. No customer
 registration is required.
 
-[Design brief 007](milestone-007.md) describes how a proposed SDK could
-manage these requests, payments and retries for an agent harness.
+The [Python Agent SDK](milestone-007.md) handles offers, payments, change
+and retries for a funded harness. [Install it from source](https://github.com/trbouma/clear402/blob/main/sdk/README.md).
 
 ### Choose an offer before spending
 

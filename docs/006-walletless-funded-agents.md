@@ -57,7 +57,7 @@ starting balance above. The two runs demonstrate different ways to handle
 change.
 
 [007 · Clear402 Agent SDK and Agent Harness Integration](007-clear402-agent-sdk-and-agent-harness-integration.md)
-proposes packaging the two-purchase workflow for reuse in agent software.
+packages the two-purchase workflow for reuse in agent software.
 
 ## Where the wallet work goes
 

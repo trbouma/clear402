@@ -27,8 +27,8 @@ change from one provider could pay another directly?
 ## 007 · Clear402 Agent SDK and Agent Harness Integration
 
 What happens when an assistant has two credits and three questions?
-[Follow a research assignment](milestone-007.md) to see how the proposed
-SDK would manage payments and pause when the budget runs out.
+[Follow a research assignment](milestone-007.md) to see how the Python
+SDK manages payments and pauses when the budget runs out.
 
 ## 006 · Walletless Funded Agents
 

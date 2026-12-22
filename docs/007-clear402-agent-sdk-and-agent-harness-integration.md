@@ -1,6 +1,6 @@
 # 007 · Clear402 Agent SDK and Agent Harness Integration
 
-**Design proposal · 21 December 2026**
+**Experimental Python client · 21 December 2026**
 
 [Visitor overview](../website/milestone-007.md) · [006 · Walletless Funded Agents](006-walletless-funded-agents.md) · [Clear402 payment API](../website/api.md#payment-with-change)
 
@@ -8,8 +8,8 @@
 
 An agent harness is the software that runs an agent. It decides when to
 call a model, which tools to invoke and when to stop. Each model call is
-also a natural place to check a price and authorize a payment. The proposed
-Clear402 Agent SDK would handle that work for the harness while keeping
+also a natural place to check a price and authorize a payment. The Python
+Clear402 Agent SDK handles that work for the harness while keeping
 spendable tokens out of the model’s context.
 
 ## What we have demonstrated
@@ -20,10 +20,10 @@ two credits for a one-credit Mistral answer, refreshed the one-credit
 change directly at Clear Brazil and spent the replacement on a second
 answer. Both payments settled. The sponsor retained seven credits.
 
-That client demonstrated the payment sequence. A reusable SDK, a local
-proxy and integration with a third-party harness remain proposed. The
-first deliverable should be a small Python client that uses the existing
-gateway and mint APIs without requiring a new server endpoint.
+The original live test used a purpose-built HTTP client. The new
+[standalone Python package](../sdk/README.md) implements this workflow
+without importing Acorn or changing the gateway. A local proxy and a
+third-party harness integration remain proposals.
 
 ## Who controls the money?
 
@@ -53,12 +53,15 @@ a retry from a deliberate repeat of the same question. A prompt hash alone
 cannot make that distinction. Resolve this before supporting automatic
 proxy retries.
 
-### Illustrative Python interface
+### Python interface
 
-This sketch describes the proposed interface. There is no SDK package to
-install yet. The sponsor places the token in protected storage beforehand.
+Install with `python -m pip install ./sdk`. The sponsor binds an encrypted
+store to one approved policy and funds it with a single token. The harness
+owns the task and the durable step ID in this example.
 
 ```python
+from clear402_agent import FundedClient, FundingRequired, PaymentPending
+
 client = FundedClient(policy=approved_offer, store=private_store)
 
 try:
@@ -132,22 +135,24 @@ recovery window in the test. An expired recovery window, missing change or
 conflicting receipt requires reconciliation. Block further spending until
 resolved. A late response must never overwrite a newer token.
 
-## First integration test
+## Verification and limits
 
-Repeat the two-credit scenario with a harness and a disposable mint.
-Verify two distinct answers, two settled charges and zero remaining.
-A third question must pause locally. Then replenish with one credit and
-confirm the paused task can resume once.
+In an isolated rehearsal, the Python client used Clear402 and a disposable
+Clear SQLite mint with real test proofs. The receiver and inference service
+were simulated. A lost mint refresh response was recovered after reopening
+the client. Two credits bought two answers. The third call stopped locally
+and resumed after a one-credit refill. The receiver held three unspent
+credits. No live funds were used in this SDK rehearsal.
 
-Interrupt the client after each remote commit and before each local save.
-Restart with the same step ID and check that the answer and replacement
-are recovered without a duplicate charge. Race two workers against one
-token. Reject a changed price, wrong mint, excessive tender and unsupported
-request before payment. Check transcripts and logs for bearer material.
+[Regression tests](../tests/test_agent_sdk.py) cover the gateway contract,
+retries, crashes, worker races, price and asset checks, pending tickets,
+replenishment and release of idle funds. Run `poetry run python -m pytest -q`
+from the repository root. See the [client guide](../sdk/README.md) for
+storage, trust policy and recovery instructions.
 
-The first integration targets Clear402’s current single, non-streaming
-text completion interface. The harness retains its tool loop. Streaming,
-native tool calls, parallel spending and arbitrary OpenAI API compatibility
-are outside this first test.
+The client supports one local budget and one non-streaming text completion
+per purchase. The harness retains the tool loop. Local blinded swaps,
+parallel spending, automatic provider switching, Lightning and general
+OpenAI API compatibility are outside this version.
 
 [Gateway request and retry rules](../website/api.md#retries-and-settlement) · [Clear mint refresh contract](https://github.com/trbouma/clear/blob/main/docs/MINT-ASSISTED-TOKEN-REFRESH.md)

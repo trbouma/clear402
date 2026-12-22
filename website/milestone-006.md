@@ -45,7 +45,7 @@ We checked the three tokens after the session. The starting token, the
 change and the replacement had each been spent. The agent would need
 fresh funding to buy a third answer.
 
-[See how the proposed Agent SDK would bring this workflow to an agent harness](milestone-007.md).
+[See how the Python Agent SDK brings this workflow to an agent harness](milestone-007.md).
 
 [How the mint refreshes a token](https://trbouma.github.io/clear/token-refresh/){ .md-button }
 [How payment with change works](milestone-005.md){ .md-button }

@@ -87,9 +87,8 @@ check that their upstream agreements permit the access they offer.
   capacity directly.
 
 The [browser checkout](../payments.md#lightning) supports Lightning.
-The OpenAI-compatible agent test used Clear credits. Automated Lightning
-payments through that adapter and the [proposed harness SDK](../milestone-007.md)
-remain future work.
+The OpenAI-compatible agent test used Clear credits. The [Python harness SDK](../milestone-007.md) supports Clear credits.
+Automated Lightning payments through that adapter remain future work.
 
 These examples show how a single gateway can remove customer onboarding
 at the point of purchase. A sponsor, wallet service, treasury or exchange

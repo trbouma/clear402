@@ -38,3 +38,6 @@ mkdocs-material = ">=9.6,<10"
 [build-system]
 requires = ["poetry-core>=1.9,<3"]
 build-backend = "poetry.core.masonry.api"
+
+[tool.pytest.ini_options]
+pythonpath = ["sdk"]

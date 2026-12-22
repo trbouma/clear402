@@ -6,7 +6,7 @@ receiving wallet. The gateway needs no mint secrets or treasury credentials.
 
 [Policy brief · From one account to none](website/policy-briefs/accountless-inference.md) — Could portable payments remove the need to register with an inference provider or broker?
 
-[007 · Clear402 Agent SDK and Agent Harness Integration](docs/007-clear402-agent-sdk-and-agent-harness-integration.md) — A proposed client for checking prices, paying for answers and recovering change within a fixed budget.
+[007 · Clear402 Agent SDK and Agent Harness Integration](docs/007-clear402-agent-sdk-and-agent-harness-integration.md) — An [experimental Python client](sdk/README.md) for checking prices, paying for answers and recovering change within a fixed budget.
 
 [006 · Walletless Funded Agents](docs/006-walletless-funded-agents.md) — A live agent bought two answers with two Inference Credits and refreshed its change directly at Clear Brazil.
 

@@ -16,9 +16,9 @@ An **agent harness** is the software that runs the assistant. It keeps
 track of the task, calls AI models and decides what to do next. That
 makes it a useful place to check the price before each purchase.
 
-The proposed Clear402 Agent SDK is a small set of tools developers could
-add to that software. It would check prices, pay for answers, collect
-change and keep the money out of the conversation.
+The Clear402 Agent SDK is a small Python package that developers can
+add to that software. It checks prices, pays for answers, collects
+change and keeps payment details out of the conversation.
 
 ## Follow the budget
 
@@ -37,10 +37,10 @@ the work is finished.
 ## What happens if the connection drops?
 
 Suppose the service took payment but the answer never reached the
-assistant. The SDK would remember the unfinished purchase and use its
-private recovery key to retrieve the result. It would pause spending
-while the outcome is uncertain. The same rule applies if the connection
-drops while exchanging change.
+assistant. The SDK saves the unfinished purchase and pauses spending.
+The harness can resume the same step using a private recovery key the
+SDK saved before payment. If the connection dropped while exchanging
+change, the SDK resumes that exchange without buying the answer again.
 
 ## What works today?
 
@@ -49,11 +49,14 @@ bought two Mistral answers with two Inference Credits. It refreshed its
 change directly with the mint between purchases. The seven credits left
 in the sponsor’s wallet stayed there.
 
-The research assignment above illustrates how a harness could use that
-capability. **The reusable SDK is a proposal.** We plan to start with a
-Python client for developers who can plug it into their harness. A later
-local proxy could serve applications that let users configure an AI
-service address.
+The **experimental Python client** packages this workflow for developers.
+In a separate test with a disposable Clear mint and simulated answers,
+we interrupted the return of fresh change. The client recovered it after
+restart, completed the second purchase and paused at zero. One more
+credit let the assistant buy a third answer.
+
+[Install the Python client and try the example](https://github.com/trbouma/clear402/blob/main/sdk/README.md).
+A local proxy and integration with a third-party harness remain future work.
 
 [From one account to none](policy-briefs/accountless-inference.md) explores
 what portable payments could mean for buyers, compute providers and brokers.
