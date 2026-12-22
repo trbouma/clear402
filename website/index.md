@@ -24,6 +24,12 @@ A broker lets buyers reach many AI models with one account. What if the
 change from one provider could pay another directly?
 [Read the policy brief on accountless inference](policy-briefs/accountless-inference.md).
 
+## 011 · Pay-Per-Decision Inference Services
+
+A clinic has lost its backup connection. Should the network wake the duty
+engineer? [Explore a proposed one-credit assessment](milestone-011.md)
+and see who controls the budget, the alert and the response.
+
 ## 010 · Two credits out, one credit back
 
 An OakGate wallet holder gave an AI assistant two Inference Credits.

@@ -43,6 +43,7 @@ nav:
       - HTTP API and retries: api.md
   - Policy briefs:
       - From one account to none: policy-briefs/accountless-inference.md
+  - "011 · Pay-Per-Decision Inference Services": milestone-011.md
   - "010 · The OakGate to Clear402 Funded Agent Round Trip": milestone-010.md
   - "009 · The Clear402 Architectural Boundary": milestone-009.md
   - "008 · Walletless Bitcoin Payments for AI Agents": milestone-008.md
