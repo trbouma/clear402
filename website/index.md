@@ -20,9 +20,9 @@ title: Clear402
 
 ## 006 · Walletless Funded Agents
 
-Could an assistant buy three services without setting up a wallet?
-[Follow a three-credit token](milestone-006.md) to see how an assistant could
-use the change from one purchase to pay for the next.
+One token paid for two AI answers. [Follow two Inference Credits](milestone-006.md)
+through a live test in which an agent refreshed its change directly at
+Clear Brazil and spent it without running a wallet.
 
 ## 005 · Payment with Change for Funded Agents
 

@@ -52,8 +52,9 @@ and change, and add the change to its wallet only once. In a test with a disposa
 restarted the gateway twice. The model ran once. The provider kept one
 credit and the assistant recovered nine.
 
-Could the assistant skip importing the change and use it directly for
-another purchase? [Explore walletless funded agents](milestone-006.md).
+In a second live test, the assistant exchanged its change at Clear Brazil
+and used the replacement to buy another answer.
+[See how the walletless agent paid twice](milestone-006.md).
 
 [How to request and recover change](api.md#payment-with-change)
 

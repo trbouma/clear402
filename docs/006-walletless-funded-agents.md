@@ -1,29 +1,60 @@
 # 006 · Walletless Funded Agents
 
-**Design brief · Proposed client workflow · 21 December 2026**
+**Milestone · Live test completed · 21 December 2026**
 
 [Visitor overview](../website/milestone-006.md) · [005 · Payment with Change](005-payment-with-change.md) · [API contract](../website/api.md#payment-with-change)
 
 **Give an agent a budget. All it needs is a token.**
 
-A sponsor gives an agent one Clear bearer token. Each time the agent buys
-a service for less than the token’s value, it saves the returned change
-token as its next payment. The agent can stop after any purchase and keep
-the unspent value outside the provider’s account system.
+An agent bought two distinct Mistral Small 3.2 answers with one token
+worth **two Inference Credits**. Between purchases it exchanged the change
+directly at Clear Brazil. Both purchases settled. The agent finished
+with zero credits and the sponsor retained seven.
 
-## What the live test established
+## Live test on 21 December 2026
 
-On 21 December 2026, a dedicated Acorn on Spurline received ten Inference
-Credits issued by Clear Brazil. The agent submitted all ten to Clear402’s
-`inference-mistral` route for one Mistral Small 3.2 answer. Clear402
-charged one and returned a nine-credit `cashuB` token. The agent imported
-it into Acorn. A fresh wallet session read nine credits, and Clear Brazil
-reported both replacement proofs unspent.
+The sponsor started with nine Inference Credits in a standalone Acorn on
+Spurline. Acorn exported a two-credit `cashuB` token at zero fee. The
+purchasing process used HTTPS, local token decoding and encrypted storage.
+It never loaded Acorn, accessed the sponsor’s signing key, connected to a
+relay or supplied a customer API key.
 
-**The proposed experiment changes the last step.** Keep the returned
-token and present it directly with the next request. The live test verified
-wallet import. It did not exercise consecutive walletless purchases.
-An earlier isolated Acorn rehearsal spent change with a second receiver.
+| Step | Operation | Agent budget |
+| --- | --- | ---: |
+| Fund | The sponsor supplied one two-credit token. | 2 |
+| First answer | Clear402 accepted 2, charged 1 and returned a one-credit change token. | 1 |
+| Mint-Assisted Token Refresh | Clear Brazil spent the change proof and returned a different proof worth 1. The fee was zero. | 1 |
+| Second answer | Clear402 accepted the replacement as exact payment. Settlement completed with no change. | 0 |
+
+### What we verified
+
+- The live HTTP 402 offer at `compute.safebox.dev` priced each answer at
+  one credit on `/v1/chat/completions?route=inference-mistral`. The route
+  specified `openrouter://mistralai/mistral-small-3.2-24b-instruct`.
+- The first request included the quoted `X-Clear402-Change` header. The
+  client checked the settled payment amounts and sent the exact returned
+  `payment.change_token` to Clear Brazil’s `POST /v1/token/refresh`.
+- The replacement retained mint `https://brazil-mint.safebox.dev`, unit
+  `cmu-008057f10479383f`, full keyset ID and value. Its proof secret
+  changed. The second request used that very token as the Bearer credential
+  and omitted the change header. The client confirmed `settled` for both
+  payments and verified that the two completion IDs differed.
+- Afterward, Clear Brazil’s `/v1/checkstate` reported all three distinct
+  proofs spent. A fresh Acorn session verified seven unspent credits.
+  The nine starting credits reconcile to seven retained plus two paid.
+  No change passed through the sponsor wallet between purchases.
+
+The two-credit budget covered both questions. The client could not draw
+on the other seven credits. The test used one gateway and one mint.
+Switching providers and spending the original change without refreshing it remain separate
+experiments.
+
+### Earlier wallet-based test
+
+An earlier purchase tendered ten credits and returned nine. Acorn imported
+the change and verified the balance. Those nine funded the sponsor’s
+starting balance above. The two runs demonstrate different ways to handle
+change.
 
 ## Where the wallet work goes
 
@@ -34,9 +65,8 @@ An earlier isolated Acorn rehearsal spent change with a second receiver.
 | Clear402 provider | Price the service, use its receiving Acorn to settle, and return recoverable change with the answer. |
 | Clear mint | Check the inputs, prevent a second spend and sign replacement proofs. |
 
-With direct reuse, the agent can operate with an HTTPS client and durable secret storage.
-It needs no Acorn instance, Nostr identity, relay subscription, direct
-mint connection or customer API key. The sponsor and provider still
+Mint-assisted refresh adds a direct call to the issuing mint. A client
+that spends the original change directly can skip that call. The sponsor and provider still
 need payment infrastructure. A small client can decode Cashu tokens
 locally to check their contents. Decoding alone cannot prove spendability.
 
@@ -97,14 +127,14 @@ A provider could spend a retained copy before the next purchase.
 The amount exposed is the **whole tender**, even when the price is small.
 A stable sequence of retries or reused change can also link purchases.
 
-### Four ways to handle the nine credits
+### Four ways to handle change
 
 | Choice | Who could spend a retained copy after success? | Client responsibilities |
 | --- | --- | --- |
 | Reuse the returned token | Clear402’s payment service could still spend its copy. | Store the change and serialize purchases. No direct mint call. |
-| Ask Clear to refresh it (proposed) | The old copy is spent. The mint sees the replacement and could retain it. | Contact the pinned mint, protect a separate recovery secret and save the fresh token. |
+| Ask Clear to refresh it (live test) | The old copy is spent. The mint sees the replacement and could retain it. | Contact the pinned mint, protect a separate recovery secret and save the fresh token. |
 | Use a local helper (proposed) | The payment service loses access and the mint signs blinded outputs without seeing the fresh spending secrets. | Generate and unblind locally, retain recovery state and use the existing mint swap API. |
-| Import into a wallet and swap | Same protection as a local swap. The wallet controls the refreshed proofs. | Let the wallet manage proof selection, recovery and future payments. This was the live test path. |
+| Import into a wallet and swap | Same protection as a local swap. The wallet controls the refreshed proofs. | Let the wallet manage proof selection, recovery and future payments. The earlier ten-credit test used this path. |
 
 The relevant party is the gateway that made change. An upstream model
 provider need never see the token. All four choices still rely on the
@@ -127,7 +157,15 @@ timeout. Check the mint, CMU, full keyset and unchanged value before
 atomically replacing the token. Never forward the original while a swap
 is pending. Exact payment leaves nothing to refresh.
 
-See Clear’s [Mint-Assisted Token Refresh proposal](https://github.com/trbouma/clear/blob/main/docs/MINT-ASSISTED-TOKEN-REFRESH.md).
+For the tested path, check `clear_token_refresh.mode` in the trusted
+mint’s `/v1/info`. Only `on` accepts new exchanges. Send the change in
+`{"token":"cashuB…"}` with a separate random 32-byte `Idempotency-Key`
+encoded as lowercase hex. Save both privately before sending. If the
+reply is lost, retry the identical refresh within the advertised recovery
+window (24 hours in this test). This deadline applies to retrieving a
+lost response. It does not set an expiry date on the replacement credits.
+
+See Clear’s [Mint-Assisted Token Refresh contract](https://github.com/trbouma/clear/blob/main/docs/MINT-ASSISTED-TOKEN-REFRESH.md).
 This optional step is independent of the Clear402 payment API.
 
 ## Proposed acceptance test for direct reuse

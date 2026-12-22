@@ -140,13 +140,16 @@ payment = answer.payment
 **Recover the remainder.** A successful response has `settlement: settled`
 and a top-level `payment` object with `mint`, `unit`, `keyset`, `received`,
 `charged`, `change` and `change_token`. Verify the asset and amounts,
-including `received = charged + change`. Save the token securely, then
-refresh it into the payer wallet once. Only pass `choices` to the agent's
-language model. Use exact payment if your SDK drops extra fields.
+including `received = charged + change`. Save the token securely. Only pass
+`choices` to the agent's language model. Use exact payment if your SDK
+drops extra fields.
 
-[Walletless funded agents](milestone-006.md) explores keeping the returned
-token for another purchase. The provider may retain a spendable copy.
-If you refresh the change in a wallet, the original token is spent.
+A wallet can swap the change into fresh proofs. In the
+[walletless agent test](milestone-006.md), the client instead used
+[Mint-Assisted Token Refresh](https://trbouma.github.io/clear/token-refresh/)
+at Clear Brazil. This optional mint operation needs its own private retry
+key. Once it succeeds, spend only the replacement. The mint sees the new
+token and could retain a copy.
 
 A change request always waits for settlement, including on gateways with
 early replies. A lost response or HTTP 503 requires an identical retry.
