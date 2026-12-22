@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clear402 · Decisions</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f8f9f6;color:#172f2a;font:16px/1.5 system-ui,sans-serif}
+header,.row,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{padding:16px 5%;background:white;border-bottom:1px solid #dee6df}
+header strong{display:grid;font-size:20px;line-height:1.25;letter-spacing:-.7px}
+header strong span, .eyebrow{font-size:11px;text-transform:uppercase;letter-spacing:.09em;font-weight:700;color:#486862}
+nav{margin-left:auto;gap:20px;font-size:14px}
+a,summary{color:#146250}
+[aria-current]{font-weight:700;border-bottom:2px solid #087657;padding:4px 0}
+main{max-width:810px;margin:auto;padding:30px 20px 60px;overflow-wrap:anywhere}
+h1,h2,p{margin:0}
+h1{font-size:30px;letter-spacing:-1px}
+h2{font-size:20px;letter-spacing:-.5px}
+.row{justify-content:space-between}
+.sub,small,details,#status{color:#48645d;font-size:14px}
+.offer{background:#123d49;color:#fff;border-radius:15px;padding:18px 22px;margin:20px 0}
+.offer .eyebrow,.offer summary,.offer details{color:#bdede2}
+.offer strong{display:block;font-size:18px;margin-top:2px}
+.offer details{margin-top:10px;font-size:13px}
+#price{color:#a6f0d6}
+section{border:1px solid #d5e1da;border-radius:16px;background:white;padding:22px;margin-bottom:14px}
+label{display:block;font-weight:650}
+input,textarea,select,button{font:inherit;color:inherit}
+input,textarea,select{width:100%;border:1px solid #afc6bc;background:#fcfdfc;padding:12px;border-radius:9px;margin:7px 0 14px;resize:vertical}
+button,summary{cursor:pointer}
+button{font-size:14px;font-weight:650;color:white;background:#087657;border:0;border-radius:9px;padding:11px 17px}
+button.secondary{background:#e9f4ee;color:#146250}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:3px solid #ce6429;outline-offset:3px}
+[hidden]{display:none!important}
+.actions{margin-top:16px}
+#status{margin:12px 0}
+#status.error{color:#9b341e;font-weight:600}
+#output{font-size:35px;letter-spacing:-1px}
+progress{width:100%;height:14px;accent-color:#087657}
+#receipt{border-top:1px solid #d5e1da;margin:16px 0;padding-top:14px;font-weight:650}
+#change{font:14px/1.45 monospace;overflow-wrap:anywhere}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#edf2ee;padding:14px;border-radius:10px;font-size:13px}
+@media(max-width:540px){main{padding:18px 14px}section,.offer{padding:16px}nav{width:100%;margin:0}h1{font-size:26px}.actions button{flex-grow:1}}
+</style>
+</head>
+<body>
+<header>
+<img src="logo.svg" width="38" height="38" alt="">
+<strong>Clear402<span>Mainstay family</span></strong>
+<nav aria-label="Main"><a href="/">Chat</a><span aria-current="page">Decisions</span>
+<a href="https://trbouma.github.io/clear402/api-reference/decisions/" target="_blank" rel="noopener noreferrer">API</a>
+<a href="https://trbouma.github.io/clear402/milestone-011/" target="_blank" rel="noopener noreferrer">Docs</a></nav>
+</header>
+<main>
+<h1>Decisions</h1>
+<p class="sub">Ask one yes/no question. Review the price before you pay.</p>
+<div class="offer" hidden id="offer">
+<div class="row"><div><div class="eyebrow">Model</div><strong id="model"></strong></div>
+<div><div class="eyebrow">Per decision</div><strong id="price"></strong></div></div>
+<details><summary id="mint"></summary><div id="asset"></div></details>
+</div>
+<section id="editor" hidden>
+<div class="row"><label for="state">Situation</label><button class="secondary" id="example">Try an example</button></div>
+<textarea id="state" rows="4" placeholder="Describe what happened…" maxlength="4096"></textarea>
+<label for="question">Yes/no question</label>
+<textarea id="question" rows="2" maxlength="500" placeholder="Does this need immediate review?"></textarea>
+<p class="sub" id="privacy"></p>
+<div class="row actions"><small>No charge for review</small><button id="review">Review payment →</button></div>
+</section>
+<section id="checkout" hidden>
+<h2 tabindex="-1" id="paymentTitle">Review payment</h2>
+<p id="summary"></p>
+<p id="cost"></p>
+<div id="mode" hidden><label for="tender">Token value</label><select id="tender"></select></div>
+<label for="token">Cashu token from your wallet</label>
+<input type="password" id="token" placeholder="Paste cashuB…" autocomplete="off" spellcheck="false">
+<small>Keep the original token and this tab open until you have saved any change. Closing this tab loses the private retry key.</small>
+<div class="row actions"><button id="edit" class="secondary">Back to question</button><button id="pay">Pay and evaluate</button></div>
+</section>
+<section id="result" hidden>
+<div class="eyebrow">Decision · Settled</div>
+<h2 tabindex="-1" id="answered"></h2>
+<strong id="output"></strong>
+<progress id="score" max="1" aria-label="Model confidence in the displayed answer"></progress>
+<p class="sub">The model’s confidence in this answer is uncalibrated. You decide what action to take.</p>
+<p id="receipt"></p>
+<div id="return" hidden>
+<label for="change">Your change token</label>
+<textarea readonly id="change" rows="3" spellcheck="false"></textarea>
+<div class="row"><small>Copy it and paste it into OakGate Scan to redeem it.</small><button id="copy">Copy change</button></div>
+</div>
+<div class="actions"><button class="secondary" id="again">New decision</button></div>
+</section>
+<p role="status" id="status">Checking the decision offer…</p>
+<details id="api" hidden><summary>View API request and response</summary>
+<p>Payment tokens and private retry keys are omitted.</p>
+<pre id="request"></pre><pre id="response" hidden></pre></details>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const post = (url, body, headers = {}) => fetch(url, {
+  method:'POST', signal:AbortSignal.timeout(120000), redirect:'error', cache:'no-store', credentials:'omit',
+  headers:{'Content-Type':'application/json', ...headers}, body
+});
+const get = async url => {
+  const response = await fetch(url, {signal:AbortSignal.timeout(15000),cache:'no-store', redirect:'error', credentials:'omit'});
+  if (!response.ok) throw Error();
+  return response.json();
+};
+let offer, endpoint, termsURL, body, pending, busy = false;
+const credits = n => n + (n === 1 ? ' credit' : ' credits');
+const tokenPattern = /^cashuB[A-Za-z0-9_-]+={0,2}$/;
+function status(text, error=false) {
+  $('status').textContent = text;
+  $('status').classList.toggle('error', error);
+}
+function show(panel, focus) {
+  for (const id of ['editor','checkout','result']) $(id).hidden = id !== panel;
+  status('');
+  $(focus).focus();
+}
+function matches(t) {
+  return ['model','mint','keyset','unit','price','backend','operation','route_id','challenge']
+    .every(k => t[k] === offer[k]) && t.change?.quote === offer.change?.quote &&
+    t.change?.max_tender === offer.change?.max_tender;
+}
+async function init() {
+  const catalog = await get('/v1/models?operation=decisions');
+  const route = catalog.data.flatMap(m => m.clear402).find(o => o.operation === 'decisions');
+  if (!route) throw Error();
+  const query = '?route=' + encodeURIComponent(route.route_id);
+  termsURL = '/api/terms' + query;
+  endpoint = '/v1/decisions' + query;
+  offer = await get(termsURL);
+  if (!matches({...route,challenge:offer.challenge}) || !offer.challenge ||
+      !Number.isSafeInteger(offer.price) || offer.price < 1 ||
+      offer.calibrated !== false || !offer.question_types.includes('noul')) throw Error();
+  const hosted = offer.backend === 'numes-structured';
+  const provider = hosted ? 'Numes' : 'Ollama';
+  const model = hosted ? 'DeepSeek V4.1 Flash' : offer.model;
+  $('model').textContent = model + ' · ' + provider;
+  $('price').textContent = credits(offer.price);
+  $('mint').textContent = (offer.friendly_name || offer.unit) + ' · ' + new URL(offer.mint).host;
+  $('asset').textContent = [offer.mint,offer.unit,offer.keyset,offer.model].join(' · ');
+  $('privacy').textContent = 'Your situation and question go to ' +
+    (hosted ? 'Numes and its model provider' : 'the configured Ollama server') +
+    '. Keep payment tokens and sensitive details out of both fields.';
+  $('cost').textContent = credits(offer.price) + ' · ' + $('mint').textContent;
+  $('tender').add(new Option('Exact payment · ' + credits(offer.price),'exact'));
+  if (offer.change) {
+    $('tender').add(new Option('Larger token · up to ' + credits(offer.change.max_tender) + ' · return change','change'));
+    $('mode').hidden = false;
+  }
+  $('offer').hidden = $('editor').hidden = $('api').hidden = false;
+  preview();
+  status('');
+}
+function preview() {
+  body = JSON.stringify({model:offer.model,state:$('state').value.trim(),
+    questions:{review:{type:'noul',instructions:$('question').value.trim()}}},null,2);
+  $('request').textContent = 'POST ' + endpoint + '\nContent-Type: application/json\n\n' +
+    (/cashu[AB]/.test(body) ? 'Remove tokens from the question and situation.' : body);
+}
+$('state').oninput = $('question').oninput = preview;
+$('example').onclick = () => {
+  $('state').value = 'All network services are offline. Urgent help needed.';
+  $('question').value = 'Does this incident require immediate review by the duty engineer?';
+  preview();
+  $('question').focus();
+};
+$('review').onclick = async () => {
+  preview();
+  if (!$('state').value.trim() || !$('question').value.trim() || /cashu[AB]/.test(body))
+    return status('Enter a situation and a yes/no question without payment tokens.',true);
+  const controls = $('editor').querySelectorAll('button,textarea');
+  controls.forEach(c => c.disabled = true);
+  status('Checking the price without submitting payment…');
+  try {
+    const quote = await post(endpoint,body);
+    if (quote.status === 400) return status('Check your question and shorten the situation to 4,096 encoded bytes or less.',true);
+    if (quote.status !== 402 || quote.headers.get('X-Cashu') !== offer.challenge ||
+        !matches(await get(termsURL))) throw Error();
+    $('summary').textContent = $('question').value.trim();
+    show('checkout','paymentTitle');
+  } catch {
+    status('Could not verify the current offer. Reload to check the price again. No payment sent.',true);
+  } finally { controls.forEach(c => c.disabled = false); }
+};
+$('edit').onclick = () => { $('token').value = ''; show('editor','question'); };
+function display(result) {
+  const score = result.answers?.review?.noul;
+  const payment = result.payment;
+  if (result.settlement !== 'settled' || result.model !== offer.model || result.calibrated !== false ||
+      result.answers.review.type !== 'noul' || !Number.isFinite(score) || score < 0 || score > 1)
+    throw Error();
+  if (pending.split) {
+    if (!payment || payment.mint !== offer.mint || payment.unit !== offer.unit ||
+        payment.keyset !== offer.keyset || payment.charged !== offer.price ||
+        !Number.isSafeInteger(payment.received) || payment.received > offer.change.max_tender ||
+        payment.change !== payment.received - offer.price || payment.change <= 0 ||
+        !tokenPattern.test(payment.change_token)) throw Error();
+    $('change').value = payment.change_token;
+  } else if (payment) throw Error();
+  $('return').hidden = !payment;
+  $('answered').textContent = $('question').value.trim();
+  const confidence = Math.max(score,1-score);
+  $('output').textContent = (score > .5 ? 'Yes' : score < .5 ? 'No' : 'Even') +
+    ' · ' + Number((confidence * 100).toFixed(2)) + '%';
+  $('score').value = confidence;
+  $('receipt').textContent = 'Charged ' + credits(offer.price) +
+    (payment ? ' · Returned ' + credits(payment.change) : ' · Exact payment');
+  const safe = {model:offer.model, calibrated:false, answers:{review:{type:'noul',noul:score}}, settlement:'settled'};
+  if (payment) safe.payment = {received:payment.received, charged:offer.price, change:payment.change, change_token:'[redacted]'};
+  $('response').textContent = 'HTTP 200\n' + JSON.stringify(safe,null,2);
+  $('response').hidden = false;
+  pending = null;
+  show('result','answered');
+}
+function unlock() {
+  pending = null;
+  $('edit').hidden = $('token').disabled = $('tender').disabled = false;
+  $('pay').textContent = 'Pay and evaluate';
+}
+$('pay').onclick = async () => {
+  if (busy) return;
+  const retry = Boolean(pending);
+  if (!retry) {
+    const token = $('token').value.trim();
+    if (token.length > 8192 || !tokenPattern.test(token))
+      return status('Paste a cashuB token from your wallet.',true);
+    const split = $('tender').value === 'change';
+    const key = Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2,'0')).join('');
+    const headers = {'X-Cashu':token,'Idempotency-Key':key};
+    if (split) headers['X-Clear402-Change'] = offer.change.quote;
+    pending = {body,headers,split};
+    $('token').value = '';
+    $('edit').hidden = $('token').disabled = $('tender').disabled = true;
+  }
+  busy = $('pay').disabled = true;
+  if (!retry) {
+    status('Confirming payment terms…');
+    try {
+      if (!matches(await get(termsURL))) throw Error();
+    } catch {
+      unlock();
+      busy = $('pay').disabled = false;
+      return status('Could not verify the original offer. No payment sent. Reload and review the current price.',true);
+    }
+  }
+  status('Waiting for the assessment and payment confirmation…');
+  try {
+    const response = await post(endpoint,pending.body,pending.headers);
+    if (!retry && response.status === 400) {
+      unlock();
+      return status('Token or request rejected. Check the mint, credit type and selected token value before trying again.',true);
+    }
+    if (response.status === 409) {
+      $('pay').textContent = 'Retry same purchase';
+      return status('Payment conflict. Keep this tab open and check your wallet and the gateway receipt before attempting another payment.',true);
+    }
+    if (!response.ok) throw Error();
+    display(await response.json());
+  } catch {
+    $('pay').textContent = 'Retry same purchase';
+    status('Payment unconfirmed. Keep this tab open. Retry uses the same token and purchase key. Do not send another payment.',true);
+  } finally { busy = $('pay').disabled = false; }
+};
+$('copy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($('change').value);
+    status('Change copied. Paste it into OakGate Scan and confirm.');
+  } catch {
+    $('change').focus();
+    $('change').select();
+    status('Copy the selected token manually and save it in your wallet.',true);
+  }
+};
+window.addEventListener('beforeunload', event => {
+  if (pending || $('change').value) {
+    event.preventDefault();
+    event.returnValue = true;
+  }
+});
+$('again').onclick = () => {
+  if ($('change').value && !confirm('Have you saved your change? Starting over clears this token.')) return;
+  $('state').value = $('question').value = $('change').value = $('response').textContent = '';
+  $('response').hidden = true;
+  $('api').open = false;
+  $('tender').selectedIndex = 0;
+  unlock();
+  preview();
+  show('editor','state');
+};
+init().catch(() => status('Decisions are unavailable. Reload to check again or return to Chat.',true));
+</script>
+</body>
+</html>

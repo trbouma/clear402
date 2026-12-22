@@ -260,6 +260,7 @@ def create_app(
             ollama_url(),
             decision_model,
         )
+        pilot.friendly_name = (names or {}).get(pilot.policy)
     change_assets = {(p.mint, p.unit, p.keyset) for p in changes}
 
     def delivered(db, operation, result):
@@ -668,8 +669,13 @@ def create_app(
         return reply(200, "Free resource")
 
     async def home(request):
+        page = Path(__file__).with_name("chat.html").read_text()
+        if pilot:
+            page = page.replace(
+                "<!-- decisions-link -->", '<a href="decisions">Decisions</a>'
+            )
         return web.Response(
-            text=Path(__file__).with_name("chat.html").read_text(),
+            text=page,
             content_type="text/html",
             headers={
                 "Cache-Control": "no-store",

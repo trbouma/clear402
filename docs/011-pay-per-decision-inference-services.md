@@ -1,32 +1,73 @@
 # 011 · Pay-Per-Decision Inference Services
 
-**Design and local pilot · 22 December 2026 · Disabled by default**
+**Live pilot verified · 22 December 2026 · Disabled by default**
 
-The [implemented pilot](../website/api-reference/decisions.md) uses the
-existing Ollama adapter configuration with Gemma 3 1B or 4B. It supports
-one uncalibrated yes/no estimate, exact Clear settlement and optional Clear
-change. The Python SDK exposes `FundedClient.decide()`. Use the pilot guide
-for current routes and configuration. The broader interface below is a design.
+An agent paid one Inference Credit for a structured assessment from
+DeepSeek V4.1 Flash through Numes. The original OakGate wallet accepted
+the other credit back as change. This extends the [chat purchase in
+010](010-oakgate-clear402-funded-agent-round-trip.md) to a yes/no question.
+As in [009](009-funded-agent-harness-integration-and-autonomous-task-execution.md),
+the application decides what action to take.
 
-Six local SDK-to-gateway calls used real Gemma inference and simulated mint
-settlement. [See the comparison](../website/milestone-011.md#what-happened-in-testing).
-Disposable tests covered malformed responses, a restart during settlement,
-a lost reply with change and conflicts with chat payments. A live OakGate
-decision purchase and return of change remain unverified.
+[Visitor overview](../website/milestone-011.md) · [Decision API](../website/api-reference/decisions.md) · [Python Agent SDK](../sdk/README.md#buy-a-decision)
 
-[Visitor overview](../website/milestone-011.md) · [Current API](../website/api-reference/overview.md) · [Python Agent SDK](../sdk/README.md)
+## Live round trip
 
-A funded application could buy a structured assessment of a situation.
-For example, a community network could ask whether an incident report
-needs immediate human review. The service would return a value the
-application can use directly, together with a payment receipt and any change.
+The test used real Inference Credits from [Clear Brazil](https://brazil-mint.safebox.dev/v1/info)
+and a synthetic incident. No engineer was paged.
 
-[009](009-funded-agent-harness-integration-and-autonomous-task-execution.md)
-puts the application in charge of tasks, tools and actions.
-[010](010-oakgate-clear402-funded-agent-round-trip.md) verified a two-credit
-purchase and return of change for a **chat** answer. This proposal applies
-that payment pattern to a different inference contract. It records no new
-live transaction or provider integration.
+> All network services are offline. Urgent help needed.
+
+**Question:** Does this incident require immediate review by the duty engineer?
+
+| Stage | Verified result |
+| --- | --- |
+| Issue | OakGate issued a two-credit Cashu token with zero sender fee. |
+| Check the offer | The Python SDK verified the unpaid HTTP 402 challenge, model, mint, unit, full keyset, one-credit price and change terms. |
+| Request | `FundedClient.decide()` called `POST https://compute.safebox.dev/v1/decisions?route=decision-deepseek` with one `noul` question named `urgent`. |
+| Infer | Numes served `numes://deepseek/deepseek-v4.1-flash:free`. The settled result was `answers.urgent.noul = 0.95` with `calibrated = false`. |
+| Settle | Clear402 collected one credit and returned a fresh one-credit token. |
+| Redeem | OakGate completed one scan of that change token in the issuing wallet, for the same mint and unit. |
+
+The asset was `cmu-008057f10479383f` at `https://brazil-mint.safebox.dev`.
+The gateway used the payment terms of `inference-mistral` while selecting
+DeepSeek for decisions. The upstream free tier and the gateway's price are
+independent. The agent needed no Numes account or provider key. Clear402
+used its own credentials and sent only the inference input to Numes.
+
+### Recovery and reconciliation
+
+Numes reported exhausted capacity (HTTP 429). Clear402 returned HTTP 502
+and the SDK kept the purchase pending. The first receipt check found no
+purchase for the submitted token. The client resumed the saved purchase
+with the same input, payment and idempotency key until it received HTTP 200.
+
+Read-only checks on Beelink matched the issued token to exactly one
+settlement, the saved estimate to the SDK result and the returned token
+to one completed OakGate redemption. No answer remained pending for this
+purchase. The wallet spent **2 − 1 = 1 Inference Credit**. This verifies
+one settlement across retries. It does not establish how many times the
+provider attempted inference.
+
+## Pilot scope and earlier tests
+
+The pilot accepts text or JSON state and one yes/no question. It supports
+local Gemma 3 1B or 4B through Ollama and the hosted DeepSeek route above.
+Both use structured model output. The 0.95 score expresses the model's
+judgment that immediate review was warranted. It is uncalibrated.
+
+[Six earlier Gemma calls](../website/milestone-011.md#local-comparison)
+used real inference with simulated settlement. Isolated tests also covered
+malformed outputs, settlement restarts, lost replies with change and chat
+payment conflicts. All 215 tests passed for the hosted pilot at
+[`f934dd0`](https://github.com/trbouma/clear402/commit/f934dd0d7b14f52c05f851d6064640788a4c93f1).
+The five chat models and ten offers were unchanged after deployment.
+
+## Broader design
+
+The following sections describe the design and possible extensions.
+See the [pilot reference](../website/api-reference/decisions.md) for the
+implemented contract. Multiple questions, choices and scores remain proposals.
 
 ## What counts as one purchase?
 
@@ -48,7 +89,7 @@ and test a backend before advertising its capabilities.
 | `choice` | Which team should review it? | Selection among named options and their probabilities |
 | `score` | How severe is the incident on a defined scale? | Assessment against ordered levels and their distribution |
 
-The initial pilot should support text or JSON state and one `noul` question.
+The pilot supports text or JSON state and one `noul` question.
 Add multiple questions, choices and rubrics only after their validation and
 pricing rules have been tested. A score’s confidence and the probability of
 a particular outcome are different quantities.
@@ -133,8 +174,8 @@ engineer, modify the network or authorize a repair.
 | Settlement and recovery | Reuse payment checks, proof reservations, split journals and replay protection. Store a versioned structured result and usage so a retry can return the same decision and change. Preserve existing chat receipts. |
 | Python SDK | Add an optional decision call with typed results. Keep payment material inside the trusted client and expose only the assessment to the calling workflow. |
 
-A native decision backend is the preferred reference. A chat model constrained
-to return JSON could test the interface locally. Label that mode explicitly.
+A native decision backend is the preferred reference. The pilot constrains chat models
+to return JSON and advertises the structured backend in each offer.
 Validate predictions against representative, labelled outcomes before relying
 on numerical thresholds. Correct JSON alone establishes no calibration.
 
@@ -157,7 +198,7 @@ on numerical thresholds. Correct JSON alone establishes no calibration.
   data handling. A gateway account is unnecessary for the proposed buyer
   flow. Operators may still need upstream accounts and credentials.
 
-## Pilot acceptance criteria
+## Pilot regression checklist
 
 1. Verify an unpaid quote without dispatching inference. Reject unsupported
    inputs, wrong assets and over-budget tenders without collecting funds.

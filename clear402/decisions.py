@@ -3,6 +3,7 @@
 import json
 import re
 from dataclasses import replace
+from pathlib import Path
 
 from aiohttp import ClientSession, ClientTimeout, web
 
@@ -208,6 +209,7 @@ class Pilot:
         )
         if self.policy is None:
             raise ValueError("Select a configured Clear decision source")
+        self.friendly_name = None
         self.model = model or routes[self.policy]
         self.route = ROUTE
         self.capability = CAPABILITY
@@ -242,6 +244,7 @@ class Pilot:
             self.capability,
             model=self.model,
             route_id=self.route,
+            friendly_name=self.friendly_name,
             mint=p.mint,
             unit=p.unit,
             keyset=p.keyset,
@@ -321,6 +324,18 @@ class Pilot:
                 decision=self,
             )
 
+        async def page(request):
+            return web.Response(
+                text=Path(__file__).with_name("decisions.html").read_text(),
+                content_type="text/html",
+                headers={
+                    "Cache-Control": "no-store",
+                    "Referrer-Policy": "no-referrer",
+                    "Content-Security-Policy": "default-src 'none'; connect-src 'self'; img-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+                },
+            )
+
+        app.router.add_get("/decisions", page)
         app.router.add_post("/v1/decisions", decide)
 
     def response(self, result):

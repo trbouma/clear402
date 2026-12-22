@@ -6,6 +6,24 @@
     One Clear payment buys one yes/no assessment. Operators can run Gemma 3 locally through Ollama or use DeepSeek V4.1 Flash through Numes.
     It does not require a TensorX account. Estimates are uncalibrated.
 
+## Try it in the browser
+
+When the pilot is enabled, open **Decisions** from the chat home page
+or visit `/decisions`. The page shows the configured model, mint and price.
+Choose **Try an example** or enter your own situation and yes/no question.
+**Review payment** checks the offer without spending credits.
+
+Paste a Clear `cashuB` token from OakGate. For a token worth more than the
+price, select **Larger token** if offered. Choose **Pay and evaluate**.
+The percentage shows the model's confidence in the displayed answer.
+For example, a yes score of 0.1 displays as **No · 90%**. Expand **View API
+request and response** to see the yes score without payment secrets.
+
+Keep the tab open and retain your original token. If the response is
+interrupted, choose **Retry same purchase**. The retry key lives only in
+the open page. Reloading or closing it loses that key. Use **Copy change**
+and redeem the token in OakGate Scan before leaving or starting over.
+
 ## Enable on a test gateway
 
 ### Local Gemma
@@ -41,6 +59,11 @@ model. Check the gateway price before submitting a token.
 Numes receives the state and question. Keep sensitive data out of both.
 Clear402 keeps payment headers and chat history out of the model request.
 There is no automatic fallback to a paid model.
+
+The [live OakGate test](../milestone-011.md) used this route with two
+Inference Credits from Clear Brazil. Check the [current decision offer](https://compute.safebox.dev/v1/models?operation=decisions)
+and [payment terms](https://compute.safebox.dev/api/terms?route=decision-deepseek)
+before funding a new request.
 
 ### Payment settings
 
@@ -110,7 +133,7 @@ the model for a classification and confidence, then uses confidence for yes and
 one minus confidence for no. Usage is optional. Change purchases also return
 `payment.change_token`. Keep the payment details private.
 
-Invalid model output fails before collection. On timeout or HTTP 503,
+Invalid model output fails before collection. After a timeout, HTTP 502 or HTTP 503,
 resume the identical purchase with the original token, key, state and
 question. A changed request with the same payment conflicts. Replaying a
 settled purchase returns the original result and any original change.

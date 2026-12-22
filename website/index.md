@@ -26,9 +26,9 @@ change from one provider could pay another directly?
 
 ## 011 · Pay-Per-Decision Inference Services
 
-A clinic has lost its backup connection. Should the network wake the duty
-engineer? [Explore the decision pilot](milestone-011.md)
-and see who controls the budget, the alert and the response.
+[Follow two Inference Credits from Clear Brazil](milestone-011.md) as an
+assistant buys one assessment from DeepSeek through Numes and returns the
+change to OakGate. See how the assistant handled a busy provider and paid once.
 
 ## 010 · Two credits out, one credit back
 

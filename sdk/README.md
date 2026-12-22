@@ -174,8 +174,10 @@ payments and browser prepaid sessions are outside this client.
 
 Use a separate encrypted budget configured for an enabled
 [decision offer](../website/api-reference/decisions.md). Set the sponsor's
-policy route to `decision-gemma`, pin the advertised Gemma model and Clear
-asset, and fund the client as above. Use `change="exact"` for the quoted
+policy route to `decision-gemma` for local Gemma or `decision-deepseek` for
+DeepSeek through Numes. Pin the advertised model and Clear asset, then fund
+the client as above. The [live test](../docs/011-pay-per-decision-inference-services.md#live-round-trip)
+used two Inference Credits from Clear Brazil. Use `change="exact"` for the quoted
 price or `change="direct"` for an approved larger tender with change.
 
 ```python

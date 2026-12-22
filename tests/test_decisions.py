@@ -57,6 +57,7 @@ def pilot(tmp_path, monkeypatch):
                 tmp_path / "gateway",
                 routes={SOURCE: model},
                 infer=chat,
+                names={SOURCE: "Test credits"},
                 decision_source=source,
                 decision_model=override,
                 early=early,
@@ -420,3 +421,24 @@ async def test_numes_decision_uses_separate_model_and_clear_change(
             w.accept_clear_payment_with_change.assert_awaited_once()
             chat.assert_not_called()
             assert not modes
+
+
+async def test_decision_page_only_advertised_for_enabled_pilot(pilot):
+    w, chat, start = pilot
+    async with TestClient(start("")) as c:
+        assert 'href="decisions"' not in await (await c.get("/")).text()
+        assert (await c.get("/decisions")).status == 404
+    async with TestClient(start()) as c:
+        assert 'href="decisions"' in await (await c.get("/")).text()
+        page = await c.get("/decisions")
+        assert page.content_type == "text/html"
+        assert page.headers["Cache-Control"] == "no-store"
+        assert "frame-ancestors 'none'" in page.headers["Content-Security-Policy"]
+        html = await page.text()
+        assert "/v1/models?operation=decisions" in html
+        assert "/v1/decisions" in html and "/api/chat" not in html
+        assert "sessionStorage" not in html and "localStorage" not in html
+        assert (await (await c.get(TERMS)).json())["friendly_name"] == "Test credits"
+        w.stage_pasted_clear_token.assert_not_awaited()
+        w.accept_clear_payment_with_change.assert_not_awaited()
+        chat.assert_not_called()

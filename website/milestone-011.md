@@ -1,45 +1,42 @@
 # Pay-Per-Decision Inference Services
 
-**What if an AI assistant could spend one credit to help decide whether to wake the duty engineer?**
+**Two credits went out of an OakGate wallet. One bought an assessment.
+The other came back as change.**
 
-A community network receives a message from a clinic.
+On 22 December 2026, we used the Clear402 Python SDK to give an assistant
+two Inference Credits from Clear Brazil and a fictional outage report. The payment was real.
 
-> The backup link is down. The clinic is still online, but its main
-> connection has dropped twice this morning.
+> All network services are offline. Urgent help needed.
 
-The monitoring system can see that the clinic is online. The message adds
-something important. If the main connection drops again, the clinic has
-no backup.
+**Does this incident require immediate review by the duty engineer?**
 
-!!! info "Optional pilot"
-    The [decision API](api-reference/decisions.md) supports one yes/no question
-    on a gateway configured for Gemma 3. It is off by default. The following
-    price and assessment illustrate how an application might use it.
+DeepSeek V4.1 Flash, reached through Numes, returned **0.95** for yes.
+That number describes how strongly the model favoured immediate review.
+It cannot tell us how often the model gets these calls right. The test
+stopped at the assessment. Nobody was paged.
 
-## One question, one credit
+## Follow the two credits
 
-The network gives its assistant two Inference Credits. The assistant
-checks the price and asks a model one question.
-
-**Does this report need immediate review by the duty engineer?**
-
-| What comes back | What it means |
+| Step | What happened |
 | --- | --- |
-| **94%** | The model’s estimate that the report warrants immediate review |
-| **1 credit charged** | The price of the assessment |
-| **1 credit returned** | Change the assistant can reuse or return to the network’s wallet |
+| OakGate issued a token | We copied a token worth **2 Inference Credits** from OakGate. The wallet charged no issuance fee. |
+| The assistant checked the price | Clear402 quoted **1 credit** for one question. The assistant submitted the two-credit token. |
+| Clear402 returned the assessment and change | The assistant received the score and a new token worth **1 credit**. |
+| The wallet accepted the change | We pasted the change into OakGate’s Scan page and confirmed it in the original wallet. **Net cost was 1 credit.** |
 
-The assistant receives a number it can compare with a rule. Suppose the
-network has chosen to alert an engineer whenever the estimate exceeds
-90%. In this example, the assistant sends the alert. The engineer decides
-whether to switch connections or arrange a repair.
+The assistant needed no Numes login or API key. Clear402 handled the
+provider connection. Numes offered this model on its free tier, while
+Clear402 set its own price for the assessment.
 
-The 94% describes the model’s judgment about **the need for review**.
-It says nothing about the odds that the connection will fail. Before
-using a threshold in service, the network would need to check how often
-the model misses urgent reports or raises false alarms.
+## What if the service is busy?
 
-## What happened in testing?
+That happened during the test. Numes ran out of capacity. The SDK saved
+the pending request. We resumed that same purchase until the provider
+returned an answer.
+We matched the payment and change against both systems' records and found
+**one charge and one completed return**, even after several attempts.
+
+## Local comparison
 
 We tried three reports with two locally installed Gemma 3 models and
 simulated payments. The numbers below are the models’ estimates that a
@@ -48,12 +45,12 @@ report needed immediate review.
 | Report | Gemma 3 1B | Gemma 3 4B |
 | --- | ---: | ---: |
 | Routine report, both connections stable | 5% | 10% |
-| Clinic running on an unreliable main connection | 20% | 90% |
+| Clinic online, backup down and main link unreliable | 20% | 90% |
 | Complete outage, urgent help requested | 90% | 90% |
 
 The models disagreed most on the clinic report. Six calls can demonstrate
 the payment and response flow. They cannot establish a safe alert threshold.
-No real credits moved or alerts went out.
+These six local calls used no real credits and sent no alerts.
 
 ## Three ways to ask
 
@@ -62,15 +59,15 @@ chooses the kind of answer it needs.
 
 | Ask the model | Example answer |
 | --- | --- |
-| Does this need immediate review? | A 94% estimate for yes |
+| Does this need immediate review? | A score of 0.95 for yes |
 | Which team should receive it? | Network operations, selected from a list |
 | How serious is it? | High, on a scale from low to critical |
 
 ## Who stays in control?
 
 The sponsor chooses the budget. The application decides when to buy an
-assessment and what to do with it. Clear402 would collect the payment,
-deliver the result and return any change. The model would need no access
+assessment and what to do with it. Clear402 collects the payment,
+delivers the result and returns any change. The model needs no access
 to the sponsor’s wallet or the network’s controls.
 
 That division of responsibility lets two organizations use the same
@@ -78,7 +75,7 @@ service and set different rules. A clinic might page someone immediately.
 A community centre might put the same report at the top of the morning
 work queue.
 
-[Follow a real payment](milestone-010.md){ .md-button .md-button--primary }
-[Read the design proposal](https://github.com/trbouma/clear402/blob/main/docs/011-pay-per-decision-inference-services.md){ .md-button }
+[Try the decision API](api-reference/decisions.md){ .md-button .md-button--primary }
+[Read the test record and design](https://github.com/trbouma/clear402/blob/main/docs/011-pay-per-decision-inference-services.md){ .md-button }
 
-[How Clear402 and an application share responsibility](milestone-009.md) · [Explore the current API](api-reference/overview.md)
+[Compare the chat purchase](milestone-010.md) · [How Clear402 and an application share responsibility](milestone-009.md) · [Explore the current API](api-reference/overview.md)
