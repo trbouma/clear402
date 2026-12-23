@@ -169,7 +169,9 @@ can therefore return an already spent token.
 
 **Operator setup.** Leave `CLEAR402_CHANGE_LIMITS` empty to disable the
 feature. Configure a comma-separated list of existing named offers such
-as `inference-mistral=10` and restart. Each limit must exceed its price.
+as `inference-mistral=1000` and restart. Each limit must exceed its price.
+Finish pending purchases first. Changing a limit changes the quote for
+chat, Decisions and World Brief when they share the same offer.
 Use a single gateway process and a dedicated receiving wallet. Confirm
 one active zero-fee keyset, mint proof-state checks and restore support
 before enabling an offer. The gateway checks those conditions on payment.

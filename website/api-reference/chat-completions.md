@@ -73,9 +73,9 @@ Both examples assume current terms permit the tender. The sat example uses three
 
 ## Multiple tokens, one change token
 
-A device with **46 active credits and 32 reserve credits** can spend them
-together on a one-credit answer. If the route allows a tender of 78, the
-device receives one new token worth **77 credits**. It can retire both
+A device with **75 active credits and 50 reserve credits** can spend them
+together on a one-credit answer. If the route allows a tender of 125, the
+device receives one new token worth **124 credits**. It can retire both
 originals after it verifies and saves the replacement.
 
 Check the selected offer for `change.max_tokens` and `change.max_payment_bytes`.

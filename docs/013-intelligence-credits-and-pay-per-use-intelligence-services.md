@@ -68,10 +68,10 @@ crossing. The day costs eight credits and **292 remain**. A payment
 of ten credits for that assessment would return five in change. The
 returned five are part of the 292, never additional income.
 
-The allowance is a budget, not necessarily one token. The current
-gateway caps World Brief tender at 100 Inference Credits. For a trial,
-keep the unallocated balance in OakGate and replenish the device in
-smaller amounts. A future five-credit service would require explicit
+SmartThing accepts up to 100 Inference Credits per Bluetooth top-up.
+The World Brief offer accepts up to 1,000 Inference Credits in a single
+payment, including earlier change and reserves. A one-credit briefing
+paid with 1,000 credits returns one token worth 999 credits. A future five-credit service would require explicit
 client support and authorization. Today the device rejects that price.
 
 ## Responsibilities

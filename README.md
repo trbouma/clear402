@@ -57,8 +57,12 @@ for each new question. [See the Python example and retry rules](website/api.md#p
 ### Optional payment with change
 
 Exact payment remains the default. On a gateway offering the named
-`inference-mistral` route, `CLEAR402_CHANGE_LIMITS=inference-mistral=10`
-allows an agent to explicitly request change on tenders up to ten credits.
+`inference-mistral` route, `CLEAR402_CHANGE_LIMITS=inference-mistral=1000`
+allows an agent to request change on payments of up to 1,000 Inference Credits.
+Merge the [SmartThing example](deploy/smartthing.env) into any existing
+route limits. Finish pending purchases before changing the limit because
+it changes the quote for every service that uses this offer.
+
 The gateway waits for a confirmed zero-fee split. Keep the receipt database,
 its adjacent `.splits` journal and the receiving wallet key together in your
 recovery plan. [Configuration, SDK example and retries](website/api.md#payment-with-change).

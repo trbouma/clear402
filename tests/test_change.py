@@ -574,3 +574,65 @@ def test_whole_token_proof_order_and_partial_overlap():
     for bad in [token(b, c), token(a), token(a, ("b", b"x"))]:
         with pytest.raises(ValueError):
             change.combine(INFERENCE, original + "," + bad)
+
+
+@pytest.mark.asyncio
+async def test_smartthing_thousand_credit_limit_and_restart(case, monkeypatch):
+    from pathlib import Path
+
+    preset = Path(__file__).resolve().parents[1] / "deploy" / "smartthing.env"
+    (config,) = [
+        s
+        for s in preset.read_text().splitlines()
+        if s.startswith("CLEAR402_CHANGE_LIMITS=")
+    ]
+    limits = config.split("=", 1)[1]
+
+    def token(name, value):
+        proofs = [
+            {"a": 1 << i, "s": f"{name}-{i}", "c": b"\x02" + b"x" * 32}
+            for i in range(value.bit_length())
+            if value & (1 << i)
+        ]
+        return headers(t=[{"i": bytes.fromhex(INFERENCE.keyset), "p": proofs}])[
+            "X-Cashu"
+        ]
+
+    reserves = [token(f"reserve-{n}", 100) for n in range(8)]
+    field = ",".join([token("active", 200), *reserves])
+    replacement = token("replacement", 999)
+    result = replace(case.result, received=1000, change=999, change_token=replacement)
+    case.split.side_effect = [SplitPendingError("interrupted"), result, result]
+    async with case.start(limits) as c:
+        terms = await (await c.get("/api/terms?route=inference-mistral")).json()
+        assert terms["price"] == 1 and terms["change"]["max_tender"] == 1000
+        assert terms["change"]["max_tokens"] == 9
+        assert len(field) < terms["change"]["max_payment_bytes"] == 8192
+        h = {KEY: "a" * 64, CHANGE: terms["change"]["quote"], "X-Cashu": field}
+        oversized = {**h, "X-Cashu": ",".join([token("active", 201), *reserves])}
+        assert (await c.post(ROUTE, json=CHAT, headers=oversized)).status == 400
+        case.check.assert_not_called()
+        case.infer.assert_not_called()
+        case.split.assert_not_called()
+        assert (await c.post(ROUTE, json=CHAT, headers=h)).status == 503
+    async with case.start(limits) as c:
+        response = await c.post(ROUTE, json=CHAT, headers=h)
+        assert response.status == 200
+        payment = (await response.json())["payment"]
+        assert (payment["received"], payment["charged"], payment["change"]) == (
+            1000,
+            1,
+            999,
+        )
+        assert payment["change_token"] == replacement
+        monkeypatch.setattr(change.ClearSplitJournal, "status", lambda *_: "complete")
+        replay = await c.post(ROUTE, json=CHAT, headers=h)
+        assert (await replay.json())["payment"] == payment
+    case.infer.assert_awaited_once()
+    case.check.assert_awaited_once()
+    assert case.split.await_count == 3
+    assert all(call.kwargs["max_tender"] == 1000 for call in case.split.await_args_list)
+    assert all(
+        call.args[1:] == case.split.await_args.args[1:]
+        for call in case.split.await_args_list
+    )
