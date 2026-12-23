@@ -1,14 +1,18 @@
 # Funded Agents and Pay-Per-Use Services
 
-**How much freedom would you give an AI assistant with a research budget?**
+## Fund the agent. Keep the authority.
 
-Imagine asking an assistant to compare dozens of reports. It can buy
-translations from one service and analysis from another. You give it
-100 credits in a separate digital wallet. You keep the keys to your
-organization’s accounts.
+Imagine asking an AI assistant to translate reports and buy analysis.
+You have 100 credits to spend. You can set the same budget in two ways.
 
-**You fund the assistant once. It pays for each service as it goes.**
-When the wallet runs out, the assistant has to ask you for more.
+**Delegated spending** gives the assistant permission to charge your
+account up to 100 credits. You can withdraw that permission to stop
+future charges.
+
+**Funded spending** gives the assistant 100 credits of its own. You can
+send them to a separate wallet or hand the assistant a digital token.
+It can pay anyone who accepts those credits. When they run out, it has
+to ask for more.
 
 [![A delegated agent uses account permissions. A funded agent spends from its own wallet, going from 100 credits to 40 to zero.](assets/funded-agents.png)](assets/funded-agents.png)
 
@@ -57,10 +61,13 @@ fund another round.
 </div>
 </div>
 
-The difference is who controls the next payment. With delegated access,
-an assistant can charge an account within the permissions you set. A
-funded assistant spends from its own wallet. The budget holds as long as
-the assistant has no other way to spend your money or refill the wallet.
+## What if the assistant makes a mistake?
+
+After the translations, the assistant could waste all 40 remaining credits.
+Someone who copies its token could spend them first. You generally can’t
+call those credits back. But the token gives the holder no way to charge
+your account. To keep the allowance fixed, leave automatic top-ups off
+and give the assistant no other way to draw funds.
 
 ## How does the provider get paid?
 
@@ -101,16 +108,30 @@ same number of credits.
 
 ## What works today?
 
-Clear402 already lets a buyer check a price and pay for an answer.
-In a [live trial](milestone-003.md), a person used Clear Brazil credits
-to buy more questions for one model. The funded agent would keep its
-budget in a wallet and choose where to spend it one request at a time.
+In a [live test with two credits](milestone-006.md), an agent bought
+one answer, refreshed its change and used it to buy a second answer.
+It needed no wallet app. The research assignment across two providers
+and the bank payouts described above are still proposals.
 
-The automated purchases and bank payouts in this story are proposals for
-a future pilot.
+## From Funded Agents to Funded Things
 
-What if the assistant holds one ten-credit token and a translation costs
-only one? [Explore the proposal for payment with change](milestone-005.md).
+What if the assistant fits in your pocket? In
+[SmartThing’s Funded Things demonstration](https://smartthing.safebox.dev/milestone-001/),
+a phone sent credits to a small display over Bluetooth. The display could
+then buy answers over Wi-Fi, even after the phone left. It held the
+allowance. The owner kept control of the wallet that funded it.
+
+## Prepaid Intelligence
+
+Imagine buying a pocket translator with **100 credits included**. At one
+credit per translation, a weekend trip with 30 translations leaves 70
+credits for the next trip. The translator checks the price each time it
+asks for help. If the price changes, those 70 credits may buy more or
+fewer translations.
+
+The manufacturer could include that first allowance in the purchase
+price. You decide whether to buy another when it runs low. A month in
+the kitchen drawer costs nothing in translation fees.
 
 [See how payments work](payments.md){ .md-button }
 [Read the design brief](https://github.com/trbouma/clear402/blob/main/docs/004-funded-agents.md)

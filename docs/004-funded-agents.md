@@ -4,26 +4,44 @@
 
 [Visitor overview](../website/milestone-004.md) · [Milestone 003](003-identity-payment-and-compute.md) · [HTTP API and retries](../website/api.md)
 
-**Fund the agent. Pay for the service.**
+**An autonomous system can possess purchasing power without possessing authority over its funder’s account.**
 
-A funded agent holds a budget. A pay-per-use provider quotes a price for
-one unit of work. Together, they let a sponsor allocate funds before the
-agent knows which providers it will need. The agent can leave the rest
-of its budget in its wallet after each purchase.
+## Fund the agent. Keep the authority.
 
-## Give an agent a budget it can hold
+Suppose a foundation gives a research assistant a budget of 100 credits.
+Both arrangements below can enforce that ceiling. The difference is what
+the assistant holds when it starts work.
 
-A sponsor wants a software agent to buy computing services from several
-providers. With delegated access, the sponsor gives the agent permission
-to spend against an account. With a funded agent, the sponsor transfers
-a finite amount of value into a separate wallet. The agent can spend that
-value with any willing provider. To spend more, it must obtain more funds.
+| Question | Delegated spending | Funded spending |
+| --- | --- | --- |
+| What does the sponsor give the agent? | Permission to charge an account under specified rules. | 100 credits transferred to a separate wallet or delivered as a bearer token. |
+| What limits the next purchase? | The account’s authorization rules and remaining spending limit. | The value the agent still holds and the price a provider will accept. |
+| How can the sponsor stop spending? | Revoke permission for future charges. | Withhold further funding. Previously transferred bearer tokens generally remain spendable. |
+| What happens at the limit? | Further charges require renewed or expanded authorization. | The agent must obtain more value to continue buying. |
 
-The two approaches can coexist. A sponsor might fund a wallet with 100
-credits and also restrict each purchase to two credits. The balance limits
-aggregate spending from that wallet. A spending policy controls which
-purchases the agent may make. An ordinary transferable credit carries no
-built-in restriction to compute.
+## An allowance as a security boundary
+
+If the assistant spends 60 credits and someone steals the remaining 40,
+the thief may spend those 40. Possession of the token alone gives them
+no way to withdraw the next 100 from the foundation. This boundary holds
+only if the agent has no automatic refill, credit line or other route to
+the sponsor’s funds.
+
+The allowance limits the sponsor’s exposure to spending. It cannot ensure
+that a purchase serves the mission. A sponsor can also restrict providers
+or cap each request at two credits. Enforce those rules separately.
+An ordinary transferable credit carries no built-in restriction to compute.
+
+## From Funded Agents to Funded Things
+
+A wallet is one way to manage an allowance. In the
+[walletless trial](006-walletless-funded-agents.md), an agent bought two
+answers with two credits, refreshing the change before its second purchase.
+[SmartThing 001 — Funded Things](https://smartthing.safebox.dev/milestone-001/)
+shows the same principle on an ESP32. The phone transfers credits over
+Bluetooth and can leave. The device buys answers over Wi-Fi and keeps the
+change. Even a timer can initiate a purchase without authority to refill
+the device from the owner’s wallet.
 
 ## Offer one service at a time
 
@@ -42,6 +60,27 @@ The sponsor can fund the agent once while providers collect payment
 one request at a time. Switching providers works only if the next
 provider accepts the wallet’s mint and unit. Buying a provider-specific
 pack commits that portion of the budget to its route.
+
+## Prepaid Intelligence
+
+**The customer buys a device. The device buys the services it needs.**
+
+A manufacturer could include a finite allowance of inference credits in
+the price of a pocket translator. The customer prepays once at the shop.
+A provider earns credits as it delivers each translation. Clear402 quotes
+the price per request, and the device keeps any change for the next one.
+
+This lets the manufacturer budget for the initial allowance without
+promising to pay every future inference bill. When the balance falls below
+the next quote, paid requests pause. The owner can add compatible credits
+or leave the device unfunded. No recurring charge is necessary.
+
+The distinction matters on the box. A promise of **100 credits** gives
+the buyer a balance. A promise of **100 translations** requires someone
+to honour that quantity if prices change. A retail pilot should identify
+who backs the credits, where they are accepted and what happens if the
+service closes. The [SmartThing prototype](https://smartthing.safebox.dev/milestone-001/)
+demonstrates payment and replenishment. Retail distribution remains a proposal.
 
 ## A proposed research pilot
 
@@ -141,7 +180,7 @@ demonstrated a person replenishing prepaid requests on a single route.
 Those requests are tied to that offer. An agent’s unspent wallet credits
 remain usable across participating providers until spent.
 
-The autonomous purchasing loop and treasury payout workflow are proposed.
+The multi-provider research assignment and treasury payouts remain proposals.
 A pilot should demonstrate a stop at budget exhaustion, sponsor-approved
 replenishment of the wallet, recovery from an interrupted purchase and recovery
 from an uncertain bank transfer without duplicate payment. In the example,
