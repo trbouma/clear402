@@ -44,8 +44,8 @@ body.reading{max-width:1200px;padding:0 .75rem .5rem;line-height:1.25}
 @media(max-width:520px){nav{gap:.65rem}button{width:100%}.reading #status{display:block;margin:0}}
 @media(max-height:320px) and (orientation:landscape){body.reading{font-size:15px;padding:0 .5rem}.reading header{display:none}.reading #again{margin:0;padding:.3rem .5rem}}
 </style>
-<header><img src="logo.svg" width="34" height="34" alt=""><strong>Clear402</strong>
-<nav aria-label="Main"><a href="/">Chat</a><a href="/rates">Rates</a><a href="https://trbouma.github.io/clear402/api-reference/briefings/">API</a></nav></header>
+<header><img src="/logo.svg" width="34" height="34" alt=""><strong>Clear402</strong>
+<nav aria-label="Main"><a href="/">Chat</a><a href="/rates">Rates</a><!-- variant --><a href="https://trbouma.github.io/clear402/api-reference/briefings/">API</a></nav></header>
 <main>
 <div class="label">Geopolitics · Last 24 hours</div>
 <h1>World Brief</h1><time id="cutoff" hidden></time>
@@ -77,11 +77,12 @@ body.reading{max-width:1200px;padding:0 .75rem .5rem;line-height:1.25}
 <section id="changeBox" hidden><label><strong id="returned"></strong><textarea id="change" rows="2" readonly></textarea></label>
 <div class="row"><button id="copy">Copy change</button><label><input id="saved" type="checkbox" style="width:auto;margin:0"> I saved my change</label></div></section>
 <button id="again" hidden>Review another briefing</button>
+<!-- attribution -->
 </main>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
-const path = '/v1/briefings?route=world-brief', storageKey = 'clear402.world-brief';
+const path = '/v1/briefings?route=__BRIEF_ROUTE__', storageKey = 'clear402.__BRIEF_ROUTE__';
 const random = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), x => x.toString(16).padStart(2,'0')).join('');
 const statusText = text => $('status').textContent = text;
 const date = value => new Date(value).toLocaleString();
@@ -192,7 +193,7 @@ async function checkout(action){
   $('methods').hidden=$('retry').hidden=true;
   const headers={'X-Clear402-Checkout':order.key,'X-Clear402-Show':'1'};
   try{
-    const res=action==='create'?await post('/api/briefings/qr?route=world-brief',{edition_id:order.id},headers):
+    const res=action==='create'?await post('/api/briefings/qr?route=__BRIEF_ROUTE__',{edition_id:order.id},headers):
       action==='retry'?await post('/api/qr/retry',{},headers):await fetch('/api/qr',{headers,cache:'no-store',redirect:'error'});
     if(action==='create' && [400,410,429,503].includes(res.status)){
       sessionStorage.removeItem(storageKey);

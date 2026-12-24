@@ -74,6 +74,9 @@ def rates_handler(routes, describe, preview, paid_stub, briefing=None):
         asset = escape(briefing.friendly_name or briefing.policy.unit)
         page = page.replace("</table>", f'</table><p><a href="briefings">World Brief · Mistral Small 3.2</a> — {briefing.policy.price} {asset} per briefing</p>', 1)
 
+        if briefing.wire:
+            page = page.replace("</table>", f'</table><p><a href="/briefings/gdelt">World Brief · GDELT · Nemotron 3.5 Super VL</a> — 1 {asset} per briefing</p>', 1)
+
     async def rates(request):
         return web.Response(
             text=page,

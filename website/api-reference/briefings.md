@@ -55,6 +55,55 @@ Use one to six comma-separated direct HTTPS feed URLs. Each has an eight-second 
 
 Clear402 selects up to twelve reports, deduplicating by headline or link. It sends short excerpts and source metadata to Mistral Small through OpenRouter. The gateway verifies the response format, length and citation IDs. It cannot establish whether a report is true or every inference follows from it. Check feed permissions, sample coverage and summary quality before offering paid access.
 
+## World Brief · GDELT edition
+
+Use this edition for a quick look at recently observed headlines. It costs
+**one Inference Credit** with the Clear Brazil Inference Credits source.
+The regular World Brief continues to use its configured RSS feeds and
+Mistral Small. Existing SmartThing firmware checks for that model and
+continues to request the regular edition.
+
+Configure World Brief first. Set `CLEAR402_BRIEFING_GDELT=1` and recreate
+the service to add **GDELT edition** to the Briefings page. This option
+defaults to off. Reserve the route name `world-brief-gdelt`. The edition
+inherits the source asset and applicable change limit. The regular
+briefing price override does not change the GDELT price. Keep both routes
+available until outstanding payment and QR recoveries are complete.
+
+Visit `/briefings/gdelt` or check the public offer without payment.
+
+```sh
+curl -i 'https://gateway.example/v1/briefings?route=world-brief-gdelt' \
+  -H 'Content-Type: application/json' -d '{}'
+```
+
+Use the same purchase steps as above with the **GDELT route**, its edition
+ID and its own change quote. The terms endpoint is
+`/api/terms?route=world-brief-gdelt`. OakGate QR is available if enabled.
+The offer identifies `openrouter://nvidia/nemotron-3.5-super-vl:free`,
+`period` of `30m` and `headlines_only` set to true. Free model capacity
+can be limited. Input and output prices are capped at zero. There is no
+automatic switch to a paid model. A generation failure before token
+settlement leaves the token unspent. For an already paid QR order, use
+the offered generation retry after a rate limit. Keep the original
+checkout reference if the order requires review.
+
+The [GDELT Project](https://www.gdeltproject.org/) supplies the
+[Article List feed](https://blog.gdeltproject.org/announcing-the-gdelt-article-list-rss-feed/).
+Clear402 checks the feed on demand, sharing checks for 30 seconds. It
+selects up to 12 distinct headlines from approved publisher domains,
+at most two per publisher. The reader rejects redirects, oversized
+responses and headlines outside the 30-minute discovery window. No
+qualifying headlines means no offer. The model sees headlines, publisher
+domains, observation times and source IDs. Clear402 never follows the
+article links. A headline can refer to an older event, and a short
+summary can miss context or reflect a disputed claim.
+
+Each cited source uses `observed_at` for discovery time. It does not
+establish when a story was written or when an event occurred. Retain
+the response's `attribution` link and credit the GDELT Project when
+displaying or redistributing GDELT data.
+
 ## Daily Mix collections
 
 A CrowPanel can also purchase **64 cards for one credit**. The collection

@@ -186,6 +186,7 @@ def create_app(
     decision_source="",
     decision_model="",
     daily_mix=False,
+    briefing_gdelt=False,
     briefing_source="",
     briefing_feeds="",
     briefing_price="",
@@ -282,6 +283,12 @@ def create_app(
         briefing = briefings.Pilot(
             briefing_source, briefing_feeds, briefing_price, routes, api_routes,
             names or {}, changes, qr,
+        )
+    if briefing_gdelt:
+        if not briefing:
+            raise ValueError("GDELT requires the World Brief source")
+        briefing.wire = briefings.GdeltPilot(
+            briefing_source, briefing_feeds, "1", routes, api_routes, names or {}, changes, qr,
         )
     collection = daily.Daily(briefing, api_routes) if daily_mix else None
     change_assets = {(p.mint, p.unit, p.keyset) for p in changes}
@@ -750,8 +757,10 @@ def create_app(
             if list(request.query.items()) != [("route", collection.route)]:
                 return reply(400, "Select only daily-mix")
             return web.json_response(collection.terms())
-        if briefing and request.query.get("route") == briefing.route:
-            return briefing.terms(request)
+        if briefing:
+            for service in briefing.variants():
+                if request.query.get("route") == service.route:
+                    return service.terms(request)
         if pilot and request.query.get("route") == pilot.route:
             return pilot.terms(request)
         # Never expose sat bearer offers as browser, prepaid or QR routes.
@@ -855,7 +864,7 @@ def create_app(
             wallet,
             wallet_lock,
             cipher,
-            routes | {briefing.policy: briefing.model} if briefing and qr else routes,
+            routes | {b.policy: b.model for b in briefing.variants()} if briefing and qr else routes,
             qr_infer,
             paid_stub,
             lightning_mint,
@@ -962,6 +971,7 @@ async def startup():
         change_limits=os.getenv("CLEAR402_CHANGE_LIMITS", ""),
         change_secret=secret,
         daily_mix=os.getenv("CLEAR402_DAILY_MIX") == "1",
+        briefing_gdelt=os.getenv("CLEAR402_BRIEFING_GDELT") == "1",
         briefing_source=os.getenv("CLEAR402_BRIEFING_SOURCE", "").strip(),
         briefing_feeds=os.getenv("CLEAR402_BRIEFING_FEEDS", "").strip(),
         briefing_price=os.getenv("CLEAR402_BRIEFING_PRICE", "").strip(),

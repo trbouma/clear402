@@ -11,6 +11,12 @@ receiving wallet. The Chat Completions API also supports opt-in
 
 [012 · Pay-Per-Briefing Intelligence Services](docs/012-pay-per-briefing-intelligence-services.md) — The [opt-in World Brief pilot](website/api-reference/briefings.md) uses RSS and Mistral Small. Pay on `/briefings` with Clear tokens or OakGate QR. [Follow SmartThing’s scheduled and on-demand purchases](website/milestone-012.md).
 
+The optional [GDELT edition](website/api-reference/briefings.md#world-brief-gdelt-edition)
+summarizes recent headlines with free-tier NVIDIA Nemotron through OpenRouter.
+It costs one credit and has a separate offer and recovery path. Enable it
+alongside World Brief with `CLEAR402_BRIEFING_GDELT=1`.
+
+
 [011 · Pay-Per-Decision Inference Services](docs/011-pay-per-decision-inference-services.md) — The [decision API](website/api-reference/decisions.md) handled a live DeepSeek assessment through Numes. One Clear Brazil Inference Credit paid for the decision and one returned to OakGate.
 
 [010 · The OakGate to Clear402 Funded Agent Round Trip](docs/010-oakgate-clear402-funded-agent-round-trip.md) — Two Inference Credits funded one Mistral answer. The sponsor redeemed the remaining credit in the original OakGate wallet.

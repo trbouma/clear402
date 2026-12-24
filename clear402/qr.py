@@ -13,7 +13,7 @@ import qrcode
 from acorn.payment_request import decode_payment_request
 from aiohttp import ClientConnectorError, web
 
-from . import briefings, conversation, prepaid
+from . import briefings, conversation, gdelt, prepaid
 from . import lightning as ln
 from .routes import MAX_SATS
 from .settlement import matches
@@ -511,7 +511,9 @@ class Checkout:
                     if isinstance(prompt, dict) and "briefing" in prompt:
                         # Only a server-prepared encrypted order can select this path.
                         policy, _ = prepaid.unpack(row)
-                        if policy.route_id != briefings.ROUTE or row["model"] != briefings.MODEL:
+                        route = prompt["briefing"].get("route", briefings.ROUTE)
+                        expected = {briefings.ROUTE: briefings.MODEL, gdelt.ROUTE: gdelt.MODEL}
+                        if policy.route_id != route or route not in expected or row["model"] != expected[route]:
                             raise ValueError
                         answer = await briefings.generate(prompt["briefing"])
                     else:
@@ -523,7 +525,7 @@ class Checkout:
                 if not isinstance(answer, str) or not answer.strip():
                     raise ValueError
                 encoded = self.seal("answer:" + key, answer)
-            except ClientConnectorError:
+            except (ClientConnectorError, gdelt.RateLimited):
                 with db:
                     db.execute("UPDATE qr_orders SET state='retry' WHERE id=?", (key,))
             except Exception:  # noqa: BLE001 - Do not replay ambiguous model failures.

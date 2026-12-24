@@ -16,7 +16,7 @@ from test_qr import payment, relay, status, ticket
 from test_service import headers, wallet
 
 from clear402 import briefings as b
-from clear402 import change, create_app, hosted
+from clear402 import change, create_app, gdelt, hosted
 from clear402.qr import Checkout
 from clear402.settlement import receiver_cipher
 
@@ -57,7 +57,14 @@ def pilot(tmp_path, monkeypatch):
         P.mint, P.unit, P.keyset, 2, 1, 1, "proof", "history", CHANGE
     )
 
-    def start(source=INFERENCE.route_id, feeds=FEED, price="", receiver=None, daily_mix=False):
+    def start(
+        source=INFERENCE.route_id,
+        feeds=FEED,
+        price="",
+        receiver=None,
+        daily_mix=False,
+        gdelt=False,
+    ):
         app = create_app(
             INFERENCE,
             receiver or w,
@@ -69,6 +76,7 @@ def pilot(tmp_path, monkeypatch):
             change_limits="" if receiver else "inference-mistral=10",
             change_secret="test",
             daily_mix=daily_mix,
+            briefing_gdelt=gdelt,
             briefing_source=source,
             briefing_feeds=feeds,
             briefing_price=price,
@@ -192,7 +200,23 @@ async def test_change(pilot, monkeypatch):
 
 
 @pytest.mark.parametrize("valid", [True, False])
-async def test_paid_qr_restart(pilot, monkeypatch, valid):
+@pytest.mark.parametrize("wire", [False, True])
+async def test_paid_qr_restart(pilot, monkeypatch, valid, wire):
+    if wire:
+        monkeypatch.setattr(
+            gdelt,
+            "collect",
+            AsyncMock(
+                return_value=[
+                    {
+                        "publisher": "bbc.com",
+                        "observed_at": b.utc(time.time()),
+                        "title": "Peace talks resume in the Baltic",
+                        "id": "s1",
+                    }
+                ]
+            ),
+        )
     start, _ = pilot
     w = Acorn(
         nsec=Keys().private_key_bech32(),
@@ -210,12 +234,18 @@ async def test_paid_qr_restart(pilot, monkeypatch, valid):
     monkeypatch.setattr(
         b, "summarize", AsyncMock(return_value=ANSWER if valid else {"items": []})
     )
-    async with start(receiver=w) as c:
+    async with start(receiver=w, gdelt=wire) as c:
         q = c.app.cleanup_ctx[-1].__self__
-        data = await offer(c)
+        data = (
+            await (await c.post(PATH + "-gdelt", json={})).json()
+            if wire
+            else await offer(c)
+        )
         assert data["qr"]
         body = {"edition_id": data["edition_id"]}
-        order = await (await c.post(QR, json=body, headers=ticket)).json()
+        order = await (
+            await c.post(QR + "-gdelt" if wire else QR, json=body, headers=ticket)
+        ).json()
         assert order["matrix"] and order["edition_id"] == body["edition_id"]
         assert not await q.dispatch()
         b.summarize.assert_not_called()
@@ -223,8 +253,13 @@ async def test_paid_qr_restart(pilot, monkeypatch, valid):
         await q.collect()
         await q.collect()
         assert (await status(c))["state"] == "paid"
-    async with start(receiver=w) as c:
+    async with start(receiver=w, gdelt=wire) as c:
         q = c.app.cleanup_ctx[-1].__self__
+        if wire and valid:
+            b.summarize.side_effect = [gdelt.RateLimited(), ANSWER]
+            await q.dispatch()
+            assert (await status(c))["state"] == "retry"
+            await c.post("/api/qr/retry", headers=ticket, json={})
         await q.dispatch()
         result = await status(c)
         if valid:
@@ -232,7 +267,9 @@ async def test_paid_qr_restart(pilot, monkeypatch, valid):
         else:
             assert result["state"] == "review"
         assert not await q.dispatch()
-        b.summarize.assert_awaited_once()
+        assert b.summarize.await_count == (2 if wire and valid else 1)
+        if wire:
+            assert b.summarize.call_args.kwargs["wire"]
 
 
 async def test_bounded_rss_download():

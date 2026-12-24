@@ -16,7 +16,7 @@ from aiohttp import ClientError, ClientSession, ClientTimeout, web
 from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
 
-from . import change, completions, hosted
+from . import change, completions, gdelt, hosted
 from .decisions import canonical, strict_json
 
 MODEL = "openrouter://mistralai/mistral-small-3.2-24b-instruct"
@@ -165,11 +165,21 @@ async def collect(feeds, now):
     return reports
 
 
-async def summarize(reports, *, shorten=False):
+async def summarize(reports, *, shorten=False, wire=False):
     headers, limit = hosted.settings("openrouter")
-    model = MODEL.split("://")[1]
+    model = (gdelt.MODEL if wire else MODEL).split("://")[1]
     # Only bounded source material goes upstream, never URLs, tokens or checkout data.
     instructions = SYSTEM
+    if wire:
+        instructions += (
+            "\nThese are GDELT headlines only. observed_at is discovery time, not event time. "
+            "Summarize only explicit headline facts, in English. Never infer details of an unseen article. "
+            "For analysis identify a concrete uncertainty or what to watch. "
+            "Use plain ASCII. Return JSON without Markdown fences. "
+            "Pick only the top one or two developments. Keep region under 12 characters. "
+            "Limit each development and analysis to six words and 42 characters each. "
+            "Example length: Talks resume Friday."
+        )
     if shorten:
         instructions += "\nUse only the top development. Limit each line to six words and 42 characters."
     context = [{k: v for k, v in row.items() if k != "url"} for row in reports]
@@ -184,6 +194,12 @@ async def summarize(reports, *, shorten=False):
             {"role": "user", "content": canonical(context)},
         ],
     }
+    if wire:
+        body["reasoning"] = {"enabled": False}
+        body["provider"] = {
+            "max_price": {"prompt": 0, "completion": 0},
+            "require_parameters": True,
+        }
     async with (
         ClientSession(timeout=ClientTimeout(total=45)) as client,
         client.post(
@@ -193,6 +209,8 @@ async def summarize(reports, *, shorten=False):
             allow_redirects=False,
         ) as response,
     ):
+        if wire and response.status == 429:
+            raise gdelt.RateLimited
         if response.status != 200:
             raise ValueError
         result = await response.json()
@@ -200,7 +218,9 @@ async def summarize(reports, *, shorten=False):
     msg = choice["message"]
     if (
         result.get("error")
-        or result.get("model") != model
+        or result.get("model")
+        not in ({model, model.removesuffix(":free")} if wire else {model})
+        or (wire and result.get("usage", {}).get("cost", 0) != 0)
         or choice.get("error")
         or choice["finish_reason"] != "stop"
         or msg["role"] != "assistant"
@@ -265,10 +285,16 @@ def validate(value, reports):
     return [
         {
             "id": row["id"],
-            "publisher": PUBLISHERS.get(
+            "publisher": row["publisher"]
+            if "observed_at" in row
+            else PUBLISHERS.get(
                 row["publisher"], row["publisher"].removeprefix("www.").split(".")[0]
             ),
-            "published_at": row["published_at"],
+            **(
+                {"observed_at": row["observed_at"]}
+                if "observed_at" in row
+                else {"published_at": row["published_at"]}
+            ),
         }
         for row in reports
         if row["id"] in cited
@@ -277,21 +303,24 @@ def validate(value, reports):
 
 async def generate(edition):
     reports = edition["reports"]
-    value = await summarize(reports)
+    wire = edition.get("route") == gdelt.ROUTE
+    options = {"wire": True} if wire else {}
+    value = await summarize(reports, **options)
     try:
         sources = validate(value, reports)
     except TooLong:
         # Never truncate a qualification or a number to make the copy fit.
-        value = await summarize(reports, shorten=True)
+        value = await summarize(reports, shorten=True, **options)
         sources = validate(value, reports)
     result = canonical(
         {
             "edition_id": edition["edition_id"],
             "cutoff": edition["cutoff"],
-            "period": "24h",
+            "period": "30m" if wire else "24h",
             "items": value["items"],
             "sources": sources,
-            "model": MODEL,
+            "model": gdelt.MODEL if wire else MODEL,
+            **({"attribution": gdelt.CREDIT} if wire else {}),
         }
     )
     result.encode()
@@ -301,6 +330,7 @@ async def generate(edition):
 class Pilot:
     model = MODEL
     route = ROUTE
+    wire = None
     # Settlement hashes include this original dictionary. Keep old receipts replayable.
     capability: ClassVar[dict] = {
         "operation": "briefings",
@@ -313,9 +343,9 @@ class Pilot:
         base = next(
             (p for p in routes if p.route_id == source and routes[p] == MODEL), None
         )
-        if not base or any(p.route_id == ROUTE for p in api_routes):
+        if not base or any(p.route_id == self.route for p in api_routes):
             raise ValueError(
-                "Select a named Mistral Small 3.2 OpenRouter route and reserve world-brief"
+                "Select a named Mistral Small 3.2 OpenRouter route and reserve the briefing route"
             )
         self.feeds = tuple(
             dict.fromkeys(u.strip() for u in feeds.split(",") if u.strip())
@@ -325,7 +355,7 @@ class Pilot:
         hosted.settings("openrouter")
         self.policy = replace(
             base,
-            route_id=ROUTE,
+            route_id=self.route,
             price=int(price) if price else base.price,
             lightning_sats=None,
         )
@@ -335,7 +365,7 @@ class Pilot:
         if base in changes and changes[base].limit > self.policy.price:
             offer = changes[base]
             self.changes[self.policy] = change.Offer.build(
-                self.policy, MODEL, offer.limit, offer.journal
+                self.policy, self.model, offer.limit, offer.journal
             )
         self.lock = asyncio.Lock()
         self.editions = {}
@@ -348,8 +378,8 @@ class Pilot:
             self.capability,
             max_words=MAX_WORDS,
             max_line_chars=LINE_WIDTH,
-            route_id=ROUTE,
-            model=MODEL,
+            route_id=self.route,
+            model=self.model,
             friendly_name=self.friendly_name,
             price=p.price,
             mint=p.mint,
@@ -364,6 +394,9 @@ class Pilot:
             info["change"] = self.changes[p].describe()
         return info
 
+    def variants(self):
+        return (self, self.wire) if self.wire else (self,)
+
     def models(self):
         return web.json_response(
             {
@@ -371,17 +404,18 @@ class Pilot:
                 "data": [
                     {
                         "object": "model",
-                        "id": MODEL,
+                        "id": service.model,
                         "created": 0,
                         "owned_by": "clear402",
-                        "clear402": [self.describe()],
+                        "clear402": [service.describe()],
                     }
+                    for service in self.variants()
                 ],
             }
         )
 
     def terms(self, request):
-        if list(request.query.items()) != [("route", ROUTE)]:
+        if list(request.query.items()) != [("route", self.route)]:
             return completions.error(
                 400, "Use only the briefing route.", "invalid_route"
             )
@@ -403,7 +437,11 @@ class Pilot:
                 return self.editions[self.current]
             self.current = None
             self.next_fetch = now + 30
-            reports = await collect(self.feeds, now)
+            reports = (
+                await gdelt.collect(now)
+                if self.route == gdelt.ROUTE
+                else await collect(self.feeds, now)
+            )
             if not reports:
                 raise Unavailable
             key = change.digest(self.describe(), now, reports)
@@ -413,6 +451,8 @@ class Pilot:
                 "expires": now + TTL,
                 "reports": reports,
             }
+            if self.route == gdelt.ROUTE:
+                edition["route"] = self.route
             self.editions[key] = edition
             self.current = key
             return edition
@@ -435,8 +475,32 @@ class Pilot:
 
     def register(self, app, charge, checkout):
         async def page(request):
+            html = Path(__file__).with_name("briefings.html").read_text()
+            selected = self.wire if request.path == "/briefings/gdelt" else self
+            html = html.replace("__BRIEF_ROUTE__", selected.route)
+            if request.path == "/briefings/gdelt":
+                html = (
+                    html.replace("<title>World Brief", "<title>World Brief · GDELT")
+                    .replace("Mistral Small", "Nemotron 3.5 Super VL (free tier)")
+                    .replace(
+                        "Geopolitics · Last 24 hours",
+                        "Geopolitics · Headlines seen in the last 30 minutes",
+                    )
+                    .replace("<h1>World Brief", "<h1>World Brief · GDELT")
+                    .replace(
+                        "<!-- variant -->", '<a href="/briefings">Standard edition</a>'
+                    )
+                    .replace(
+                        "<!-- attribution -->",
+                        f'<small>Headline discovery by <a href="{gdelt.CREDIT}">The GDELT Project</a>. AI summary of headlines only.</small>',
+                    )
+                )
+            elif self.wire:
+                html = html.replace(
+                    "<!-- variant -->", '<a href="/briefings/gdelt">GDELT edition</a>'
+                )
             return web.Response(
-                text=Path(__file__).with_name("briefings.html").read_text(),
+                text=html,
                 content_type="text/html",
                 headers={
                     "Referrer-Policy": "no-referrer",
@@ -445,7 +509,12 @@ class Pilot:
             )
 
         async def purchase(request):
-            if list(request.query.items()) != [("route", ROUTE)]:
+            service = (
+                self.wire
+                if self.wire and request.query.get("route") == self.wire.route
+                else self
+            )
+            if list(request.query.items()) != [("route", service.route)]:
                 return completions.error(400, "Select world-brief.", "invalid_route")
             try:
                 data = await request.json(loads=strict_json)
@@ -455,21 +524,21 @@ class Pilot:
             is_qr = request.path == "/api/briefings/qr"
             if not paid and not is_qr and data == {}:
                 try:
-                    edition = await self.review()
+                    edition = await service.review()
                 except Unavailable:
                     return completions.error(
                         503, "No current reports. No payment requested.", "no_reports"
                     )
                 return web.json_response(
                     {
-                        **self.describe(),
+                        **service.describe(),
                         "edition_id": edition["edition_id"],
                         "cutoff": edition["cutoff"],
                         "expires": utc(edition["expires"]),
                         "reports": len(edition["reports"]),
                     },
                     status=402,
-                    headers={"X-Cashu": self.policy.challenge()},
+                    headers={"X-Cashu": service.policy.challenge()},
                 )
             if (
                 not isinstance(data, dict)
@@ -487,16 +556,16 @@ class Pilot:
                 from .qr import checkout_key
 
                 try:
-                    edition = self.lookup(key)
+                    edition = service.lookup(key)
                 except Unavailable:
                     return completions.error(
                         410, "Review a fresh edition.", "expired_edition"
                     )
                 return await checkout.reserve(
                     checkout_key(request),
-                    self.policy,
+                    service.policy,
                     {"briefing": edition},
-                    MODEL,
+                    service.model,
                     None,
                     lightning=False,
                 )
@@ -506,16 +575,30 @@ class Pilot:
                 )
             return await completions.purchase(
                 request,
-                self.policy,
-                MODEL,
+                service.policy,
+                service.model,
                 key,
                 (),
-                self.changes,
+                service.changes,
                 charge,
-                decision=self,
+                decision=service,
             )
 
+        if self.wire:
+            app.router.add_get("/briefings/gdelt", page)
         app.router.add_get("/briefings", page)
         app.router.add_post("/v1/briefings", purchase)
         if self.qr:
             app.router.add_post("/api/briefings/qr", purchase)
+
+
+class GdeltPilot(Pilot):
+    model = gdelt.MODEL
+    route = gdelt.ROUTE
+    capability: ClassVar[dict] = {
+        "operation": "briefings",
+        "version": 1,
+        "period": "30m",
+        "attribution": gdelt.CREDIT,
+        "headlines_only": True,
+    }
