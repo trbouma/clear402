@@ -54,3 +54,41 @@ Leave the source blank to disable the pilot. A blank price inherits the source r
 Use one to six comma-separated direct HTTPS feed URLs. Each has an eight-second timeout and a 512 KiB limit. Redirects, compressed responses, missing or undated articles, future dates and reports older than the 24-hour window are excluded. One qualifying report suffices even if other feeds fail. Feed checks are shared for 30 seconds. Offers live in one gateway process for five minutes. After a restart, review again before starting a new purchase.
 
 Clear402 selects up to twelve reports, deduplicating by headline or link. It sends short excerpts and source metadata to Mistral Small through OpenRouter. The gateway verifies the response format, length and citation IDs. It cannot establish whether a report is true or every inference follows from it. Check feed permissions, sample coverage and summary quality before offering paid access.
+
+## Daily Mix collections
+
+A CrowPanel can also purchase **64 cards for one credit**. The collection
+contains 16 historical facts, 16 words of encouragement, 16 attributed poetry
+excerpts and 16 household tips. Clear402 selects and orders them from an
+editorial catalogue of 160 entries. Consecutive UTC dates have no cards in
+common. Cards can recur on later dates. The service uses no inference call,
+RSS request or customer prompt for this product.
+
+Enable World Brief with the Inference Credits route and change support,
+then set `CLEAR402_DAILY_MIX=1` and recreate Clear402. This option defaults
+to off. It uses the World Brief asset, a separate change quote and a fixed
+one-credit price. Changing the World Brief price leaves this price unchanged.
+Check the offer before enabling automatic purchases on devices.
+
+```sh
+curl -i 'https://gateway.example/v1/collections?route=daily-mix' \
+  -H 'Content-Type: application/json' -d '{}'
+```
+
+The unpaid **402** includes the challenge, asset, price, UTC `date`,
+`edition_id`, `per_category`, version and product identifier
+`clear402://daily-mix-v1`. Use the same endpoint with the reviewed
+`{"edition_id":"<id>"}`, `X-Cashu`, private `Idempotency-Key` and this
+collection's `X-Clear402-Change` quote for an overpayment. Exact payments
+omit the change header. Only Clear tokens are supported.
+
+A settled **200** includes `cards` in the four groups above. Each ASCII
+string uses `|` between display lines. Poetry adds a third field for the
+author and title. A single-line excerpt has an empty second field.
+Verify the edition, date, settlement and any change before committing the
+new balance. Keep the exact original request and quote for recovery.
+`GET /api/terms?route=daily-mix` exposes the current terms without selecting
+a new date. Retries of a completed purchase retrieve its original cards and
+change after midnight. A new payment for an expired edition is refused.
+The device enforces the daily spending limit. A different payment key and
+new funds constitute a separate purchase.

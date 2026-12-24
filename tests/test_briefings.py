@@ -57,7 +57,7 @@ def pilot(tmp_path, monkeypatch):
         P.mint, P.unit, P.keyset, 2, 1, 1, "proof", "history", CHANGE
     )
 
-    def start(source=INFERENCE.route_id, feeds=FEED, price="", receiver=None):
+    def start(source=INFERENCE.route_id, feeds=FEED, price="", receiver=None, daily_mix=False):
         app = create_app(
             INFERENCE,
             receiver or w,
@@ -68,6 +68,7 @@ def pilot(tmp_path, monkeypatch):
             early=True,
             change_limits="" if receiver else "inference-mistral=10",
             change_secret="test",
+            daily_mix=daily_mix,
             briefing_source=source,
             briefing_feeds=feeds,
             briefing_price=price,

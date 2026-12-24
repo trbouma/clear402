@@ -19,6 +19,7 @@ from . import (
     change,
     completions,
     conversation,
+    daily,
     decisions,
     hosted,
     prepaid,
@@ -184,6 +185,7 @@ def create_app(
     change_secret=None,
     decision_source="",
     decision_model="",
+    daily_mix=False,
     briefing_source="",
     briefing_feeds="",
     briefing_price="",
@@ -281,6 +283,7 @@ def create_app(
             briefing_source, briefing_feeds, briefing_price, routes, api_routes,
             names or {}, changes, qr,
         )
+    collection = daily.Daily(briefing, api_routes) if daily_mix else None
     change_assets = {(p.mint, p.unit, p.keyset) for p in changes}
 
     def delivered(db, operation, result):
@@ -743,6 +746,10 @@ def create_app(
         }
 
     async def terms(request):
+        if collection and request.query.get("route") == collection.route:
+            if list(request.query.items()) != [("route", collection.route)]:
+                return reply(400, "Select only daily-mix")
+            return web.json_response(collection.terms())
         if briefing and request.query.get("route") == briefing.route:
             return briefing.terms(request)
         if pilot and request.query.get("route") == pilot.route:
@@ -898,6 +905,8 @@ def create_app(
             pilot.register(app, charge)
         if briefing:
             briefing.register(app, charge, checkout)
+        if collection:
+            collection.register(app, charge)
     app.router.add_get("/api/free", free)
     app.router.add_get("/api/paid", paid, allow_head=False)
     return app
@@ -952,6 +961,7 @@ async def startup():
         cashu_sats=cashu_sats,
         change_limits=os.getenv("CLEAR402_CHANGE_LIMITS", ""),
         change_secret=secret,
+        daily_mix=os.getenv("CLEAR402_DAILY_MIX") == "1",
         briefing_source=os.getenv("CLEAR402_BRIEFING_SOURCE", "").strip(),
         briefing_feeds=os.getenv("CLEAR402_BRIEFING_FEEDS", "").strip(),
         briefing_price=os.getenv("CLEAR402_BRIEFING_PRICE", "").strip(),
