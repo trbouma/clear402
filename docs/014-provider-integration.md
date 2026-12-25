@@ -22,6 +22,35 @@ This proposal assumes an existing inference service. The provider can
 connect its own model servers or use an upstream service that permits
 resale. Confirm the commercial terms before distributing credits.
 
+## Sell in bulk without provisioning a key for every recipient
+
+A manufacturer prepays for 10,000 credits. Its dealer can distribute them
+across 1,000 devices in ten-credit allowances before anyone knows who
+will buy each device. The provider collects one wholesale payment and
+owes service against the outstanding credits. No buyer list or device
+key registry is required for this payment flow.
+
+The distinction matters even for providers that already sell prepaid API
+balances. A dealer can distribute credits without gaining authority to
+draw on the provider’s inference account. It can sell a refill without
+requesting a new API key, raising a quota or routing each inference call
+through its own servers.
+
+| Responsibility | Provider-operated pilot |
+| --- | --- |
+| Provider | Define the service, collect wholesale payment, authorize issuance through the treasurer, protect gateway credentials, verify settlement and enforce service and abuse limits. |
+| Distribution partner | Divide the batch into distinct tokens, deliver them securely, handle retail sales and refills, and provide first-line support. |
+| Device or harness | Protect the current token, persist a pending purchase before sending it and save change securely before the next call. |
+
+**Test the loss scenario.** Give two test devices separate allowances.
+After one spends its token, check that replaying a copied token as a new
+purchase cannot buy a second answer. Confirm the other device can still
+spend its own allowance. A thief who spends first can take the entire
+exposed token. Keep bulk inventory out of firmware, protect the refill
+channel separately and agree on replacement terms before launch.
+Where customers need individual revocation or user-level audit trails,
+retain account-based access or add those controls separately.
+
 ## Decide who operates the checkout
 
 | Decision | Provider operates Clear402 | Distributor operates Clear402 |

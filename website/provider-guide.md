@@ -1,39 +1,49 @@
 ---
 title: Sell prepaid inference alongside API access
-description: How inference providers and neoclouds can offer prepaid answers alongside metered API access.
+description: Pre-sell inference credits to a dealer and let them distribute access without issuing an API key to every buyer, agent or device.
 ---
 
 # Sell prepaid inference alongside API access
 
-**One customer buys 100 answers. A hundred people can use them.**
+**Get paid upfront. Let partners handle distribution. Keep your API keys private.**
 
-Imagine a college buying a pack of 100 short answers for a workshop.
-It gives ten students ten credits each. One student asks a question
-directly. Another gives a research agent three credits to prepare a
-report. A third loads a credit onto a classroom display.
-
-The college handles purchasing once. Students can use the provider’s
-prepaid endpoint without registering with that provider. The college
-never shares its API key. The provider gains a way to sell small amounts
-of inference through institutions, dealers and device makers.
+A device maker orders 10,000 inference credits for 1,000 devices. You
+collect one wholesale payment before the first device ships. The maker
+loads each device with its own ten-credit token and sells refills through
+its retail partners. You can serve the first request from every device
+without creating 1,000 accounts or putting a reusable API key in firmware.
 
 [Read the provider integration plan](https://github.com/trbouma/clear402/blob/main/docs/014-provider-integration.md){ .md-button .md-button--primary }
 
-## What changes for an inference provider?
+## What do you gain over provisioning API keys?
 
-Suppose your customers already use API keys and pay for the input and
-output tokens they consume. You can keep that service and offer a second
-option for customers who want to know the price of an answer in advance.
+An API account can already be prepaid. The extra benefit is that your
+partner can divide and distribute the purchasing power independently.
+You agree on a price and service limits with one buyer. That buyer decides
+who gets credits, how many they receive and when to replenish them.
 
-| | Existing metered API | Proposed prepaid offering |
+| Provider task | With individually provisioned API keys | With prepaid credit packs |
 | --- | --- | --- |
-| Who buys? | An account holder | A sponsor, dealer or end user buys a pack |
-| What does the caller present? | A reusable API key | A spendable Cashu token in an accepted credit |
-| What is priced? | Input and output tokens | A complete answer within published limits |
-| Where is the remaining value? | In the provider account | With the holder, as a replacement token when change is due |
+| Make the sale | Set up accounts or key allocations for recipients. | Sell a batch to a dealer, sponsor or manufacturer before recipients are known. |
+| Reach customers | Arrange secure key delivery or support a partner’s proxy. | The partner handles retail checkout, token delivery and first-line support. |
+| Limit spending | Configure quotas and monitor usage against an account. | Each holder can spend the credits they receive. Further purchases require more funds. |
+| Handle a lost device | Identify and revoke its key, then provision a replacement. | No provider key needs replacing. A copied token can expose the device’s remaining allowance. |
+| Sell more service | Adjust the account balance or spending authorization. | The partner sells a refill through its existing channels. The device keeps the same software. |
 
-The provider can still meter every request internally. Its product team
-decides which models and answer lengths it can offer at a fixed price.
+**What happens if someone copies a token?** A thief who spends a fresh
+ten-credit token first can take all ten credits. The token gives them no
+access to the other 999 devices’ balances, the dealer’s account or future
+refills. This assumes the maker loads a distinct token on each device
+and protects the refill channel. Bearer credits need secure delivery and
+storage, and a lost token may be unrecoverable.
+
+The provider still protects its gateway, service credentials and receiving
+wallet, checks payments, limits abuse and delivers the prepaid service.
+The dealer takes on distribution without ever receiving the provider’s
+inference key.
+
+You can keep metering every request internally and choose which models
+and answer lengths to offer at a fixed price.
 
 !!! note "Proposed pilot"
     Clear402 has handled paid requests with locally hosted models and
@@ -41,6 +51,10 @@ decides which models and answer lengths it can offer at a fixed price.
     illustrate how a provider could package those capabilities.
 
 ## Follow ten credits through one request
+
+The same model works for a college workshop. The college buys 100
+credits and gives ten students ten credits each. Here is how one student
+buys a short answer.
 
 1. **Choose.** The student’s app finds an offer for one short answer at one credit. It checks the model, mint and price before sending value.
 2. **Pay.** The app supplies a ten-credit token. The provider’s gateway checks the payment and sends the question to its inference service. The model never needs the student’s payment token.

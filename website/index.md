@@ -21,8 +21,8 @@ title: Clear402
 ## For inference providers
 
 [Sell prepaid intelligence alongside API access](provider-guide.md).
-See how a neocloud could sell a pack of 100 answers to one sponsor and
-let people, agents and devices spend the credits.
+See how a neocloud could pre-sell 10,000 credits to one manufacturer
+without provisioning API keys for 1,000 devices.
 
 ## From one account to none
 
