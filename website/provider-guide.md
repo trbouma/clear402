@@ -1,6 +1,6 @@
 ---
 title: Sell prepaid inference alongside API access
-description: A proposed Clear402 pilot for inference providers and neoclouds, using TensorX as a worked example.
+description: How inference providers and neoclouds can offer prepaid answers alongside metered API access.
 ---
 
 # Sell prepaid inference alongside API access
@@ -19,12 +19,11 @@ of inference through institutions, dealers and device makers.
 
 [Read the provider integration plan](https://github.com/trbouma/clear402/blob/main/docs/014-provider-integration.md){ .md-button .md-button--primary }
 
-## What changes for a provider like TensorX?
+## What changes for an inference provider?
 
-[TensorX](https://docs.tensorx.ai/) already lets developers fund an account
-and use a key to access models. Its [billing guide](https://docs.tensorx.ai/billing)
-explains how input and output tokens determine cost. A provider could
-keep that service and add a second way to buy a bounded answer.
+Suppose your customers already use API keys and pay for the input and
+output tokens they consume. You can keep that service and offer a second
+option for customers who want to know the price of an answer in advance.
 
 | | Existing metered API | Proposed prepaid offering |
 | --- | --- | --- |
@@ -37,9 +36,9 @@ The provider can still meter every request internally. Its product team
 decides which models and answer lengths it can offer at a fixed price.
 
 !!! note "Proposed pilot"
-    Clear402 has served paid requests through Ollama, OpenRouter and Numes.
-    TensorX is an example of how another provider could participate.
-    No TensorX integration or commercial arrangement is in place.
+    Clear402 has handled paid requests with locally hosted models and
+    external inference services. The workshop and sample prices
+    illustrate how a provider could package those capabilities.
 
 ## Follow ten credits through one request
 

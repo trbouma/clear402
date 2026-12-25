@@ -4,7 +4,7 @@
 
 !!! info "Optional pilot · disabled by default"
     One Clear payment buys one yes/no assessment. Operators can run Gemma 3 locally through Ollama or use DeepSeek V4.1 Flash through Numes.
-    It does not require a TensorX account. Estimates are uncalibrated.
+    Callers can pay without an account at the inference provider. Estimates are uncalibrated.
 
 ## Try it in the browser
 

@@ -1,6 +1,6 @@
 # 014 — Offering Prepaid Intelligence as an inference provider
 
-**Provider integration proposal · TensorX as a worked example**
+**Pilot proposal for inference providers and neoclouds**
 
 [Product overview](../website/provider-guide.md) · [From one account to none](../website/policy-briefs/accountless-inference.md) · [Clear402 boundary](009-funded-agent-harness-integration-and-autonomous-task-execution.md)
 
@@ -18,9 +18,9 @@ Exclude tools, files, streaming and long conversations from this first offer.
 A three-call assignment costs three credits even when the user sees one
 final report. The harness chooses the work and enforces its budget.
 
-This example describes a potential product. TensorX has not been integrated
-or tested with Clear402. No partnership, resale permission or TensorX
-acceptance of Clear credits is implied.
+This proposal assumes an existing inference service. The provider can
+connect its own model servers or use an upstream service that permits
+resale. Confirm the commercial terms before distributing credits.
 
 ## Decide who operates the checkout
 
@@ -65,7 +65,7 @@ to validate a proof says nothing about the issuer’s ability to redeem it.
 
 ### A price the operator can defend
 
-TensorX describes [account billing by input and output tokens](https://docs.tensorx.ai/billing).
+In this example, the upstream service bills for input and output tokens.
 Clear402 quotes the buyer a fixed amount per request. The operator carries
 the difference. Set a maximum input budget including history and system
 messages and an output ceiling the model actually honors. Apply those
@@ -81,17 +81,15 @@ For illustration only, a dealer pays $8 for 100 credits and sells the
 pack for $10. At one credit per answer the provider collects $0.08 per
 answer at full use. If a bounded call costs at most $0.05, $0.03 remains
 for gateway operations, unsuccessful calls, support and margin. The dealer
-has a $2 gross spread before expenses. These are hypothetical figures,
-not TensorX prices. Check actual metering, including any extra billable
-tokens, before publishing an offer. Model failed and repeated calls too.
+has a $2 gross spread before expenses. Before setting the retail
+price, check how the service meters additional tokens, failed calls and
+retries.
 
-## Map TensorX onto the existing gateway
+## Connect an inference service to Clear402
 
-TensorX documents an [OpenAI-compatible base URL](https://docs.tensorx.ai/),
-[model discovery](https://docs.tensorx.ai/api-reference/models) and
-[chat requests](https://docs.tensorx.ai/api-reference/api-examples).
-Use these as the upstream contract. The public buyer connects only to the
-provider’s prepaid hostname.
+The example below assumes an OpenAI-compatible chat API. If the service
+uses a different protocol, the adapter translates model IDs, requests,
+responses and errors. Buyers use the same prepaid endpoint in either case.
 
 ```text
 Existing customer ── API key ───────────────────────► Metered inference
@@ -104,9 +102,9 @@ Funded client ── token + request ──► Clear402 ── service key ┘
 
 | Boundary | Required work |
 | --- | --- |
-| Provider account | Use a dedicated, spend-limited credential. Query authenticated GET /v1/models and GET /v1/model/info. Pin an available model ID and its capabilities. Verify quota separately from prepaid balance. |
-| Adapter | Extend [hosted.py](../clear402/hosted.py) and [route loading](../clear402/routes.py). Allowlist https://api.tensorx.ai/v1 and the verified model ID format. Add secret injection to Compose and the provider startup checks. Existing adapters cover OpenRouter and Numes. A rate-sheet edit alone cannot add TensorX. |
-| Upstream request | Construct a fresh POST /v1/chat/completions with the provider credential, upstream model ID, bounded messages and streaming disabled. Verify the supported output-limit field. Never forward the buyer’s headers, bearer value, retry key or change quote. Reject redirects, partial output and malformed completions. |
+| Provider account | Use a dedicated, spend-limited credential. Check the provider’s model catalogue or `GET /v1/models` where available. Pin a model ID and verify context limits and supported parameters. Verify quota separately from prepaid balance. |
+| Adapter | Extend [hosted.py](../clear402/hosted.py) and [route loading](../clear402/routes.py). Allowlist the upstream base URL and accepted model ID format. Supply the service credential through the deployment environment and verify configuration at startup. Test the adapter before adding the offer to the rate sheet. |
+| Upstream request | Construct a fresh `POST /v1/chat/completions` with the provider credential, upstream model ID, bounded messages and streaming disabled. Verify the supported output-limit field. Never forward the buyer’s headers, bearer value, retry key or change quote. Reject redirects, partial output and malformed completions. |
 | Gateway | Configure a dedicated receiver, durable receipt database and recovery journal. Start with early replies disabled. Publish the model, provider, price, mint, CMU and keyset together. Enable change only after testing the mint’s zero-fee swap and restore support. |
 | Consumer | A public listing enables discovery. Taskwell must separately approve the provider, model, credit identity, price and tender limit. An existing OpenAI client also needs payment and retry handling. |
 | Operations | Track upstream calls, metered cost, completed payments, outstanding recoveries and latency. Redact credentials, tokens, change, retry secrets and content from logs and traces. |
@@ -119,7 +117,7 @@ in a single pilot request. It does not increase the price.
 
 ```yaml
 rates:
-  - provider: tensorx
+  - provider: "<configured-adapter-id>"
     model: "<verified-upstream-model-id>"
     lightning_sats: null
     prices:
@@ -189,10 +187,9 @@ concurrency, per-source traffic and aggregate spend. Start with a closed
 distribution pilot and a stop switch for new orders that still permits
 recovery. Do not promise exactly-once upstream execution.
 
-**Data handling.** TensorX’s [platform overview](https://docs.tensorx.ai/)
-describes zero data retention. Clear402 stores answers for replay, and
-Taskwell can store reports. Never extend an upstream retention claim to the
-whole product. Use synthetic prompts first. Resolve access controls,
+**Data handling.** Document retention at each step. Even if the inference
+service discards prompts and responses immediately, Clear402 stores
+answers for replay and Taskwell can store reports. Use synthetic prompts first. Resolve access controls,
 encryption, retention, deletion and the recovery window before customer use.
 
 **Operational acceptance.** Use one gateway process for the pilot. Back up

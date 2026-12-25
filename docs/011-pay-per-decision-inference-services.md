@@ -78,10 +78,9 @@ could compare offers before presenting funds. A request outside those limits
 would fail validation before payment or inference. No partial billing or
 per-question surcharge is implied.
 
-The [TensorX decision API](https://docs.tensorx.ai/api-reference/decision-models)
-provides a reference for the question vocabulary and response shape. The
-Clear402 contract below is illustrative. An operator would have to enable
-and test a backend before advertising its capabilities.
+The examples below show how the response depends on the question type.
+Operators should advertise only the question types they have enabled
+and tested with their chosen inference backend.
 
 | Question | Example | What the caller receives |
 | --- | --- | --- |
