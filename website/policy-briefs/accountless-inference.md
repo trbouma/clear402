@@ -22,6 +22,9 @@ paying customer.** The university decides how to obtain the computing
 power. The researcher decides whether the answer is worth the asking
 price.
 
+[Explore a provider pilot](../provider-guide.md) with a wholesale pack,
+a prepaid endpoint and an existing metered inference service.
+
 ## What a single account buys
 
 Opening accounts with five providers can mean five registration processes,

@@ -18,6 +18,12 @@ title: Clear402
 
 </section>
 
+## For inference providers
+
+[Sell prepaid intelligence alongside API access](provider-guide.md).
+See how a neocloud could sell a pack of 100 answers to one sponsor and
+let people, agents and devices spend the credits.
+
 ## From one account to none
 
 A broker lets buyers reach many AI models with one account. What if the

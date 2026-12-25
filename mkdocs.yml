@@ -36,6 +36,7 @@ theme:
 
 nav:
   - Home: index.md
+  - For inference providers: provider-guide.md
   - API reference:
       - Overview: api-reference/overview.md
       - Models and offers: api-reference/models.md
