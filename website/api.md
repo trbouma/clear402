@@ -168,8 +168,18 @@ replays the saved answer and original change. A retry after wallet import
 can therefore return an already spent token.
 
 **Operator setup.** Leave `CLEAR402_CHANGE_LIMITS` empty to disable the
-feature. Configure a comma-separated list of existing named offers such
-as `inference-mistral=1000` and restart. Each limit must exceed its price.
+feature. Set one maximum per route in a comma-separated list and restart.
+Use the route ID for a named offer. For an offer without a route ID, use
+`default:` followed by its full unit. For example, the setting below enables
+two offers when both are configured.
+
+```dotenv
+CLEAR402_CHANGE_LIMITS=inference-mistral=1000,default:cmu-00e2540cd47e5c91=1000
+```
+
+An unnamed offer must be unique for that unit across mints. The prefix only
+applies to configuration. Keep using the model, mint and unit in API requests.
+Each limit must exceed its price. Exact payments need no change header.
 Finish pending purchases first. Changing a limit changes the quote for
 chat, Decisions and World Brief when they share the same offer.
 Use a single gateway process and a dedicated receiving wallet. Confirm

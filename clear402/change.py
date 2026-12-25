@@ -83,12 +83,21 @@ def limits_for(routes, setting):
     limits = {}
     if not setting:
         return limits
-    named = {p.route_id: p for p in routes if p.route_id}
+    # Keep unnamed policies unchanged: route_id participates in retry hashes,
+    # QR orders and prepaid passes. Never apply one limit to multiple mints.
+    selectors = {}
+    for policy in routes:
+        selector = policy.route_id or f"default:{policy.unit}"
+        selectors.setdefault(selector, []).append(policy)
     for item in setting.split(","):
         name, _, amount = item.strip().partition("=")
-        if name not in named or not re.fullmatch("[1-9][0-9]{0,15}", amount):
-            raise ValueError("Expected named-route=maximum in CLEAR402_CHANGE_LIMITS")
-        policy = named[name]
+        if len(selectors.get(name, ())) != 1 or not re.fullmatch(
+            "[1-9][0-9]{0,15}", amount
+        ):
+            raise ValueError(
+                "Expected a unique route=maximum or default:CMU=maximum in CLEAR402_CHANGE_LIMITS"
+            )
+        policy = selectors[name][0]
         if policy in limits or not policy.price < int(amount) <= 2**53 - 1:
             raise ValueError("Expected one change limit above the price per route")
         limits[policy] = int(amount)

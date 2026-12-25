@@ -47,14 +47,14 @@ def case(tmp_path, monkeypatch):
     split = w.accept_clear_payment_with_change
     split.return_value = result
 
-    def start(limits=LIMITS, early=True):
+    def start(limits=LIMITS, early=True, default=OTHER):
         return TestClient(
             TestServer(
                 create_app(
-                    OTHER,
+                    default,
                     w,
                     db,
-                    routes={OTHER: MODEL, INFERENCE: MODEL},
+                    routes={default: MODEL, INFERENCE: MODEL},
                     infer=infer,
                     early=early,
                     cipher=receiver_cipher(SECRET),
@@ -636,3 +636,74 @@ async def test_smartthing_thousand_credit_limit_and_restart(case, monkeypatch):
         call.args[1:] == case.split.await_args.args[1:]
         for call in case.split.await_args_list
     )
+
+
+def test_default_limit_requires_one_unnamed_offer():
+    selector = f"default:{OTHER.unit}=1000"
+    named = replace(OTHER, route_id="alternate")
+    other_mint = replace(OTHER, mint="https://other.example")
+    assert change.limits_for({OTHER: MODEL, named: "other"}, selector) == {OTHER: 1000}
+    for routes, setting in (
+        ([named], selector),
+        ([OTHER, other_mint], selector),
+        ([OTHER], selector + "," + selector),
+        ([OTHER], f"default:{OTHER.unit}=1"),
+    ):
+        with pytest.raises(ValueError):
+            change.limits_for(routes, setting)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("price", [1, 2])
+async def test_unnamed_change_preserves_exact_replay_and_named_quote(
+    case, price, monkeypatch
+):
+    default = replace(OTHER, price=price)
+    selector = f"?unit={default.unit}&mint={default.mint}"
+    path = "/v1/chat/completions" + selector
+    exact = headers("exact", price, u=default.unit)
+    case.w.accept_pending_clear_receipt.return_value.update(
+        unit=default.unit, amount=price
+    )
+    async with case.start(early=False, default=default) as c:
+        named = await offer(c)
+        original = await c.post(path, json=CHAT, headers=exact)
+        assert original.status == 200
+        answer = await original.json()
+    limits = LIMITS + f",default:{default.unit}=1000"
+    async with case.start(limits, early=False, default=default) as c:
+        terms = await (await c.get("/api/terms" + selector)).json()
+        assert "route_id" not in terms and terms["change"]["max_tender"] == 1000
+        models = await (await c.get("/v1/models")).json()
+        first, second = models["data"][0]["clear402"]
+        assert first["change"] == terms["change"]
+        assert second["change"]["quote"] == named[CHANGE]
+        replay = await c.post(path, json=CHAT, headers=exact)
+        assert replay.status == 200 and await replay.json() == answer
+        case.w.accept_pending_clear_receipt.assert_awaited_once()
+        payment = headers("larger", 32, u=default.unit)
+        payment[KEY] = "d" * 64
+        payment[CHANGE] = terms["change"]["quote"]
+        returned = headers("returned", 32 - price, u=default.unit)["X-Cashu"]
+        case.split.return_value = ClearSplitResult(
+            default.mint,
+            default.unit,
+            default.keyset,
+            32,
+            price,
+            32 - price,
+            "proof",
+            "history",
+            returned,
+        )
+        # Model the durable Acorn result that the synthetic wallet does not write.
+        monkeypatch.setattr(change.ClearSplitJournal, "status", lambda *_: "complete")
+        for _ in range(2):
+            response = await c.post(path, json=CHAT, headers=payment)
+            assert response.status == 200
+            result = (await response.json())["payment"]
+            assert result["change_token"] == returned and result["change"] == 32 - price
+        first, retry = case.split.await_args_list
+        assert first.args[1:] == retry.args[1:]
+        assert first.kwargs == retry.kwargs
+        assert case.infer.await_count == 2  # One exact payment and one split.
