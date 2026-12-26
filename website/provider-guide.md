@@ -52,22 +52,27 @@ and answer lengths to offer at a fixed price.
 
 !!! note "Proposed pilot"
     Clear402 has handled paid requests with locally hosted models and
-    external inference services. The workshop and sample prices
+    external inference services. The device example and sample prices
     illustrate how a provider could package those capabilities.
 
 ## Follow ten credits through one request
 
-The same model works for a college workshop. The college buys 100
-credits and gives ten students ten credits each. Here is how one student
-buys a short answer.
+One of the manufacturer’s devices is ready to ask its first question.
+It holds a single ten-credit token. The provider offers an answer for one credit.
 
-1. **Choose.** The student’s app finds an offer for one short answer at one credit. It checks the model, mint and price before sending value.
-2. **Pay.** The app supplies a ten-credit token. The provider’s gateway checks the payment and sends the question to its inference service. The model never needs the student’s payment token.
-3. **Receive.** After settlement, the student receives the answer and a new nine-credit token. The app saves the change for the next question. The original token has been consumed.
+<picture>
+  <source media="(max-width: 640px)" srcset="../assets/provider-change-mobile.svg">
+  <img src="../assets/provider-change.svg" width="100%" alt="A device sends a request with a ten-credit token. The provider charges one credit for inference and returns the answer with a new nine-credit token to the same device.">
+</picture>
+
+1. **Choose.** The device checks the model, mint, price and change terms before sending value.
+2. **Pay.** The device sends its question and the ten-credit token to the gateway. The gateway checks the payment and forwards only the inference request to the model.
+3. **Receive.** After settlement, the device receives the answer and a new nine-credit token. It saves that token for the next purchase. The original token has been consumed.
 4. **Reconcile.** The provider records one credit collected and the actual compute cost. The issuer accounts for the other nine credits still in circulation.
 
-A student could spend the change with another provider if it accepts the
-same credit. A provider can also limit its offer to its own program.
+At the same price, the device can buy nine more answers before it needs
+a refill. It can also spend the change with another provider that accepts
+the same credit.
 
 ## Who pays the provider?
 
