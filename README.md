@@ -5,6 +5,8 @@ It accepts Lightning and Clear Mint Notes through a dedicated Safebox-Acorn
 receiving wallet. The Chat Completions API also supports opt-in
 [Cashu sat payments with change](website/api.md#cashu-sats-with-change). The gateway needs no mint secrets or treasury credentials.
 
+[018 · Funded Software Development](docs/018-funded-software-development.md) — [Give a coding assistant three credits to fix one bug](website/milestone-018.md). A proposed Goose Desktop integration explores task budgets, tool use and recovery.
+
 [017 · An Allowance for AI](docs/017-an-allowance-for-ai.md) — [A nephew builds his first game on a Mac mini](website/milestone-017.md). A family could give a compatible coding assistant a prepaid budget and top it up when needed.
 
 [016 · Clear402 Funding Gateway](docs/016-clear402-funding-gateway.md) — [Follow a 100-credit Taskwell top-up](website/milestone-016.md). The opt-in gateway supports multiple Clear mints and credit types for [funding quotes, claims, token refresh, splitting and proof status](website/api-reference/funding.md).

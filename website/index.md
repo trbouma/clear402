@@ -24,6 +24,12 @@ title: Clear402
 See how a neocloud could pre-sell 10,000 credits to one manufacturer
 without provisioning API keys for 1,000 devices.
 
+## 018 · Funded Software Development
+
+[Can a coding assistant fix a bug on a three-credit budget?](milestone-018.md)
+Follow a proposed Goose Desktop session as a young developer fixes a
+runaway score in his moon lander game.
+
 ## 017 · An Allowance for AI
 
 [Your nephew wants to build games on a Mac mini.](milestone-017.md)
