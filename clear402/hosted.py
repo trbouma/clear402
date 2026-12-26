@@ -11,8 +11,14 @@ from . import conversation
 APIS = {
     "openrouter": "https://openrouter.ai/api/v1",
     "numes": "https://api.numes.ai/api/v1",
+    "numes-btc": "https://api.numes.ai/api/v1",
 }
-NAMES = {"openrouter": "OpenRouter", "numes": "Numes", "ollama": "Ollama"}
+NAMES = {
+    "openrouter": "OpenRouter",
+    "numes": "Numes",
+    "numes-btc": "Numes (BTC)",
+    "ollama": "Ollama",
+}
 
 
 class ProviderUnavailable(ValueError):
@@ -33,24 +39,51 @@ def route_model(provider, model):
         and re.fullmatch(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+(?::[a-zA-Z0-9_-]+)?", model)
     ):
         return provider + "://" + model
-    raise ValueError("Expected ollama, openrouter or numes with a valid model ID")
+    raise ValueError("Expected ollama, openrouter, numes or numes-btc with a valid model ID")
 
 
 def settings(provider):
-    prefix = "CLEAR402_" + provider.upper()
+    prefix = "CLEAR402_" + provider.upper().replace("-", "_")
     key = os.getenv(f"{prefix}_API_KEY", "").strip()
     if not key or not key.isascii() or not key.isprintable() or " " in key:
         raise ValueError(f"Configure {prefix}_API_KEY for hosted routes")
-    limit = int(os.getenv(f"{prefix}_MAX_TOKENS", "384"))
+    if provider == "numes-btc" and key == os.getenv("CLEAR402_NUMES_API_KEY", "").strip():
+        raise ValueError("Configure a separate Numes BTC inference key")
+    default = "1024" if provider == "numes-btc" else "384"
+    limit = int(os.getenv(f"{prefix}_MAX_TOKENS", default))
     if not 1 <= limit <= 8192:
         raise ValueError(f"{prefix}_MAX_TOKENS must be between 1 and 8192")
     return {"Authorization": "Bearer " + key}, limit
+
+
+async def verify_btc_key(headers):
+    """Check the actual billing currency before forwarding any prompt."""
+    async with (
+        ClientSession(timeout=ClientTimeout(total=10)) as client,
+        client.get(
+            APIS["numes-btc"] + "/key", headers=headers, allow_redirects=False
+        ) as response,
+    ):
+        if response.status in (429, 503):
+            raise ProviderUnavailable("Provider busy or rate limited")
+        if response.status != 200:
+            raise ValueError("Numes BTC key check failed")
+        data = (await response.json())["data"]
+        if (
+            not isinstance(data, dict)
+            or data.get("billing_currency") != "BTC"
+            or data.get("disabled") is not False
+            or data.get("is_management_key") is not False
+        ):
+            raise ValueError("Expected an enabled Numes BTC inference key")
 
 
 async def generate(model, message, history):
     provider = provider_for(model)
     api = APIS[provider]
     headers, limit = settings(provider)
+    if provider == "numes-btc":
+        await verify_btc_key(headers)
     async with (
         ClientSession(timeout=ClientTimeout(total=90)) as client,
         client.post(

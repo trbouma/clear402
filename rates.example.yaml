@@ -23,6 +23,16 @@ rates:
   #   lightning_sats: null
   #   prices: {brazil: {price: 1, route_id: brazil-deepseek}}
 
+  # Optional BTC billing at Numes. Enable with the inference credit below.
+  # - provider: numes-btc
+  #   model: "mistralai/mistral-small-24b-instruct-2501"
+  #   lightning_sats: null
+  #   prices: {inference: {price: 1, route_id: inference-numes-mistral-24b}}
+  # - provider: numes-btc
+  #   model: "meta-llama/llama-3.1-8b-instruct"
+  #   lightning_sats: null
+  #   prices: {inference: {price: 1, route_id: inference-numes-llama-8b}}
+
 # Trusted payment identities. The first priced credit sets the default.
 credits:
   compute:
@@ -46,3 +56,7 @@ credits:
     mint: https://brazil-mint.safebox.dev
     unit: cmu-0021d2d6267eec95
     keyset: "01340db02a2c4e5a08056b788f3462898d676e58f7b37c5032c503fb2ccc3fb793"
+  # inference:
+  #   mint: https://brazil-mint.safebox.dev
+  #   unit: cmu-008057f10479383f
+  #   keyset: "01cce3f368fe30d2557424c024ad6f6d5320f7934129c7d6b914fd9e2e5e3354e7"

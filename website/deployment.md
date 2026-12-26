@@ -96,6 +96,32 @@ from terms for the same client checks as OpenRouter. The optional
 `CLEAR402_NUMES_MAX_TOKENS` defaults to 384 (range 1–8192).
 Run the model checks below before accepting payments.
 
+## Numes BTC billing
+
+Numes bills the gateway in BTC according to usage. Taskwell spends one
+Clear Brazil Inference Credit per successful call on either route. The
+customer needs no bitcoin balance or Numes account.
+
+| Model | Route |
+| --- | --- |
+| Mistral Small 24B Instruct (2501) | `inference-numes-mistral-24b` |
+| Llama 3.1 8B Instruct | `inference-numes-llama-8b` |
+
+1. Set `CLEAR402_NUMES_BTC_API_KEY` in the private server `.env`. Keep
+   `CLEAR402_NUMES_API_KEY` unchanged. The BTC routes check for an active
+   BTC inference key before sending a prompt and never fall back to USD.
+   `CLEAR402_NUMES_BTC_MAX_TOKENS` defaults to 1024.
+2. Copy the two commented `numes-btc` entries from `rates.example.yaml`
+   into the active rates list and uncomment them. Reuse the matching
+   `inference` credit identity or add it from the example if absent.
+3. For [payment with change](api.md), append
+   `inference-numes-mistral-24b=1000,inference-numes-llama-8b=1000`
+   to the comma-separated `CLEAR402_CHANGE_LIMITS`. Preserve existing
+   entries and the recovery database. The limit applies to tendered
+   credits. The price stays at one.
+4. Run the catalogue checks below without `--probe` before enabling traffic.
+   A probe sends billable requests.
+
 ## Check the model
 
 For routes using the default provider, start Ollama separately and install the model with `ollama pull gemma3:1b`.

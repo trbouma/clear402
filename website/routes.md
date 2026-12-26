@@ -127,7 +127,7 @@ Keep the previous settings available until pending receipts are reconciled.
 | mint | Exact HTTPS URL without a trailing slash. Loopback HTTP is available for local tests. |
 | unit | Canonical CMU from an active, zero-fee entry in the mint's public keysets. |
 | keyset | Quoted full ID from that same entry. Preserve the leading zero. |
-| provider | Optional. Defaults to `ollama`. Hosted options are [OpenRouter](deployment.md#optional-openrouter-routes) and [Numes](deployment.md#optional-numes-route). |
+| provider | Optional. Defaults to `ollama`. Hosted options are [OpenRouter](deployment.md#optional-openrouter-routes), [Numes](deployment.md#optional-numes-route) and [Numes BTC](deployment.md#numes-btc-billing). |
 | model | Installed Ollama tag or hosted model ID for this route. |
 | price | Positive whole number of units per request. |
 | route_id | Optional unique ID for an additional offer. Use 1–64 lowercase letters, digits, underscores or hyphens. Start with a letter or digit. |

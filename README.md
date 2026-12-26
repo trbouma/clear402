@@ -169,6 +169,10 @@ to `rates.yaml` and set `CLEAR402_ROUTES=./rates.yaml` in the server environment
 The example offers Mistral Small 3.2 24B exclusively for one Clear Brazil
 credit per request from a second mint. Its `lightning_sats: null` setting
 disables sat payments for this model. Each hosted provider needs its own API key.
+[BTC billing through Numes](website/deployment.md#numes-btc-billing) lets
+operators offer Mistral Small 24B and Llama 3.1 8B for one Clear Brazil
+Inference Credit per call. Only the gateway needs the BTC inference key.
+
 The optional [Numes route](website/deployment.md#optional-numes-route)
 offers DeepSeek V4.1 Flash for one Clear Brazil credit per request. The default Docker route list is unchanged.
 See [rate sheet setup](website/routes.md#configure-a-rate-sheet) for pricing,

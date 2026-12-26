@@ -114,3 +114,26 @@ def test_numes_brazil_only_offer(sheet):
     assert offers[offer] == "numes://deepseek/deepseek-v4.1-flash:free"
     assert offer.mint == "https://brazil-mint.safebox.dev"
     assert offer.price == 1 and offer.lightning_sats is None
+
+
+def test_optional_numes_btc_rates(sheet):
+    config, load = sheet
+    original = load()
+    example = (ROOT / "rates.example.yaml").read_text()
+    start = example.index("  # - provider: numes-btc")
+    end = example.index("# Trusted payment identities.")
+    credit = example.index("  # inference:")
+    enabled = (example[:start] + example[start:end].replace("  # ", "  ")
+               + example[end:credit] + example[credit:].replace("  # ", "  "))
+    config.update(yaml.safe_load(enabled))
+    routes = load()
+    assert original.items() <= routes.items()
+    added = routes.keys() - original.keys()
+    assert {p.route_id: routes[p] for p in added} == {
+        "inference-numes-mistral-24b": "numes-btc://mistralai/mistral-small-24b-instruct-2501",
+        "inference-numes-llama-8b": "numes-btc://meta-llama/llama-3.1-8b-instruct",
+    }
+    for p in added:
+        assert p.price == 1 and p.lightning_sats is None
+        assert p.unit == "cmu-008057f10479383f"
+        assert p.mint == "https://brazil-mint.safebox.dev"

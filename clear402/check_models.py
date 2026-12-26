@@ -32,6 +32,8 @@ async def check_models(probe=False):
             continue
         headers, _ = hosted.settings(provider)
         name = hosted.NAMES[provider]
+        if provider == "numes-btc":
+            await hosted.verify_btc_key(headers)
         async with (
             ClientSession(timeout=ClientTimeout(total=10)) as client,
             client.get(
@@ -45,6 +47,7 @@ async def check_models(probe=False):
             available = {
                 provider + "://" + item["id"]
                 for item in (await response.json())["data"]
+                if provider != "numes-btc" or item.get("billing_currency") == "BTC"
             }
         missing = models - available
         if missing:

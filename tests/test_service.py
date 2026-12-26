@@ -909,6 +909,8 @@ async def test_prepaid_token_retries_refill_and_exhaustion(tmp_path, mint_check,
     [
         ("openrouter", "vendor/model"),
         ("numes", "deepseek/deepseek-v4.1-flash:free"),
+        ("numes-btc", "mistralai/mistral-small-24b-instruct-2501"),
+        ("numes-btc", "meta-llama/llama-3.1-8b-instruct"),
     ],
 )
 async def test_hosted_paid_chat(route_file, tmp_path, monkeypatch, provider, model):
@@ -918,7 +920,7 @@ async def test_hosted_paid_chat(route_file, tmp_path, monkeypatch, provider, mod
     from clear402.check_models import check_models
 
     identity = provider + "://" + model
-    prefix = "CLEAR402_" + provider.upper()
+    prefix = "CLEAR402_" + provider.upper().replace("-", "_")
     other = "NUMES" if provider == "openrouter" else "OPENROUTER"
     monkeypatch.setenv(f"CLEAR402_{other}_API_KEY", "wrong-key")
     entry = route_entry(provider=provider, model=model)
@@ -939,7 +941,13 @@ async def test_hosted_paid_chat(route_file, tmp_path, monkeypatch, provider, mod
 
     async def models(request):
         assert request.headers["Authorization"] == "Bearer private-test-key"
-        return web.json_response({"data": [{"id": model}]})
+        return web.json_response({"data": [{"id": model, "billing_currency": "BTC"}]})
+
+    key_data = {"billing_currency": "BTC", "disabled": False, "is_management_key": False}
+
+    async def key(request):
+        assert request.headers["Authorization"] == "Bearer private-test-key"
+        return web.json_response({"data": key_data})
 
     async def chat(request):
         assert request.headers["Authorization"] == "Bearer private-test-key"
@@ -952,6 +960,8 @@ async def test_hosted_paid_chat(route_file, tmp_path, monkeypatch, provider, mod
         )
 
     upstream = web.Application()
+    if provider == "numes-btc":
+        upstream.router.add_get("/key", key)
     upstream.router.add_get("/models", models)
     upstream.router.add_post("/chat/completions", chat)
     w = wallet()
@@ -960,6 +970,19 @@ async def test_hosted_paid_chat(route_file, tmp_path, monkeypatch, provider, mod
         monkeypatch.setitem(
             hosted.APIS, provider, str(server.make_url("/")).rstrip("/")
         )
+        if provider == "numes-btc":
+            monkeypatch.setenv("CLEAR402_NUMES_API_KEY", "private-test-key")
+            with pytest.raises(ValueError, match="separate"):
+                hosted.settings(provider)
+            monkeypatch.setenv("CLEAR402_NUMES_API_KEY", "usd-only")
+            for field, bad in (("billing_currency", "USD"), ("disabled", True),
+                               ("is_management_key", True)):
+                previous = key_data[field]
+                key_data[field] = bad
+                with pytest.raises(ValueError, match="BTC inference key"):
+                    await hosted.generate(identity, "hello", [])
+                key_data[field] = previous
+            assert not calls
         await check_models()
         async with TestClient(
             TestServer(create_app(policy, w, tmp_path / "db", routes=routes))

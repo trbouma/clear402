@@ -87,7 +87,7 @@ function routeURL(p){
  if(p.route_id)params.set('route',p.route_id);
  return '?'+params;
 }
-const providerName=p=>p.provider==='numes'?'Numes':p.provider==='openrouter'?'OpenRouter':'Ollama';
+const providerName=p=>p.provider==='numes-btc'?'Numes (BTC)':p.provider==='numes'?'Numes':p.provider==='openrouter'?'OpenRouter':'Ollama';
 const modelName=p=>p.provider?p.model.slice(p.provider.length+3):p.model;
 const lightningSelected=()=>$('routes').value==='sats';
 function lockChoice(locked){$('routes').disabled=$('models').disabled=locked}
