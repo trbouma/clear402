@@ -1,5 +1,6 @@
 """Opt-in overpayment. All tokens, wallets, and journal keys here are disposable."""
 
+import hashlib
 import sqlite3
 from contextlib import closing
 from dataclasses import replace
@@ -707,3 +708,62 @@ async def test_unnamed_change_preserves_exact_replay_and_named_quote(
         assert first.args[1:] == retry.args[1:]
         assert first.kwargs == retry.kwargs
         assert case.infer.await_count == 2  # One exact payment and one split.
+
+
+CANCEL = "/v1/payments/cancel?route=inference-mistral"
+
+
+def cancellation(h):
+    return {KEY: h[KEY], CHANGE: h[CHANGE], "X-Cashu": TENDER}
+
+
+@pytest.mark.asyncio
+async def test_unavailable_then_cancel_restart_and_reuse(case):
+    from clear402.hosted import ProviderUnavailable
+
+    async with case.start() as c:
+        h = await offer(c)
+        case.infer.side_effect = ProviderUnavailable("private upstream data")
+        failed = await c.post(ROUTE, json=CHAT, headers=h)
+        assert failed.status == 502
+        assert (await failed.json())["error"]["code"] == "provider_unavailable"
+        assert "private" not in await failed.text()
+        response = await c.post(CANCEL, headers=cancellation(h))
+        assert response.status == 200
+        receipt = await response.json()
+        assert receipt == {"status": "cancelled", "charged": 0, "binding": change.digest(
+            "cancel-v1", hashlib.sha256(h[KEY].encode()).hexdigest(),
+            hashlib.sha256(TENDER.encode()).hexdigest(), h[CHANGE])}
+        case.split.assert_not_called()
+    async with case.start() as c:
+        assert await (await c.post(CANCEL, headers=cancellation(h))).json() == receipt
+        replay = await c.post(ROUTE, json=CHAT, headers=h)
+        assert replay.status == 409
+        assert replay.headers["X-Clear402-Failure"] == "purchase_cancelled"
+        assert case.infer.await_count == 1
+        case.infer.side_effect = None
+        fresh = {**h, KEY: "e" * 64}
+        assert (await c.post(ROUTE, json=CHAT, headers=fresh)).status == 200
+        assert (await c.post(CANCEL, headers=cancellation(fresh))).status == 409
+        assert (await c.post(CANCEL, headers=cancellation(h))).status == 409
+        assert case.split.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_cancel_never_releases_uncertain_tender(case):
+    async with case.start() as c:
+        h = await offer(c)
+        ch = cancellation(h)
+        for bad in ({KEY:"short"}, {CHANGE:"d"*64}, {"X-Cashu": TENDER+","+TENDER},
+                    {"X-Cashu": headers("exact",1)["X-Cashu"]}):
+            assert (await c.post(CANCEL, headers={**ch, **bad})).status == 400
+        case.check.return_value = False
+        assert (await c.post(CANCEL, headers=ch)).status == 409
+        case.check.side_effect = TimeoutError
+        assert (await c.post(CANCEL, headers=ch)).status == 503
+        case.check.side_effect = None
+        case.check.return_value = True
+        case.split.side_effect = SplitPendingError("pending")
+        assert (await c.post(ROUTE, json=CHAT, headers=h)).status == 503
+        assert (await c.post(CANCEL, headers=ch)).status == 409
+        assert case.split.await_count == 1

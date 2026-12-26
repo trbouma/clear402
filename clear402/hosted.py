@@ -15,6 +15,10 @@ APIS = {
 NAMES = {"openrouter": "OpenRouter", "numes": "Numes", "ollama": "Ollama"}
 
 
+class ProviderUnavailable(ValueError):
+    """The upstream service rejected the call before inference settlement."""
+
+
 def provider_for(model):
     prefix, sep, _ = model.partition("://")
     return prefix if sep and prefix in APIS else "ollama"
@@ -61,6 +65,8 @@ async def generate(model, message, history):
             allow_redirects=False,
         ) as response,
     ):
+        if response.status in (429, 503):
+            raise ProviderUnavailable("Provider busy or rate limited")
         if response.status != 200:
             raise ValueError(f"{NAMES[provider]} returned HTTP {response.status}")
         body = await response.json()

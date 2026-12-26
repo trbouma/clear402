@@ -141,3 +141,40 @@ Verify the asset and `received = charged + change`. For sats, include `payment.f
     Retry with the same endpoint, route, body, token or ordered token list, quote and retry key. A replay returns the original answer and change, even if that change has already been spent. On HTTP 409, reconcile the existing purchase before attempting another payment.
 
 See [error handling](overview.md#errors-and-retries), the [payment recovery guide](../api.md#payment-with-change) and the [Python Agent SDK](https://github.com/trbouma/clear402/blob/main/sdk/README.md).
+
+
+## Provider busy and verified cancellation
+
+A hosted model returning HTTP 429 or 503 before settlement results in
+HTTP 502 with error code and `X-Clear402-Failure` header
+`provider_unavailable`. Keep the token reserved. Retry the identical
+purchase later or request cancellation for a single Clear overpayment.
+An error alone never releases the token.
+
+Send `POST /v1/payments/cancel` with the original route query, the
+original tender in `X-Cashu`, the original `X-Clear402-Change` quote
+and the same private `Idempotency-Key`. Use an empty JSON object.
+No prompt is needed. This endpoint is available with Clear change
+enabled. Exact payments, multiple tokens and sats are excluded.
+
+The gateway checks for existing receipts, retry bindings and proof claims,
+checks that all proofs are unspent at the mint, and durably blocks that
+retry key. Verify HTTP 200, `status` equal to `cancelled`, `charged`
+equal to zero and the matching `binding` before returning the original
+token to the working balance. For the binding, hash the UTF-8 bytes of
+the following Python expression with SHA-256 and use lowercase hex.
+Both inner digests are also SHA-256 hex over UTF-8 text.
+
+```python
+json.dumps(["cancel-v1", digest(retry_key), digest(token), change_quote])
+```
+
+On a lost cancellation response, repeat the same cancellation. A rejected
+or unverifiable response keeps funds reserved. If a purchase already
+settled, recover its original answer and change. A late purchase using
+a cancelled key returns HTTP 409 with `purchase_cancelled`. Never treat
+that error alone as the cancellation receipt.
+
+Back up the receipt database including `cancelled_changes` together with
+the split journals. A rollback that loses cancellation records or runs
+code that ignores them can permit old retries.

@@ -252,6 +252,9 @@ def create_app(
                 }
             )
         if change_limits:
+            with closing(sqlite3.connect(database)) as db:
+                db.execute("""CREATE TABLE IF NOT EXISTS cancelled_changes (
+                    retry TEXT PRIMARY KEY, binding TEXT NOT NULL)""")
             limits = change.limits_for(routes, change_limits)
             journal = change.open_journal(database, change_secret)
             changes.update(
@@ -326,6 +329,71 @@ def create_app(
             )
         return None
 
+    def cancelled_reply():
+        return reply(409, "Change purchase cancelled.",
+                     **{"X-Clear402-Failure": "purchase_cancelled"})
+
+    def cancelled(db, retry):
+        return db.execute(
+            "SELECT binding FROM cancelled_changes WHERE retry=?", (retry,)
+        ).fetchone()
+
+    async def cancel_change(request):
+        # Separate endpoint: this request can never buy inference. Only single
+        # Clear tokens with a private retry key and a current quote qualify.
+        policy = select(request)
+        offer = changes.get(policy)
+        keys = request.headers.getall("Idempotency-Key", [])
+        tokens = request.headers.getall("X-Cashu", [])
+        if (
+            not offer or offer.cash or not request.query
+            or set(request.query) - {"route", "mint", "unit"}
+            or len(keys) != 1 or not re.fullmatch("[a-f0-9]{64}", keys[0])
+            or len(tokens) != 1 or "," in tokens[0] or "Authorization" in request.headers
+            or request.headers.getall("X-Clear402-Change", []) != [offer.quote]
+        ):
+            return reply(400, "Expected a single Clear change payment and its saved terms.")
+        try:
+            proofs = offer.validate(policy, tokens[0])
+        except (ValueError, TypeError, IndexError, AttributeError):
+            return reply(400, "Invalid tender.")
+        retry = digest(keys[0])
+        payment = digest(tokens[0])
+        binding = change.digest("cancel-v1", retry, payment, offer.quote)
+        async with lock:
+            with closing(sqlite3.connect(database)) as db:
+                # Never infer non-payment from an upstream error. Both the
+                # original retry key and all proofs must be free of claims.
+                def claimed():
+                    return (
+                        db.execute("SELECT 1 FROM split_keys WHERE retry=?", (retry,)).fetchone()
+                        or db.execute("SELECT 1 FROM purchases WHERE payment=?", (payment,)).fetchone()
+                        or any(db.execute(
+                            "SELECT 1 FROM submitted_proofs WHERE fingerprint=?",
+                            (fingerprint(policy.mint, p.secret),),
+                        ).fetchone() for p in proofs)
+                        or cancelled(db, retry) not in (None, (binding,))
+                    )
+
+                if claimed():
+                    return reply(409, "Cannot cancel. Recover the saved purchase.")
+                failure = await check_notes(policy, proofs)
+                if failure is not None:
+                    return failure
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    if claimed():
+                        return reply(409, "Cannot cancel. Recover the saved purchase.")
+                    if not cancelled(db, retry):
+                        db.execute("INSERT INTO cancelled_changes VALUES (?,?)", (retry, binding))
+        return web.json_response(
+            {"status": "cancelled", "binding": binding, "charged": 0},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    if change_limits:
+        app.router.add_post("/v1/payments/cancel", cancel_change)
+
     async def settle(
         operation,
         token,
@@ -350,6 +418,8 @@ def create_app(
                 return reply(409, "Operation or payment already bound")
             event, result = row[2:] if row else (None, None)
             if split:
+                if not split.cash and cancelled(db, retry):
+                    return cancelled_reply()
                 bound = db.execute(
                     "SELECT operation FROM split_keys WHERE retry=?", (retry,)
                 ).fetchone()
@@ -425,6 +495,12 @@ def create_app(
                             )
                         if not isinstance(answer, str) or not answer.strip():
                             raise ValueError("Empty model response")
+                    except hosted.ProviderUnavailable:
+                        return reply(
+                            502,
+                            "Provider temporarily unavailable. Payment was not attempted for this call.",
+                            **{"X-Clear402-Failure": "provider_unavailable"},
+                        )
                     except briefings.Unavailable:
                         return reply(410, "Briefing expired. No payment attempted. Review current reports.")
                     except Exception:  # noqa: BLE001 - keep upstream errors private
@@ -436,6 +512,10 @@ def create_app(
                 # The service lock serializes requests. Bind only after a
                 # successful result so model failures leave the token usable.
                 with db:
+                    if split and not split.cash:
+                        db.execute("BEGIN IMMEDIATE")
+                        if cancelled(db, retry):
+                            return cancelled_reply()
                     if not row:
                         db.execute(
                             "INSERT INTO purchases VALUES (?, ?, NULL, NULL)",
