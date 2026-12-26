@@ -17,6 +17,7 @@ from . import (
     briefings,
     cash,
     change,
+    coding,
     completions,
     conversation,
     daily,
@@ -186,6 +187,7 @@ def create_app(
     cashu_sats="",
     change_limits="",
     change_secret=None,
+    coding_source="",
     decision_source="",
     decision_model="",
     daily_mix=False,
@@ -268,6 +270,9 @@ def create_app(
             )
 
     api_routes = routes | cash_routes
+    if coding_source and (preview or paid_stub):
+        raise ValueError("Coding requires a real inference backend")
+    coding_pilot = coding.Pilot(coding_source, routes) if coding_source else None
     pilot = None
     if decision_source:
         if preview or paid_stub:
@@ -817,6 +822,7 @@ def create_app(
 
     def describe(policy):
         return {
+            **({"coding": coding_pilot.describe()} if coding_pilot and policy == coding_pilot.policy else {}),
             **({"route_id": policy.route_id} if policy.route_id else {}),
             **(
                 {"lightning_sats": policy.lightning_sats}
@@ -1014,7 +1020,7 @@ def create_app(
     app.router.add_post("/api/chat", paid)
     if not (preview or paid_stub):
         completions.register(
-            app, api_routes, describe, charge, history_turns, changes, pilot, briefing
+            app, api_routes, describe, charge, history_turns, changes, pilot, briefing, coding_pilot
         )
         if pilot:
             pilot.register(app, charge)
@@ -1085,6 +1091,7 @@ async def startup():
         briefing_feeds=os.getenv("CLEAR402_BRIEFING_FEEDS", "").strip(),
         briefing_price=os.getenv("CLEAR402_BRIEFING_PRICE", "").strip(),
         decision_model=os.getenv("CLEAR402_DECISION_MODEL", "").strip(),
+        coding_source=os.getenv("CLEAR402_CODING_SOURCE", "").strip(),
         decision_source=os.getenv("CLEAR402_DECISION_SOURCE", "").strip(),
         early=os.getenv("CLEAR402_EARLY_REPLY") == "1",
         qr=os.getenv("CLEAR402_QR") == "1",

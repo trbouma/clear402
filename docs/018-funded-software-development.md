@@ -21,7 +21,7 @@ an Apache-2.0 licensed agent with a macOS desktop app. Its
 [provider guide](https://goose-docs.ai/docs/getting-started/providers/)
 describes custom providers and the importance of tool calling. This makes
 Goose a useful test of what Clear402 needs to support beyond plain text.
-The integration described here has yet to be built or tested.
+The Goose fork supports read-only offer discovery. Phase 2 adds the gateway side of coding conversations. A funded Goose session remains a future test.
 
 ## The first assignment
 
@@ -117,10 +117,8 @@ discovery does not establish that Goose can drive it through this API.
 | Payment recovery | Bind tool definitions and history to the paid request. Recover the same structured response after a lost reply. |
 | Streaming | Start with complete responses if the adapter permits. If streaming is required, define how a disconnect recovers final settlement and change before enabling it. |
 
-Keep these extensions opt-in. Existing text clients and their recovery
-records must continue to work unchanged. Start with a recorded, unpaid
-Goose request in a disposable project to identify the smallest compatible
-request and response format.
+Start the client trial with an unpaid Goose request in a disposable project.
+Check the quoted offer before authorizing a paid turn.
 
 ## Pilot acceptance criteria
 

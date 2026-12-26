@@ -55,10 +55,13 @@ or run arbitrary commands. Those choices belong to the person using the Mac.
 
 !!! note "What works today"
     [Taskwell](https://taskwell.safebox.dev/) already uses prepaid credits
-    for writing assignments. Goose is the open-source coding assistant we
-    propose adapting next. There is no Clear402 option to select in Goose
-    today. The first test is whether a model can ask Goose to run a tool,
-    receive the result and continue while the app keeps track of payment.
+    for writing assignments. Our Goose fork can discover models and prices.
+    In local tests, Clear402 handled a request to inspect code, accepted
+    the tool result and recovered a saved tool call and its change after
+    a restart. The next step is a paid session inside Goose. The developer
+    still controls which files and commands the assistant can use.
+
+    [Explore the optional coding API](api-reference/chat-completions.md#coding-conversations)
 
 [Read the proposed Goose integration](https://github.com/trbouma/clear402/blob/main/docs/018-funded-software-development.md){ .md-button .md-button--primary }
 [Follow a QR top-up](milestone-016.md){ .md-button }

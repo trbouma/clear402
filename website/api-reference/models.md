@@ -8,6 +8,10 @@ Discover the models available through this gateway and the payment options for e
 curl -sS https://compute.safebox.dev/v1/models
 ```
 
+## Coding support
+
+Look for `data[].clear402[].coding.version` equal to `1` and `coding.tools` equal to `true` on the **selected offer** before sending a [coding conversation](chat-completions.md#coding-conversations). Another offer for the same model may support only ordinary chat. The optional object also gives the gateway limits. It does not guarantee the upstream model has room for every input.
+
 ## Response
 
 Each `data[]` entry represents one model. Its `clear402[]` array contains the offers for that model. This excerpt shows one offer with the keyset and quote shortened for display.

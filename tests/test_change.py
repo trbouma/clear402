@@ -48,7 +48,7 @@ def case(tmp_path, monkeypatch):
     split = w.accept_clear_payment_with_change
     split.return_value = result
 
-    def start(limits=LIMITS, early=True, default=OTHER):
+    def start(limits=LIMITS, early=True, default=OTHER, *, coding_source=""):
         return TestClient(
             TestServer(
                 create_app(
@@ -61,6 +61,7 @@ def case(tmp_path, monkeypatch):
                     cipher=receiver_cipher(SECRET),
                     change_secret=SECRET,
                     change_limits=limits,
+                    coding_source=coding_source,
                 )
             )
         )

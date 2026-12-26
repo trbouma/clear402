@@ -2,7 +2,7 @@
 
 <span class="api-method api-post">POST</span> `/v1/chat/completions`
 
-Buy one plain-text answer or [request a free quote](overview.md#quickstart) by omitting payment. The gateway uses its own provider credentials. Your token pays for this request only.
+Buy one text answer or [coding turn](#coding-conversations) or [request a free quote](overview.md#quickstart) by omitting payment. The gateway uses its own provider credentials. Your token pays for this request only.
 
 ## Request
 
@@ -16,6 +16,64 @@ Use `Content-Type: application/json`. Select an [offer](models.md) with `?route=
 | `n` | integer, optional | Only `1`. |
 
 Include prior turns in each request. The default is four previous exchanges with up to 6,000 characters of history in total. Check `/api/terms` for the configured limits. Each question must contain 1–500 characters. Keep the JSON body below 96 KiB.
+
+## Coding conversations
+
+This optional pilot uses the same endpoint, payment headers, unpaid HTTP 402 challenge and change recovery as ordinary chat. Select an offer advertising `coding.version = 1`. For example, send this body to `POST /v1/chat/completions?route=inference-mistral` if that offer is enabled.
+
+```json
+{
+  "model": "openrouter://mistralai/mistral-small-3.2-24b-instruct",
+  "messages": [
+    {"role": "system", "content": "Inspect the game before proposing a fix."},
+    {"role": "user", "content": "Why does the score increase twice?"}
+  ],
+  "tools": [{
+    "type": "function",
+    "function": {
+      "name": "read_score",
+      "description": "Read the scoring function",
+      "parameters": {"type": "object", "properties": {}},
+      "strict": false
+    }
+  }],
+  "tool_choice": "auto",
+  "stream": false
+}
+```
+
+A settled response can include this `choices[0]` in place of a final text answer.
+
+```json
+{
+  "index": 0,
+  "finish_reason": "tool_calls",
+  "message": {
+    "role": "assistant",
+    "content": null,
+    "tool_calls": [
+      {"id": "call_1", "type": "function", "function": {"name": "read_score", "arguments": "{}"}}
+    ]
+  }
+}
+```
+
+Save the payment result and any change first. Clear402 checks the function name, call ID and JSON object encoding. The harness must validate arguments against its schema, enforce permissions and record local execution. A recovered response must never trigger a second execution of a completed tool.
+
+For the next turn, keep the same tools and append the returned assistant message followed by one result per call to `messages`. A result looks like this.
+
+```json
+{"role": "tool", "tool_call_id": "call_1", "content": "score++; score++;"}
+```
+
+**Each new turn is a separate purchase**, including the turn that interprets a tool result. A final text answer has `finish_reason: "stop"`. For a retry, preserve the entire request, original tender, quote and idempotency key where supplied. Changing even a tool definition or result changes the payment binding.
+
+### Pilot limits
+
+- Include a leading `system` or `developer` message or a `tools` array to select coding mode. Use text content only. An assistant requesting tools can omit content or send null. End with a user message or the last outstanding tool result.
+- The gateway accepts up to 128 messages, 64 function definitions, 16 calls per assistant message and 65,536 characters of compact JSON within the 96 KiB HTTP body limit. Keep tool names and IDs unique within their respective lists and use a fresh ID for each call across the conversation.
+- Use `tool_choice` of `auto` or `none` with declared tools, optional `temperature` from 0 to 2 and either `max_tokens` or `max_completion_tokens` from 1 to 8,192. The operator's output cap still applies. Only one complete response is supported. Streaming and early replies are disabled for coding turns.
+- Instructions, code and tool results go to the upstream provider. Keep credentials and bearer tokens out of the conversation. The gateway saves the validated answer for payment recovery.
 
 ## Exact Clear payment
 

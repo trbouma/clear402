@@ -6,7 +6,7 @@ import time
 
 from aiohttp import web
 
-from . import conversation
+from . import coding, conversation
 
 
 def error(status, message, code, **headers):
@@ -70,7 +70,10 @@ def parse_chat(data, history_turns):
     return model, message, history
 
 
-def register(app, routes, describe, charge, history_turns, changes, pilot=None, briefing=None):
+def register(
+    app, routes, describe, charge, history_turns, changes,
+    pilot=None, briefing=None, coding_pilot=None,
+):
     offers = {}
     for policy, model in routes.items():
         offers.setdefault(model, []).append(policy)
@@ -104,9 +107,16 @@ def register(app, routes, describe, charge, history_turns, changes, pilot=None, 
         except (ValueError, LookupError, RecursionError, web.HTTPBadRequest):
             return error(400, "Expected a JSON request.", "invalid_json")
         try:
-            model, message, history = parse_chat(data, history_turns)
+            is_coding = coding_pilot is not None and coding.requested(data)
+            if is_coding:
+                model, message, history = coding.parse(data)
+            else:
+                model, message, history = parse_chat(data, history_turns)
+        except RecursionError:
+            return error(400, "Conversation too deeply nested.", "invalid_messages")
         except ValueError as exc:
-            return error(400, str(exc), "invalid_messages")
+            detail = "Invalid coding conversation" if is_coding else str(exc)
+            return error(400, detail, "invalid_messages")
         if model not in offers:
             return error(404, "Unknown model. Check /v1/models.", "model_not_found")
         # Resolve from the trusted rate sheet before inspecting any bearer material.
@@ -130,7 +140,13 @@ def register(app, routes, describe, charge, history_turns, changes, pilot=None, 
                 "ambiguous_offer",
             )
         policy = matches[0]
-        return await purchase(request, policy, model, message, history, changes, charge)
+        if is_coding and policy != coding_pilot.policy:
+            return error(400, "Coding unavailable for this offer.", "unsupported_coding")
+        # Use the same structured inference and recovery path as Decisions.
+        return await purchase(
+            request, policy, model, message, history, changes, charge,
+            decision=coding_pilot if is_coding else None,
+        )
 
     app.router.add_get("/v1/models", models)
     app.router.add_post("/v1/chat/completions", complete)
@@ -196,8 +212,16 @@ async def purchase(
                 **{"X-Clear402-Failure": failure, "Cache-Control": "no-store"},
             )
         return error(response.status, result["detail"], "clear402_error")
-    if decision:
+    if isinstance(decision, coding.Pilot):
+        choice = json.loads(result["detail"])
+    elif decision:
         return decision.response(result)
+    else:
+        choice = {
+            "index": 0,
+            "message": {"role": "assistant", "content": result["detail"]},
+            "finish_reason": "stop",
+        }
     # Optional whitespace between tokens does not create a new completion.
     tender = "".join(tokens[0].split())
     completion_id = hashlib.sha256(("completion:" + tender).encode()).hexdigest()[:32]
@@ -207,13 +231,7 @@ async def purchase(
             "object": "chat.completion",
             "created": int(time.time()),
             "model": model,
-            "choices": [
-                {
-                    "index": 0,
-                    "message": {"role": "assistant", "content": result["detail"]},
-                    "finish_reason": "stop",
-                }
-            ],
+            "choices": [choice],
             **{
                 key: result[key]
                 for key in ("settlement", "ticket", "payment")

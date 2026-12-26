@@ -70,6 +70,17 @@ Cashu token in the SDK’s API-key field or the `X-Cashu` header. An unpaid
 request returns HTTP 402. Use a trusted Clear402 base URL and a fresh token
 for each new question. [See the Python example and retry rules](website/api.md#pay-for-chat-completions-with-clear-credits).
 
+### Optional coding conversations
+
+Set `CLEAR402_CODING_SOURCE=inference-mistral` to pilot coding turns on
+that named OpenRouter offer, or leave it empty to keep the pilot off.
+Choose a tool-capable model and review the cost of larger inputs at your
+existing rate. Check for `coding` on the offer in `GET /v1/models`.
+The [coding API](website/api-reference/chat-completions.md#coding-conversations)
+accepts system instructions, function definitions and tool results.
+Only the client can approve and execute a tool. Each new turn buys one
+completion at the offer price.
+
 ### Optional payment with change
 
 Exact payment remains the default. On a gateway offering the named
