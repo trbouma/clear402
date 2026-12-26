@@ -13,6 +13,11 @@ loads each device with its own ten-credit token and sells refills through
 its retail partners. You can serve the first request from every device
 without creating 1,000 accounts or putting a reusable API key in firmware.
 
+<picture>
+  <source media="(max-width: 640px)" srcset="../assets/provider-distribution-mobile.svg">
+  <img src="../assets/provider-distribution.svg" width="100%" alt="A manufacturer pays an inference provider upfront for 10,000 credits and loads a separate ten-credit token onto each of 1,000 devices.">
+</picture>
+
 [Read the provider integration plan](https://github.com/trbouma/clear402/blob/main/docs/014-provider-integration.md){ .md-button .md-button--primary }
 
 ## What do you gain over provisioning API keys?

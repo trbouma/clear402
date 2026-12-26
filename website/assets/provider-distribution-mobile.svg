@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 598" role="img" aria-labelledby="title desc">
+  <title id="title">One wholesale sale funds 1,000 devices</title>
+  <desc id="desc">A manufacturer pays an inference provider upfront for 10,000 credits and loads a distinct ten-credit token onto each of 1,000 devices.</desc>
+  <style>
+    text { font-family: Arial, Helvetica, sans-serif; fill: #123d49 }
+    .name { font-size: 21px; font-weight: 700; letter-spacing: -.6px }
+    .label { font-size: 19px; font-weight: 700 }
+    .small { font-size: 17px; fill: #425f65 }
+    .green { fill: #126552 }
+    .orange { fill: #a34413 }
+    .cash,.flow { fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round }
+    .cash { stroke: #b14b18 }
+    .flow { stroke: #12755d }
+  </style>
+  <defs>
+    <g id="provider">
+      <circle r="79" fill="#d7f2e9"/>
+      <g fill="#123d49">
+        <rect x="-43" y="-44" width="86" height="25" rx="6"/>
+        <rect x="-43" y="-12" width="86" height="25" rx="6"/>
+        <rect x="-43" y="20" width="86" height="25" rx="6"/>
+      </g>
+      <path d="M-30-31h21m-21 32h21m-21 32h21" stroke="#93ead6" stroke-width="5" stroke-linecap="round"/>
+      <g fill="#ffad78"><circle cx="29" cy="-31" r="4"/><circle cx="29" cy="1" r="4"/><circle cx="29" cy="33" r="4"/></g>
+    </g>
+    <g id="maker">
+      <circle r="79" fill="#d7f2e9"/>
+      <path d="M-47 40v-54l31-18v18l31-18v18l30-17v71Z" fill="#123d49" stroke="#123d49" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M-40-24v-21h13v13" fill="#12755d"/>
+      <path d="M-35 4h14m8 0H1m8 0h14" stroke="#93ead6" stroke-width="9"/>
+      <path d="M15 42V20h20v22" fill="#ffad78"/>
+    </g>
+    <g id="device">
+      <rect x="-32" y="-37" width="64" height="74" rx="10" fill="#123d49"/>
+      <rect x="-26" y="-31" width="52" height="51" rx="6" fill="#93ead6"/>
+      <text x="0" y="5" text-anchor="middle" font-size="30" font-weight="700">10</text>
+      <path d="M-6 28H6" stroke="#ffad78" stroke-width="4" stroke-linecap="round"/>
+    </g>
+  </defs>
+  <rect width="400" height="598" rx="18" fill="#f2f8f6"/>
+  <use href="#provider" transform="translate(76 83) scale(.77)"/>
+  <text x="145" y="79" class="name">Inference provider</text>
+  <text x="145" y="105" class="small">Sells a prepaid pack</text>
+  <path class="cash" d="M54 232V158m-7 8 7-8 7 8"/>
+  <path class="flow" d="M98 158v74m-7-8 7 8 7-8"/>
+  <text x="145" y="184" class="label orange">Upfront payment</text>
+  <text x="145" y="218" class="label green">10,000 credits</text>
+  <use href="#maker" transform="translate(76 306) scale(.77)"/>
+  <text x="145" y="301" class="name">Manufacturer</text>
+  <text x="145" y="327" class="small">Loads 1,000 devices</text>
+  <path class="flow" d="M76 376v12q0 10 10 10h228q10 0 10 10v22m-7-8 7 8 7-8M76 376v54m-7-8 7 8 7-8M200 398v32m-7-8 7 8 7-8"/>
+  <g text-anchor="middle">
+    <use href="#device" x="76" y="480"/>
+    <use href="#device" x="200" y="480"/>
+    <use href="#device" x="324" y="480"/>
+    <text class="name" x="200" y="554">10 credits per device</text>
+  </g>
+</svg>
