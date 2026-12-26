@@ -24,6 +24,12 @@ title: Clear402
 See how a neocloud could pre-sell 10,000 credits to one manufacturer
 without provisioning API keys for 1,000 devices.
 
+## 017 · An Allowance for AI
+
+[Your nephew wants to build games on a Mac mini.](milestone-017.md)
+What if you could give him a weekend of AI help with 100 prepaid credits?
+Follow his first moon landing and see where the change goes.
+
 ## 016 · Clear402 Funding Gateway
 
 [How could Taskwell accept a top-up without running a payment inbox?](milestone-016.md)
