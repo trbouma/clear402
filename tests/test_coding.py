@@ -267,6 +267,7 @@ async def test_openrouter_wire_and_system_prompt(
         async with start(coding_source=SOURCE, coding_max_tokens=limit) as c:
             terms = await (await c.get("/api/terms?route=" + SOURCE)).json()
             assert terms["coding"]["max_tokens"] == int(limit)
+            assert terms["coding"]["timeout_seconds"] == 180
             body = dict(FOLLOW, **options)
             assert (await c.post(ROUTE, json=body, headers=headers())).status == 200
         assert await hosted.generate(MODEL, "Hello", []) == "Ready."
@@ -288,12 +289,18 @@ async def test_openrouter_wire_and_system_prompt(
 
 @pytest.mark.parametrize(
     "failure",
-    ["provider_unavailable", "coding_output_limit", "coding_invalid_response"],
+    [
+        "provider_unavailable",
+        "coding_output_limit",
+        "coding_invalid_response",
+        "coding_timeout",
+    ],
 )
 async def test_cancel_unavailable_coding_payment(change_case, monkeypatch, failure):
     generate = AsyncMock(
         side_effect=[
             {
+                "coding_timeout": TimeoutError("private diagnostics"),
                 "provider_unavailable": hosted.ProviderUnavailable(),
                 "coding_output_limit": reply(ASSISTANT, "length"),
                 "coding_invalid_response": reply(ASSISTANT, "stop"),
@@ -304,7 +311,9 @@ async def test_cancel_unavailable_coding_payment(change_case, monkeypatch, failu
     async with change_case.start(coding_source=SOURCE) as c:
         h = await offer(c)
         failed = await c.post(ROUTE, json=BODY, headers=h)
-        assert failed.status == 502 and failed.headers["X-Clear402-Failure"] == failure
+        assert failed.status == (504 if failure == "coding_timeout" else 502)
+        assert failed.headers["X-Clear402-Failure"] == failure
+        assert "private diagnostics" not in await failed.text()
         assert (await failed.json())["error"]["code"] == failure
         r = await c.post(test_change.CANCEL, headers=test_change.cancellation(h))
         assert r.status == 200 and (await r.json())["charged"] == 0
@@ -339,3 +348,40 @@ async def test_invalid_coding_limit_only_checked_when_enabled(service):
             start(coding_source=SOURCE, coding_max_tokens=value)
     async with start(coding_max_tokens="unused") as c:
         assert (await c.post(ROUTE, json=CHAT)).status == 402
+
+
+@pytest.mark.parametrize("upstream_status", [408, 504, None])
+async def test_coding_timeout_before_exact_payment(
+    service, monkeypatch, upstream_status
+):
+    import asyncio
+
+    start, w, _, _ = service
+
+    async def handle(request):
+        if upstream_status is None:
+            await asyncio.sleep(0.15)
+        return web.Response(status=upstream_status or 200, text="private upstream body")
+
+    app = web.Application()
+    app.router.add_post("/chat/completions", handle)
+    async with TestServer(app) as upstream:
+        monkeypatch.setitem(
+            hosted.APIS, "openrouter", str(upstream.make_url("/")).rstrip("/")
+        )
+        monkeypatch.setenv("CLEAR402_OPENROUTER_API_KEY", "local-test")
+        if upstream_status is None:
+            monkeypatch.setattr(coding, "CODING_TIMEOUT_SECONDS", 0.03)
+        async with start(coding_source=SOURCE) as c:
+            r = await c.post(ROUTE, json=BODY, headers=BEARER)
+            assert (
+                r.status == 504 and r.headers["X-Clear402-Failure"] == "coding_timeout"
+            )
+            assert r.headers["Cache-Control"] == "no-store"
+            assert (await r.json())["error"]["code"] == "coding_timeout"
+            assert "private upstream body" not in await r.text()
+            w.stage_pasted_clear_token.assert_not_called()
+            w.accept_pending_clear_receipt.assert_not_called()
+            monkeypatch.setattr(coding, "generate", AsyncMock(return_value=reply()))
+            assert (await c.post(ROUTE, json=BODY, headers=BEARER)).status == 200
+            w.accept_pending_clear_receipt.assert_awaited_once()

@@ -208,7 +208,7 @@ async def purchase(
         failure = response.headers.get("X-Clear402-Failure")
         if failure in (
             "provider_unavailable", "purchase_cancelled",
-            "coding_output_limit", "coding_invalid_response",
+            "coding_output_limit", "coding_invalid_response", "coding_timeout",
         ):
             return error(
                 response.status, result["detail"], failure,

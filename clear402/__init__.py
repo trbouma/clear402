@@ -516,6 +516,12 @@ def create_app(
                             )
                         if not isinstance(answer, str) or not answer.strip():
                             raise ValueError("Empty model response")
+                    except coding.CodingTimeout:
+                        return reply(
+                            504,
+                            "Coding inference timed out. Payment was not attempted for this call.",
+                            **{"X-Clear402-Failure": "coding_timeout"},
+                        )
                     except coding.OutputLimit:
                         return reply(
                             502,

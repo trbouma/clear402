@@ -77,6 +77,19 @@ For the next turn, keep the same tools and append the returned assistant message
 
 ### When a coding response fails
 
+The coding offer advertises `coding.timeout_seconds` (180 seconds).
+For the hosted pilot, send `X-Clear402-Coding: 1` on both the unpaid
+challenge and the paid POST to `/v1/chat/completions?route=inference-mistral`.
+This selects a 240-second proxy read timeout. Goose waits up to 270 seconds.
+The header does not authorize payment or enable coding on other routes.
+
+On HTTP 504, check `X-Clear402-Failure` or `error.code`. The value
+`coding_timeout` means the inference deadline elapsed or the upstream
+returned HTTP 408 or 504. The value `coding_proxy_timeout` means the proxy
+timed out waiting for Clear402. A client timeout may leave no HTTP response.
+After submission, recover or verify cancellation before using the token again.
+An unpaid challenge never sends the token.
+
 For HTTP 502, inspect `error.code` or the matching `X-Clear402-Failure` header.
 Only `coding_output_limit` means the provider explicitly reported a length
 cutoff. A smaller edit may fit. `coding_invalid_response` means Clear402

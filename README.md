@@ -87,6 +87,13 @@ Ordinary chat on the same model keeps `CLEAR402_OPENROUTER_MAX_TOKENS`.
 The coding limit is advertised as `coding.max_tokens`. Increasing it
 can increase upstream costs without changing the credit price.
 
+Coding allows 180 seconds for inference. Keep proxy and client deadlines
+longer to allow time for settlement. The hosted [coding timeout policy](website/api-reference/chat-completions.md#when-a-coding-response-fails)
+uses a 240-second proxy read timeout for marked Mistral coding POSTs
+and a 270-second client deadline. Keep automatic proxy retries off and
+pass upstream error headers through. Ordinary chat and funding retain
+their existing timeouts.
+
 ### Optional payment with change
 
 Exact payment remains the default. On a gateway offering the named

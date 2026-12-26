@@ -14,6 +14,11 @@ MAX_TOOLS = 64
 MAX_CALLS = 16
 MAX_CHARS = 65536
 DEFAULT_MAX_TOKENS = 4096
+CODING_TIMEOUT_SECONDS = 180
+
+
+class CodingTimeout(TimeoutError):
+    """The coding backend timed out before settlement."""
 
 
 class OutputLimit(ValueError):
@@ -170,7 +175,7 @@ async def generate(model, payload, limit):
     requested_limit = body.pop("max_completion_tokens", body.get("max_tokens", limit))
     body["max_tokens"] = min(limit, requested_limit)
     async with (
-        ClientSession(timeout=ClientTimeout(total=90)) as client,
+        ClientSession(timeout=ClientTimeout(total=CODING_TIMEOUT_SECONDS)) as client,
         client.post(
             hosted.APIS["openrouter"] + "/chat/completions",
             headers=headers,
@@ -178,6 +183,8 @@ async def generate(model, payload, limit):
             allow_redirects=False,
         ) as response,
     ):
+        if response.status in (408, 504):
+            raise CodingTimeout
         if response.status in (429, 503):
             raise hosted.ProviderUnavailable("Provider busy or rate limited")
         require(response.status == 200)
@@ -213,12 +220,16 @@ class Pilot:
             "max_calls_per_message": MAX_CALLS,
             "max_chars": MAX_CHARS,
             "max_tokens": self.max_tokens,
+            "timeout_seconds": CODING_TIMEOUT_SECONDS,
         }
 
     async def infer(self, message):
         payload = json.loads(message)
         names, seen = conversation(payload)
-        result = await generate(self.model, payload, self.max_tokens)
+        try:
+            result = await generate(self.model, payload, self.max_tokens)
+        except TimeoutError:
+            raise CodingTimeout from None
         try:
             return self.validate_choice(result, payload, names, seen)
         except OutputLimit:
