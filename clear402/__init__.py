@@ -188,6 +188,7 @@ def create_app(
     change_limits="",
     change_secret=None,
     coding_source="",
+    coding_max_tokens=coding.DEFAULT_MAX_TOKENS,
     decision_source="",
     decision_model="",
     daily_mix=False,
@@ -272,7 +273,9 @@ def create_app(
     api_routes = routes | cash_routes
     if coding_source and (preview or paid_stub):
         raise ValueError("Coding requires a real inference backend")
-    coding_pilot = coding.Pilot(coding_source, routes) if coding_source else None
+    coding_pilot = (
+        coding.Pilot(coding_source, routes, coding_max_tokens) if coding_source else None
+    )
     pilot = None
     if decision_source:
         if preview or paid_stub:
@@ -513,6 +516,18 @@ def create_app(
                             )
                         if not isinstance(answer, str) or not answer.strip():
                             raise ValueError("Empty model response")
+                    except coding.OutputLimit:
+                        return reply(
+                            502,
+                            "The model reached its output limit. Payment was not attempted for this call.",
+                            **{"X-Clear402-Failure": "coding_output_limit"},
+                        )
+                    except coding.InvalidResponse:
+                        return reply(
+                            502,
+                            "The coding response was incomplete or invalid. Payment was not attempted for this call.",
+                            **{"X-Clear402-Failure": "coding_invalid_response"},
+                        )
                     except hosted.ProviderUnavailable:
                         return reply(
                             502,
@@ -1092,6 +1107,7 @@ async def startup():
         briefing_price=os.getenv("CLEAR402_BRIEFING_PRICE", "").strip(),
         decision_model=os.getenv("CLEAR402_DECISION_MODEL", "").strip(),
         coding_source=os.getenv("CLEAR402_CODING_SOURCE", "").strip(),
+        coding_max_tokens=os.getenv("CLEAR402_CODING_MAX_TOKENS", str(coding.DEFAULT_MAX_TOKENS)),
         decision_source=os.getenv("CLEAR402_DECISION_SOURCE", "").strip(),
         early=os.getenv("CLEAR402_EARLY_REPLY") == "1",
         qr=os.getenv("CLEAR402_QR") == "1",

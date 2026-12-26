@@ -127,7 +127,7 @@ async def test_two_paid_turns_and_lost_reply(service, monkeypatch):
         )
         assert (await c.post(ROUTE, json=altered, headers=h)).status == 409
     assert generate.await_count == 2
-    generate.assert_awaited_with(MODEL, FOLLOW)
+    generate.assert_awaited_with(MODEL, FOLLOW, 4096)
     assert w.accept_pending_clear_receipt.await_count == 2
     infer.assert_not_called()
 
@@ -219,16 +219,33 @@ async def test_invalid_model_response_does_not_consume_tender(service, monkeypat
     generate = AsyncMock(side_effect=bad)
     monkeypatch.setattr(coding, "generate", generate)
     async with start(coding_source=SOURCE) as c:
-        for _ in bad[:-1]:
+        for i, _ in enumerate(bad[:-1]):
             r = await c.post(ROUTE, json=BODY, headers=BEARER)
             assert r.status == 502
+            code = "coding_output_limit" if i == 0 else "coding_invalid_response"
+            if i == len(bad) - 2:
+                code = "provider_unavailable"
+            assert r.headers["X-Clear402-Failure"] == code
+            assert (await r.json())["error"]["code"] == code
+            assert "lander.js" not in await r.text()
         assert r.headers["X-Clear402-Failure"] == "provider_unavailable"
         w.stage_pasted_clear_token.assert_not_called()
         assert (await c.post(ROUTE, json=BODY, headers=BEARER)).status == 200
     w.accept_pending_clear_receipt.assert_awaited_once()
 
 
-async def test_openrouter_wire_and_system_prompt(service, monkeypatch):
+@pytest.mark.parametrize(
+    ("options", "limit", "expected"),
+    [
+        ({}, 4096, 4096),
+        ({"max_completion_tokens": 2048}, 4096, 2048),
+        ({"max_tokens": 8192}, 4096, 4096),
+        ({"max_tokens": 3000}, "1500", 1500),
+    ],
+)
+async def test_openrouter_wire_and_system_prompt(
+    service, monkeypatch, options, limit, expected
+):
     start, _, _, _ = service
     seen = []
 
@@ -246,10 +263,15 @@ async def test_openrouter_wire_and_system_prompt(service, monkeypatch):
         )
         monkeypatch.setenv("CLEAR402_OPENROUTER_API_KEY", "local-test")
         monkeypatch.setenv("CLEAR402_OPENROUTER_MAX_TOKENS", "1024")
-        async with start(coding_source=SOURCE) as c:
-            body = dict(FOLLOW, max_completion_tokens=2048)
+        assert hosted.settings("openrouter")[1] == 1024
+        async with start(coding_source=SOURCE, coding_max_tokens=limit) as c:
+            terms = await (await c.get("/api/terms?route=" + SOURCE)).json()
+            assert terms["coding"]["max_tokens"] == int(limit)
+            body = dict(FOLLOW, **options)
             assert (await c.post(ROUTE, json=body, headers=headers())).status == 200
-    [(h, payload)] = seen
+        assert await hosted.generate(MODEL, "Hello", []) == "Ready."
+    [(h, payload), (_, ordinary)] = seen
+    assert ordinary["max_tokens"] == 1024
     assert h["Authorization"] == "Bearer local-test"
     assert not {"x-cashu", "idempotency-key", "x-clear402-change"} & {
         key.lower() for key in h
@@ -260,16 +282,30 @@ async def test_openrouter_wire_and_system_prompt(service, monkeypatch):
         "tools": [TOOL],
         "tool_choice": "auto",
         "stream": False,
-        "max_tokens": 1024,
+        "max_tokens": expected,
     }
 
 
-async def test_cancel_unavailable_coding_payment(change_case, monkeypatch):
-    generate = AsyncMock(side_effect=hosted.ProviderUnavailable())
+@pytest.mark.parametrize(
+    "failure",
+    ["provider_unavailable", "coding_output_limit", "coding_invalid_response"],
+)
+async def test_cancel_unavailable_coding_payment(change_case, monkeypatch, failure):
+    generate = AsyncMock(
+        side_effect=[
+            {
+                "provider_unavailable": hosted.ProviderUnavailable(),
+                "coding_output_limit": reply(ASSISTANT, "length"),
+                "coding_invalid_response": reply(ASSISTANT, "stop"),
+            }[failure]
+        ]
+    )
     monkeypatch.setattr(coding, "generate", generate)
     async with change_case.start(coding_source=SOURCE) as c:
         h = await offer(c)
-        assert (await c.post(ROUTE, json=BODY, headers=h)).status == 502
+        failed = await c.post(ROUTE, json=BODY, headers=h)
+        assert failed.status == 502 and failed.headers["X-Clear402-Failure"] == failure
+        assert (await failed.json())["error"]["code"] == failure
         r = await c.post(test_change.CANCEL, headers=test_change.cancellation(h))
         assert r.status == 200 and (await r.json())["charged"] == 0
         replay = await c.post(ROUTE, json=BODY, headers=h)
@@ -294,3 +330,12 @@ async def test_parallel_calls_and_developer_instructions(service, monkeypatch):
         assert (await c.post(ROUTE, json=body)).status == 402
         body["messages"].extend([ASSISTANT, RESULT])
         assert (await c.post(ROUTE, json=body)).status == 400
+
+
+async def test_invalid_coding_limit_only_checked_when_enabled(service):
+    start, _, _, _ = service
+    for value in ("oops", "0", "8193", "-1"):
+        with pytest.raises(ValueError, match="CLEAR402_CODING_MAX_TOKENS"):
+            start(coding_source=SOURCE, coding_max_tokens=value)
+    async with start(coding_max_tokens="unused") as c:
+        assert (await c.post(ROUTE, json=CHAT)).status == 402

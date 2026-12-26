@@ -81,6 +81,12 @@ accepts system instructions, function definitions and tool results.
 Only the client can approve and execute a tool. Each new turn buys one
 completion at the offer price.
 
+`CLEAR402_CODING_MAX_TOKENS` defaults to 4,096 and accepts 1–8,192.
+The lower of the client request and this limit applies to coding.
+Ordinary chat on the same model keeps `CLEAR402_OPENROUTER_MAX_TOKENS`.
+The coding limit is advertised as `coding.max_tokens`. Increasing it
+can increase upstream costs without changing the credit price.
+
 ### Optional payment with change
 
 Exact payment remains the default. On a gateway offering the named

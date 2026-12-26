@@ -13,6 +13,15 @@ MAX_MESSAGES = 128
 MAX_TOOLS = 64
 MAX_CALLS = 16
 MAX_CHARS = 65536
+DEFAULT_MAX_TOKENS = 4096
+
+
+class OutputLimit(ValueError):
+    """The provider explicitly reported a length cutoff."""
+
+
+class InvalidResponse(ValueError):
+    """The provider returned an unusable coding choice."""
 
 
 def requested(data):
@@ -155,8 +164,8 @@ def parse(data):
     return data["model"], canonical(data), []
 
 
-async def generate(model, payload):
-    headers, limit = hosted.settings("openrouter")
+async def generate(model, payload, limit):
+    headers, _ = hosted.settings("openrouter")
     body = dict(payload, model=model.removeprefix("openrouter://"), stream=False)
     requested_limit = body.pop("max_completion_tokens", body.get("max_tokens", limit))
     body["max_tokens"] = min(limit, requested_limit)
@@ -178,7 +187,14 @@ async def generate(model, payload):
 class Pilot:
     capability = "coding-v1"
 
-    def __init__(self, source, routes):
+    def __init__(self, source, routes, max_tokens=DEFAULT_MAX_TOKENS):
+        if (
+            not str(max_tokens).isascii()
+            or not str(max_tokens).isdigit()
+            or not 1 <= int(max_tokens) <= 8192
+        ):
+            raise ValueError("CLEAR402_CODING_MAX_TOKENS must be between 1 and 8192")
+        self.max_tokens = int(max_tokens)
         matches = [p for p in routes if p.route_id == source]
         if len(matches) != 1 or hosted.provider_for(routes[matches[0]]) != "openrouter":
             raise ValueError("CLEAR402_CODING_SOURCE requires a named OpenRouter route")
@@ -196,14 +212,33 @@ class Pilot:
             "max_tools": MAX_TOOLS,
             "max_calls_per_message": MAX_CALLS,
             "max_chars": MAX_CHARS,
+            "max_tokens": self.max_tokens,
         }
 
     async def infer(self, message):
         payload = json.loads(message)
         names, seen = conversation(payload)
-        result = await generate(self.model, payload)
+        result = await generate(self.model, payload, self.max_tokens)
+        try:
+            return self.validate_choice(result, payload, names, seen)
+        except OutputLimit:
+            raise
+        except (
+            ValueError,
+            KeyError,
+            IndexError,
+            TypeError,
+            AttributeError,
+            RecursionError,
+        ):
+            raise InvalidResponse from None
+
+    @staticmethod
+    def validate_choice(result, payload, names, seen):
         require(not result.get("error") and len(result["choices"]) == 1)
         choice = result["choices"][0]
+        if choice.get("finish_reason") == "length":
+            raise OutputLimit
         msg, finish = choice["message"], choice["finish_reason"]
         require(not choice.get("error") and msg["role"] == "assistant")
         content = msg.get("content")

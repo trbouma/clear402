@@ -206,7 +206,10 @@ async def purchase(
                 **{"X-Cashu": response.headers["X-Cashu"]},
             )
         failure = response.headers.get("X-Clear402-Failure")
-        if failure in ("provider_unavailable", "purchase_cancelled"):
+        if failure in (
+            "provider_unavailable", "purchase_cancelled",
+            "coding_output_limit", "coding_invalid_response",
+        ):
             return error(
                 response.status, result["detail"], failure,
                 **{"X-Clear402-Failure": failure, "Cache-Control": "no-store"},

@@ -72,8 +72,20 @@ For the next turn, keep the same tools and append the returned assistant message
 
 - Include a leading `system` or `developer` message or a `tools` array to select coding mode. Use text content only. An assistant requesting tools can omit content or send null. End with a user message or the last outstanding tool result.
 - The gateway accepts up to 128 messages, 64 function definitions, 16 calls per assistant message and 65,536 characters of compact JSON within the 96 KiB HTTP body limit. Keep tool names and IDs unique within their respective lists and use a fresh ID for each call across the conversation.
-- Use `tool_choice` of `auto` or `none` with declared tools, optional `temperature` from 0 to 2 and either `max_tokens` or `max_completion_tokens` from 1 to 8,192. The operator's output cap still applies. Only one complete response is supported. Streaming and early replies are disabled for coding turns.
+- Use `tool_choice` of `auto` or `none` with declared tools, optional `temperature` from 0 to 2 and either `max_tokens` or `max_completion_tokens` from 1 to 8,192. The gateway uses the lower of the requested limit and the selected offer’s `coding.max_tokens` (default 4,096). This counts generated model tokens. The separate `change.max_tokens` counts payment tokens. Only one complete response is supported. Streaming and early replies are disabled for coding turns.
 - Instructions, code and tool results go to the upstream provider. Keep credentials and bearer tokens out of the conversation. The gateway saves the validated answer for payment recovery.
+
+### When a coding response fails
+
+For HTTP 502, inspect `error.code` or the matching `X-Clear402-Failure` header.
+Only `coding_output_limit` means the provider explicitly reported a length
+cutoff. A smaller edit may fit. `coding_invalid_response` means Clear402
+could not validate a complete answer or tool call. `provider_unavailable`
+indicates temporary provider unavailability. A generic 502 leaves the cause unknown.
+
+Keep the original payment reserved. Recover the same request or use
+[verified cancellation](#provider-busy-and-verified-cancellation) before
+submitting a revised prompt. Never execute partial tool output.
 
 ## Exact Clear payment
 
