@@ -27,7 +27,7 @@ without provisioning API keys for 1,000 devices.
 ## 016 · Clear402 Funding Gateway
 
 [How could Taskwell accept a top-up without running a payment inbox?](milestone-016.md)
-Follow a proposed 100-credit transfer from OakGate through Clear Brazil
+Explore the gateway pilot with a 100-credit transfer from OakGate through Clear Brazil
 and Clear402 to Taskwell's working balance.
 
 ## 015 · Enabling Funded Agents in Third-Party Harnesses

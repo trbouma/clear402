@@ -1,6 +1,10 @@
 # 016 — Clear402 Funding Gateway
 
-**Proposed design**
+**Opt-in Clear402 pilot · Proposed Taskwell integration**
+
+Clear402 now has a [funding API](api-reference/funding.md) for Clear
+Brazil Inference Credits. It is off by default. Taskwell still uses its
+own inbox. This example shows how the new gateway could replace it.
 
 [Taskwell](https://taskwell.safebox.dev/) has 75 Inference Credits left.
 You want to add another 100 before assigning your next project. You select
@@ -44,4 +48,4 @@ That simplicity requires trust. A gateway handling a token can spend it.
 Developers who already have a token could continue to
 [pay directly and keep the change](milestone-015.md).
 
-[Read the proposed API and recovery design](https://github.com/trbouma/clear402/blob/main/docs/016-clear402-funding-gateway.md)
+[Read the implementation and recovery design](https://github.com/trbouma/clear402/blob/main/docs/016-clear402-funding-gateway.md)

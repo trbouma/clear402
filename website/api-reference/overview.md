@@ -11,6 +11,9 @@ Clear402 lets an app or agent buy one AI answer at a time. Choose a model, check
 [Try a paid cURL request](#try-it-with-an-oakgate-token){ .md-button }
 [Browse live rates](https://compute.safebox.dev/rates){ .md-button }
 
+Need credits first? The optional [funding gateway](funding.md) lets
+a harness collect a Clear Brazil top-up and save the token for later use.
+
 ## Base URL
 
 ```text

@@ -86,8 +86,8 @@ class Policy:
             raise ValueError("Expected exact payment for this route")
         return proofs
 
-    def token_proofs(self, token):
-        if len(token) > 8192 or not re.fullmatch(r"cashuB[A-Za-z0-9_-]+={0,2}", token):
+    def token_proofs(self, token, *, max_chars=8192):
+        if len(token) > max_chars or not re.fullmatch(r"cashuB[A-Za-z0-9_-]+={0,2}", token):
             raise ValueError("Invalid token")
         decoded = decode_cashu_token(token)
         proofs = decoded.get_proofs()

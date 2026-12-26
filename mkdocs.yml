@@ -40,6 +40,7 @@ nav:
   - API reference:
       - Overview: api-reference/overview.md
       - Models and offers: api-reference/models.md
+      - Funding gateway (pilot): api-reference/funding.md
       - Chat completions: api-reference/chat-completions.md
       - Briefings (pilot): api-reference/briefings.md
       - Decisions (pilot): api-reference/decisions.md

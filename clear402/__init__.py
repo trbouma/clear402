@@ -180,6 +180,7 @@ def create_app(
     early=False,
     qr=False,
     lightning=False,
+    funding_socket="",
     cashu_sats="",
     change_limits="",
     change_secret=None,
@@ -889,9 +890,19 @@ def create_app(
             }
         )
 
+    funding_info = {}
+    if funding_socket:
+        from .funding import DISCOVERY, Gateway
+
+        if preview or paid_stub:
+            raise ValueError("Funding requires a live gateway")
+        Gateway(funding_socket, database, cipher, routes).register(app)
+        funding_info["funding"] = DISCOVERY
+
     async def info(request):
         return web.json_response(
             {
+                **funding_info,
                 "name": "Clear402",
                 "version": VERSION,
                 "description": "Real payment for scripted replies"
@@ -1047,6 +1058,7 @@ async def startup():
         database,
         paid_stub=mode == "paid-stub",
         cipher=receiver_cipher(secret),
+        funding_socket=os.getenv("CLEAR402_FUNDING_SOCKET", ""),
         cashu_sats=cashu_sats,
         change_limits=os.getenv("CLEAR402_CHANGE_LIMITS", ""),
         change_secret=secret,

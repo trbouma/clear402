@@ -1,6 +1,12 @@
 # 016 — Clear402 Funding Gateway
 
-**Design proposal · Reference application · Taskwell**
+**Experimental implementation · Disabled by default · Taskwell reference scenario**
+
+[Funding API](../website/api-reference/funding.md) · [Clear payment receiver](https://github.com/trbouma/clear/blob/main/docs/MINT-ASSISTED-PAYMENT-REQUESTS.md)
+
+The Clear402 pilot implements funding for Clear Brazil Inference Credits.
+Taskwell has not switched to it. SDK change refresh, existing checkout,
+the inference payment contract and the Clear mint remain unchanged.
 
 [Visitor overview](../website/milestone-016.md) · [Direct token payments](015-enabling-funded-agents-in-third-party-harnesses.md) · [Architectural boundary](009-funded-agent-harness-integration-and-autonomous-task-execution.md)
 
@@ -19,7 +25,7 @@ budgets. A client that already has a token can continue to pay directly.
 
 ## Three new operations
 
-These are proposed routes, unavailable in the current API. Start with
+The pilot exposes these routes only when configured. Start with
 fixed-amount requests for existing Clear credits. Advertise funding only
 for explicitly supported credit identities. An inference offer alone
 does not imply funding support.
@@ -117,7 +123,56 @@ own stored tokens. A gateway that sees change and refreshes it on the
 client's behalf cannot provide the same independence as a client refreshing
 directly. Keep direct payment and existing wallet flows available.
 
-## Acceptance criteria for the reference implementation
+## Deployment and recovery
+
+The mint's public reverse proxy deliberately blocks `/v1/payment/`.
+Connect through a **private Unix socket** forwarded over an authenticated
+tunnel to Clear Brazil's public-service loopback port 3339. Never expose
+the operator port, a Docker socket or an unrestricted proxy. The socket
+is a trusted HTTP transport. Its provisioning, peer verification and
+supervision belong to the operator.
+
+1. Keep `CLEAR402_FUNDING_SOCKET` empty until ready. Back up the current
+   data directory and receiver key. Require a matching Brazil Inference
+   route and real gateway mode. Restrict external `/v1/funding/` traffic
+   to pilot clients at the reverse proxy. Apply rate limits and disable
+   credential and body logging. The pilot has no customer account gate.
+2. With the existing Beelink data bind mount, a supervised SSH local
+   forward can listen at `$CLEAR402_DATA_DIR/brazil.sock` on the host.
+   Direct the forward to `127.0.0.1:3339` on the Brazil VM. Use a
+   dedicated restricted forwarding identity and trusted host key.
+   Allow container UID 10001 to connect. Keep SSH credentials outside the
+   container. Exclude this ephemeral socket from backup archives.
+3. Set `CLEAR402_FUNDING_SOCKET=/app/data/brazil.sock` inside Compose.
+   The gateway contacts only that socket. It rejects redirects and
+   verifies the QR's expected recipient, Spurline relay and credit terms.
+   There is no fallback to the public mint. Verify the receiver pin
+   before enabling. A missing tunnel interrupts funding only. Discovery
+   in `GET /info` reports configuration, not connectivity.
+4. Store the SQLite file at `<CLEAR402_DB>.funding` with the other
+   persistent data. It holds quote IDs, retry fingerprints and encrypted
+   progress and results under the receiver cipher. Back it up consistently
+   with the receiver key held separately. Never start a second independent
+   journal for the same quotes. The gateway retains results until an
+   operator retention policy is introduced.
+5. On interruption, repeat the identical operation. The caller keeps
+   the private claim credential. A combined claim saves the old token
+   before collection and saves both inputs and a stable retry key before
+   consolidation. The final journal update replaces these with the result.
+   Unknown outcomes beyond the safe replay window require manual review.
+   Stop issuing quotes and resolve all outstanding deposits before
+   disabling funding or changing receiver keys. Preserve the journal.
+
+## Verification
+
+Disposable tests exercise private socket transport, unpaid status,
+credential checks, incompatible credits, concurrent claims and lost
+responses. A separate local rehearsal used an isolated Clear mint,
+synthetic NIP-17 delivery and a 75 + 100 consolidation. The gateway
+returned the same 175-credit result after restarting. No production
+credits were used.
+
+## Remaining Taskwell acceptance criteria
 
 1. Exercise quote, scan, payment and plain claim with OakGate and a
    disposable Clear mint. Verify unchanged supply and one Taskwell deposit.
