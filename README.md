@@ -5,7 +5,7 @@ It accepts Lightning and Clear Mint Notes through a dedicated Safebox-Acorn
 receiving wallet. The Chat Completions API also supports opt-in
 [Cashu sat payments with change](website/api.md#cashu-sats-with-change). The gateway needs no mint secrets or treasury credentials.
 
-[018 · Funded Software Development](docs/018-funded-software-development.md) — [Give a coding assistant three credits to fix one bug](website/milestone-018.md). A proposed Goose Desktop integration explores task budgets, tool use and recovery.
+[018 · Funded Software Development](docs/018-funded-software-development.md) — [Goose built Memory Match for three Inference Credits](website/milestone-018.md). The live CLI test reconciled three paid model calls and seven credits in change.
 
 [017 · An Allowance for AI](docs/017-an-allowance-for-ai.md) — [A nephew builds his first game on a Mac mini](website/milestone-017.md). A family could give a compatible coding assistant a prepaid budget and top it up when needed.
 

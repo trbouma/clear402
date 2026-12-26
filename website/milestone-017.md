@@ -67,7 +67,7 @@ side with funded writing assignments. The coding assistant in this story
 is a proposed use case. A developer would need to connect a coding tool
 to Clear402 and offer a model that accepts these credits.
 
-[Next, give Goose three credits to fix a bug](milestone-018.md)
+[See how Goose built Memory Match for three credits](milestone-018.md)
 
 [See how a top-up works](milestone-016.md){ .md-button .md-button--primary }
 [Read the full use case](https://github.com/trbouma/clear402/blob/main/docs/017-an-allowance-for-ai.md){ .md-button }

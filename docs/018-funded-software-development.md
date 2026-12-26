@@ -1,29 +1,88 @@
 # 018 — Funded Software Development
 
-**Proposed reference implementation · Goose Desktop on a Mac mini**
+**Live milestone · Goose built a playable Memory Match game for 3 Inference Credits.**
 
 [Visitor overview](../website/milestone-018.md) · [An Allowance for AI](017-an-allowance-for-ai.md) · [Third-party harnesses](015-enabling-funded-agents-in-third-party-harnesses.md) · [Funding Gateway](016-clear402-funding-gateway.md)
 
-## The question for a coding agent
+## One assignment, three purchases
 
-Can a developer give an existing coding assistant three credits to fix a
-bug, let it edit and test the code, and know exactly what it spent when it
-stops?
+A developer loaded a ten-credit token issued in OakGate into the
+[Clear402 fork of the Goose CLI](https://github.com/trbouma/goose/blob/3831142a494d59cdb111abdf1d3daf5e89344d4e/CLEAR402.md)
+on a Mac. The assignment was to create a complete browser game in a single
+`index.html` file using HTML, CSS and JavaScript, without installing dependencies.
 
-[Taskwell](https://taskwell.safebox.dev/) has demonstrated prepaid writing
-assignments, change and interrupted payment recovery. Coding adds a second
-recovery problem. Suppose a model has been paid to produce a patch and
-the computer restarts. The assistant must know both whether the call was
-paid for and whether it already applied the patch.
+Goose used Mistral Small 3.2 24B through OpenRouter on Clear402's
+`inference-mistral` route. The offer was one Clear Brazil Inference Credit
+per model completion. The developer approved local tools and played the
+finished game in a browser.
 
-We propose a small fork of [Goose](https://github.com/aaif-goose/goose),
-an Apache-2.0 licensed agent with a macOS desktop app. Its
-[provider guide](https://goose-docs.ai/docs/getting-started/providers/)
-describes custom providers and the importance of tool calling. This makes
-Goose a useful test of what Clear402 needs to support beyond plain text.
-The Goose fork supports read-only offer discovery. Phase 2 adds the gateway side of coding conversations. A funded Goose session remains a future test.
+| Call | Model response | Credits presented | Charged | Change |
+| --- | --- | ---: | ---: | ---: |
+| 1 | Requested a shell command to create the empty file | 10 | 1 | 9 |
+| 2 | Generated the game and requested a write to `index.html` | 9 | 1 | 8 |
+| 3 | Received the successful write result and explained the game | 8 | 1 | 7 |
 
-## The first assignment
+The three settled Clear402 purchases matched the two tool calls and final
+answer in the Goose session. Goose reported **7 credits available** with
+no purchase pending. Each row uses the previous row's change. Only the
+charges add up to the cost of the assignment.
+
+The game has a 4×4 grid of eight matching pairs, a move counter, a timer
+and a restart button. Running it locally incurs no further inference charge.
+The three-credit total measures this build. It excludes earlier brainstorming
+and gives no guarantee about the number of calls another assignment will take.
+
+## How the provider handled payment
+
+1. **Load the allowance.** The CLI accepted a single `cashuB` token via
+   standard input and stored it in an encrypted local journal protected
+   by the macOS Keychain. The pilot accepts 1–10 credits shared across
+   sessions in the profile. The token stayed outside the prompt and project.
+2. **Check the offer.** [Discovery](../website/api-reference/models.md)
+   lists prices. The provider checked the unpaid HTTP 402 challenge for
+   `POST /v1/chat/completions?route=inference-mistral` against the selected
+   model, price and credit identity before paying.
+3. **Buy one response.** The provider saved the request, token and retry
+   key before submitting `X-Cashu`, `X-Clear402-Change` and `Idempotency-Key`.
+   The [coding API](../website/api-reference/chat-completions.md#coding-conversations)
+   carried system instructions, tool definitions and conversation history.
+4. **Save the change.** The provider verified settlement, saved the answer
+   and change, and refreshed the replacement token through the
+   [Funding Gateway](../website/api-reference/funding.md). The refreshed
+   token funded the next call. Exact payment leaves no change.
+5. **Run tools locally.** Goose handled approvals and file operations.
+   Returning a tool result to Mistral for another response incurred another
+   purchase. Automatic session titles were disabled for Clear402 sessions
+   to avoid spending credits on a background call.
+
+Clear402 handled the upstream OpenRouter credentials. The developer needed
+no personal inference API key. The provider used HTTPS directly, without
+an Acorn wallet, relay client, payment MCP server or direct mint connection.
+
+## What the failed attempts taught us
+
+An earlier HTTP 413 rejected the unpaid request before payment. Two HTTP
+502 failures left the allowance reserved because the client could not tell
+whether settlement had occurred. In each case verified cancellation checked
+for settlement and confirmed the proofs were unspent before releasing the
+reservation. The balance returned to ten credits with zero charge each time.
+
+A gateway error alone never authorizes reuse of a token. When the outcome
+is uncertain, keep the reservation and recover the same purchase or request
+verified cancellation. Local restart tests also recovered a saved tool call
+and its change. Recovering a model response does not establish whether a
+local command ran. Inspect the working tree before repeating an edit.
+
+## What the allowance controls
+
+The live CLI could spend the full ten credits. Three was the observed cost,
+not an enforced task limit. Each purchase exposed the entire remaining
+token to the gateway until change was recovered. To limit exposure, fund
+only the amount the agent may spend. A future adapter could use
+[gateway splitting](../website/api-reference/funding.md) to isolate a
+smaller task allowance. Tool permissions remain a separate decision.
+
+## Future desktop scenario — give a bug its own budget
 
 Continue the moon lander game from [017](017-an-allowance-for-ai.md).
 The player has ten Inference Credits left and gives Goose a three-credit
@@ -48,79 +107,7 @@ call, show the failing test, preserve the diff and stop. The player can
 edit the game or approve a new budget. A paid answer carries no guarantee
 that the bug is fixed.
 
-## Keep the integration at the provider boundary
-
-Add an opt-in Clear402 provider alongside existing Goose providers. Keep
-the fork small enough to compare against upstream and eventually propose
-the adapter upstream. Clear402 should have no knowledge of a Goose session,
-project directory or shell.
-
-| Component | Responsibility |
-| --- | --- |
-| Goose Desktop | Select an offer, show balance and task limit, run the agent loop, obtain tool permissions and present the diff. |
-| Clear402 provider in Goose | Keep tokens and purchase records private, enforce spending limits across calls, submit requests and save change. |
-| Clear402 | Advertise offers, verify payment, dispatch inference and return the response with settlement details. Route funding operations to the selected mint. |
-| OakGate and Clear | The sponsor approves the QR transfer in OakGate. Clear receives the payment and handles token operations behind the gateway. |
-
-Use direct HTTPS calls from trusted provider code. A custom base URL alone
-cannot replace a spent token, recover a lost reply or enforce an assignment
-limit. The adapter needs no customer inference API key, payment MCP server,
-Acorn wallet, relay client or direct mint connection. Keep ordinary API-key
-providers available as an explicit user choice. Never fall back to one
-when prepaid work runs out.
-
-## One purchase at a time
-
-1. **Choose an offer.** Use [model and rate discovery](../website/api-reference/models.md)
-   to match the gateway, model, route, price, mint, unit and full keyset.
-   Require change support for excess tender. Confirm the model and route
-   can handle the intended tools and context before asking for funds.
-2. **Fund the balance.** Accept a prepaid token or, where enabled, use the
-   [Funding Gateway](../website/api-reference/funding.md) to create a QR,
-   check its status and claim the paid amount. Keep claim credentials off
-   the screen. Store the verified token outside the project. A top-up
-   increases the balance without changing any task limit.
-3. **Authorize a step.** Serialize purchases against the same token.
-   Count planning, retries that constitute new purchases, summaries and
-   background model calls against the same budget. Check the unpaid HTTP
-   402 challenge against the approved offer. Stop on price, model or
-   credit changes pending fresh approval.
-4. **Pay and save.** Persist the exact request, route, tender and retry key
-   before sending it. For the [existing change contract](../website/api-reference/chat-completions.md),
-   use `X-Cashu`, `X-Clear402-Change` and `Idempotency-Key`. Verify the
-   charge and change against the offer. Save the answer and change before
-   refreshing the replacement token through Clear402. Save the refresh key
-   before use. Exact payment leaves no change.
-5. **Act locally.** Record the tool call ID and approval separately from
-   the payment. After restart, inspect the working tree and saved result
-   before repeating an edit or command. If the outcome is uncertain, pause
-   for review. Replaying a payment response must never rerun a command.
-
-A three-credit task limit controls what trusted software authorizes. If
-Goose submits a ten-credit token for a one-credit call, all ten credits
-are exposed to the recipient until change is recovered. For stricter
-isolation, a sponsor can supply only the task amount or the adapter could
-first use [gateway splitting](../website/api-reference/funding.md) where
-available. Keep the remainder outside the agent's reach.
-
-## What Clear402 still needs
-
-The current [chat endpoint](../website/api-reference/chat-completions.md)
-accepts alternating plain-text user and assistant messages, a question of
-up to 500 characters and non-streaming replies. A model appearing in
-discovery does not establish that Goose can drive it through this API.
-
-| Capability | First compatibility test |
-| --- | --- |
-| System instructions and larger contexts | Send a bounded source excerpt, instructions and test output without silently truncating them. |
-| Structured tool calls | Round-trip a tool schema, call ID, arguments and matching tool result through one supported upstream model. |
-| Payment recovery | Bind tool definitions and history to the paid request. Recover the same structured response after a lost reply. |
-| Streaming | Start with complete responses if the adapter permits. If streaming is required, define how a disconnect recovers final settlement and change before enabling it. |
-
-Start the client trial with an unpaid Goose request in a disposable project.
-Check the quoted offer before authorizing a paid turn.
-
-## Pilot acceptance criteria
+## Next validation steps
 
 - Demonstrate a QR top-up and show the model, rate, available credits and
   task cap before the first paid call.
@@ -135,4 +122,4 @@ Check the quoted offer before authorizing a paid turn.
   access bearer tokens. Restrict tools to an isolated workspace and
   require separate approval for commands and network access.
 - Run an existing API-key workflow and the Clear402 text payment regression
-  suite unchanged. Publish observed results separately from this proposal.
+  suite unchanged. Report these results separately from the CLI run.

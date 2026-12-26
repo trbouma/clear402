@@ -26,9 +26,9 @@ without provisioning API keys for 1,000 devices.
 
 ## 018 · Funded Software Development
 
-[Can a coding assistant fix a bug on a three-credit budget?](milestone-018.md)
-Follow a proposed Goose Desktop session as a young developer fixes a
-runaway score in his moon lander game.
+[Goose built Memory Match for three Inference Credits.](milestone-018.md)
+Follow a ten-credit token through three model calls and see how Goose
+kept seven credits for the next assignment.
 
 ## 017 · An Allowance for AI
 
