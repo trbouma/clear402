@@ -5,6 +5,8 @@ It accepts Lightning and Clear Mint Notes through a dedicated Safebox-Acorn
 receiving wallet. The Chat Completions API also supports opt-in
 [Cashu sat payments with change](website/api.md#cashu-sats-with-change). The gateway needs no mint secrets or treasury credentials.
 
+[016 · Clear402 Funding Gateway](docs/016-clear402-funding-gateway.md) — [Follow a 100-credit Taskwell top-up](website/milestone-016.md). A proposal for requesting, checking and collecting a payment through Clear402.
+
 [015 · Enabling Funded Agents in Third-Party Harnesses](docs/015-enabling-funded-agents-in-third-party-harnesses.md) — [Send a prepaid token and keep the change](website/milestone-015.md). Taskwell validates direct payment. MCP is an optional compatibility proposal for existing harnesses.
 
 [014 · Offering Prepaid Intelligence as an inference provider](docs/014-provider-integration.md) — How an inference provider or neocloud could sell prepaid answers alongside metered API access. [Read the product overview](website/provider-guide.md).

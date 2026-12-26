@@ -24,6 +24,12 @@ title: Clear402
 See how a neocloud could pre-sell 10,000 credits to one manufacturer
 without provisioning API keys for 1,000 devices.
 
+## 016 · Clear402 Funding Gateway
+
+[How could Taskwell accept a top-up without running a payment inbox?](milestone-016.md)
+Follow a proposed 100-credit transfer from OakGate through Clear Brazil
+and Clear402 to Taskwell's working balance.
+
 ## 015 · Enabling Funded Agents in Third-Party Harnesses
 
 [How an agent pays directly and keeps the change](milestone-015.md).
