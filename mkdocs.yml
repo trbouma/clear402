@@ -46,6 +46,7 @@ nav:
       - HTTP API and retries: api.md
   - Policy briefs:
       - From one account to none: policy-briefs/accountless-inference.md
+  - "015 · Enabling Funded Agents in Third-Party Harnesses": milestone-015.md
   - "013 · Intelligence Credits and Pay-Per-Use Intelligence Services": milestone-013.md
   - "012 · Pay-Per-Briefing Intelligence Services": milestone-012.md
   - "011 · Pay-Per-Decision Inference Services": milestone-011.md

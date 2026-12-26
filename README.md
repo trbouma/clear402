@@ -5,6 +5,8 @@ It accepts Lightning and Clear Mint Notes through a dedicated Safebox-Acorn
 receiving wallet. The Chat Completions API also supports opt-in
 [Cashu sat payments with change](website/api.md#cashu-sats-with-change). The gateway needs no mint secrets or treasury credentials.
 
+[015 · Enabling Funded Agents in Third-Party Harnesses](docs/015-enabling-funded-agents-in-third-party-harnesses.md) — Taskwell is the reference implementation for discovering and validating funded agent requirements. [Explore a common MCP server for Goose, Codex and Claude Code](website/milestone-015.md).
+
 [014 · Offering Prepaid Intelligence as an inference provider](docs/014-provider-integration.md) — How an inference provider or neocloud could sell prepaid answers alongside metered API access. [Read the product overview](website/provider-guide.md).
 
 [Policy brief · From one account to none](website/policy-briefs/accountless-inference.md) — Could portable payments remove the need to register with an inference provider or broker?

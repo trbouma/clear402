@@ -36,20 +36,16 @@ show the three finished translations. A research assistant could save
 its place and ask whether to continue. The same payment result leaves
 each developer free to choose what happens next.
 
-## Where LangGraph fits
+## Where Taskwell fits
 
-An **agent harness** is software that organizes an assistant’s work,
-remembers progress and decides when to use tools.
-[LangGraph](https://docs.langchain.com/oss/python/langgraph/overview)
-is one example. We could use it to check that an assistant can buy an
-answer and recover it after an interruption, just as a short Python
-script can.
+An **agent harness** organizes an assistant’s work and remembers its
+progress. Taskwell uses [LangGraph](https://docs.langchain.com/oss/python/langgraph/overview)
+to coordinate assignments. We use Taskwell to discover what a funded
+agent needs and check which requirements other harnesses can share.
 
-That would be an interoperability test. Developers can choose their
-own harness, use the Python client directly or work with the HTTP API.
-The [Clear credit](milestone-007.md) and [Bitcoin](milestone-008.md)
-tests already demonstrated paid inference with the standalone client.
-A LangGraph test remains a proposal.
+Developers can use the Python client or the HTTP API with their own
+workflow. [Explore the Taskwell example and proposed MCP tests with Goose, Codex and Claude Code](milestone-015.md)
+to see how the same payment features can serve different applications.
 
 [Explore the HTTP API](api.md){ .md-button .md-button--primary }
 [Read the Python SDK guide](https://github.com/trbouma/clear402/blob/main/sdk/README.md){ .md-button }

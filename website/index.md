@@ -24,6 +24,12 @@ title: Clear402
 See how a neocloud could pre-sell 10,000 credits to one manufacturer
 without provisioning API keys for 1,000 devices.
 
+## 015 · Enabling Funded Agents in Third-Party Harnesses
+
+[How Taskwell helps shape Clear402](milestone-015.md). Follow ten credits
+through two real assignments and a payment interruption, then see how
+Goose, Codex and Claude Code could buy prepaid reviews through one MCP server.
+
 ## From one account to none
 
 A broker lets buyers reach many AI models with one account. What if the
