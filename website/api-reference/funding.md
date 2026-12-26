@@ -1,17 +1,22 @@
 # Funding gateway
 
-**Opt-in pilot · Clear Brazil Inference Credits**
+**Opt-in pilot · Multiple Clear mints and credit types**
 
 A harness can collect a top-up before buying inference. The gateway returns a
 bearer token for the application to store. Funding never runs a model or
 changes an assignment budget. Existing tokens can still
 [pay directly](chat-completions.md).
 
-Check the gateway's `GET /info` response first. Its optional `funding`
-object advertises the exact mint, unit, keyset ID, receiver, relay, paths,
-zero fee and maximum amount. If absent, funding is disabled. Offering a
-model for that credit does not enable funding. The pilot uses a private
-connection to Clear Brazil and requires operator setup.
+Check `GET /info` before funding. Match an entry in `funding_credits` by
+**mint, unit and full keyset_id**. Use only the operations advertised on
+that entry. A credit may support refresh without QR top-ups. Check the
+fee and amount limit and verify the receiver and relay for QR payments.
+A model listing alone does not establish funding support.
+
+The original `funding` object still describes Clear Brazil Inference
+Credits when configured. Older servers may return only that object.
+If neither field exists, funding is disabled. The examples below use
+Inference Credits. Never substitute another balance when a match is missing.
 
 ## Before requesting a payment
 
@@ -138,16 +143,16 @@ replayable from the gateway journal.
 
 ## Optional token operations
 
-With `CLEAR402_FUNDING_TOKENS=1` and the private funding socket configured,
+With `CLEAR402_FUNDING_TOKENS=1` and private funding connections configured,
 `GET /info` adds `refresh`, `split`, `checkstate`, `max_ys` and
-`recovery_seconds` to `funding`. These paths describe server configuration.
+`recovery_seconds` to each funding offer. These paths describe server configuration.
 Your reverse proxy must also permit access. The original quote and claim
 workflow works independently of this option.
 
 Send JSON with `Content-Type: application/json`. Omit query parameters,
-`Authorization` and `X-Cashu`. The server selects the configured Clear
-Brazil mint. Each exchange accepts one ordinary cashuB Inference Credit
-token of up to 8,192 characters, 128 proofs and 1,000 credits. The fee is zero.
+`Authorization` and `X-Cashu`. The gateway selects the configured mint from the
+token and checks every proof against the approved credit. Each exchange
+accepts one ordinary cashuB token of up to 8,192 characters, 128 proofs and 1,000 credits. The fee is zero.
 The gateway and mint can see the tokens. Use an independently operated
 wallet for private, client-blinded exchanges.
 
@@ -191,7 +196,10 @@ capability on this attempt. It cannot rule out a previous successful swap.
 
 ### Check proof status
 
-`POST /v1/funding/checkstate` takes only `{"Ys":["<proof ID>"]}`.
+Proof IDs carry no credit identity. Send `POST /v1/funding/checkstate`
+with `{"unit":"<CMU>","keyset_id":"<full ID>","Ys":["<proof ID>"]}`.
+The original `{"Ys":["<proof ID>"]}` form selects only the Inference
+Credit route and fails if that route is absent.
 Send 1–128 distinct compressed public proof IDs (66 lowercase hex
 characters each), without a token, secret or retry key. The response
 `{"states":[{"Y":"<proof ID>","state":"UNSPENT"}]}` follows input order.

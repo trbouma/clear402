@@ -1,4 +1,4 @@
-"""Opt-in Clear Brazil funding. Never submit these tokens to inference."""
+"""Opt-in Clear funding. Never submit these tokens to inference."""
 
 import hashlib
 import hmac
@@ -8,13 +8,14 @@ import secrets
 import sqlite3
 import time
 from contextlib import closing
-from pathlib import Path
 
 from acorn.b_dhke import hash_to_curve
 from acorn.payment_request import decode_payment_request
+from acorn.token_codec import decode_cashu_token
 from aiohttp import ClientSession, ClientTimeout, UnixConnector, web
 from stroma import Entities, Keys
 
+from .funding_routes import Destination, destinations, unique
 from .routes import Policy
 
 CREDIT = Policy(
@@ -60,13 +61,6 @@ def verified(ok):
     require(ok, 502, "invalid_mint_response")
 
 
-def unique(pairs):
-    obj = dict(pairs)
-    if len(obj) != len(pairs):
-        raise ValueError
-    return obj
-
-
 async def read(stream, limit):
     body = bytearray()
     async for chunk in stream.iter_chunked(4096):
@@ -93,11 +87,11 @@ def credential(request, name, prefix=""):
     return values[0][len(prefix) :]
 
 
-def inspect(token, *, minted=False):
+def inspect(token, credit, *, minted=False):
     # Mint responses travel in bounded JSON. An uncombined deposit can
     # contain more small notes than fit in the inference payment header.
     try:
-        proofs = CREDIT.token_proofs(token, max_chars=65536 if minted else 8192)
+        proofs = credit.token_proofs(token, max_chars=65536 if minted else 8192)
         if len(proofs) > 128 or any(
             p.witness
             or p.secret.lstrip().startswith(("[", "{"))
@@ -112,9 +106,9 @@ def inspect(token, *, minted=False):
         raise Failure(400, "invalid_token") from None
 
 
-def validate_quote(data, amount):
+def validate_quote(data, amount, dest):
     verified(
-        all(data.get(k) == v for k, v in TERMS.items())
+        all(data.get(k) == v for k, v in dest.terms.items())
         and type(data.get("amount")) is int
         and data["amount"] == amount
         and type(data.get("expires")) is int
@@ -124,45 +118,28 @@ def validate_quote(data, amount):
     if data["status"] == "UNPAID" and "request" in data:
         qr = decode_payment_request(data["request"])
         (transport,) = qr.transports
-        dest = Entities.decode(transport.target)
+        profile = Entities.decode(transport.target)
         verified(
             qr.payment_id == data["quote"]
             and qr.amount == amount
             and qr.single_use is True
-            and qr.mints == (CREDIT.mint,)
+            and qr.mints == (dest.credit.mint,)
             and qr.mint_list_preferred is False
-            and qr.unit == CREDIT.unit
+            and qr.unit == dest.credit.unit
             and transport.transport_type == "nostr"
             and ("n", "17") in transport.tags
-            and dest["relay"] == RELAY
-            and Keys(pub_k=dest["pubkey"]).public_key_bech32() == RECEIVER
+            and profile["relay"] == dest.relay
+            and Keys(pub_k=profile["pubkey"]).public_key_bech32() == dest.receiver
         )
 
 
-class Gateway:
-    def __init__(self, socket, database, cipher, routes):
-        if (
-            not Path(socket).is_absolute()
-            or (Path(socket).exists() and not Path(socket).is_socket())
-            or str(database) == ":memory:"
-            or cipher is None
-            or not any(
-                (p.mint, p.unit, p.keyset) == (CREDIT.mint, CREDIT.unit, CREDIT.keyset)
-                for p in routes
-            )
-        ):
-            raise ValueError(
-                "Funding requires a private socket, durable storage and the Brazil Inference route"
-            )
-        self.socket = socket
-        self.db = str(database) + ".funding"
-        self.cipher = cipher
-        self.busy = set()
-        self.active = 0
-        with closing(sqlite3.connect(self.db)) as db, db:
-            db.execute("""CREATE TABLE IF NOT EXISTS funding (
-                ref TEXT PRIMARY KEY, creation TEXT UNIQUE NOT NULL,
-                claim TEXT UNIQUE, sealed BLOB NOT NULL)""")
+class Backend:
+    """One pinned credit. No mutable request-specific routing state."""
+
+    def __init__(self, gateway, dest):
+        self.gateway = gateway
+        self.dest = dest
+        self.socket = dest.socket
 
     async def upstream(self, path, body=None, headers=None):
         # Operator-provisioned Unix socket only. No redirects or proxy env.
@@ -190,9 +167,272 @@ class Gateway:
                 raise Failure(503, "retry_same_request")
             return await read(r.content, 65536)
 
+    async def quote(self, request, data):
+        retry = credential(request, "Idempotency-Key")
+        require(
+            set(data) == {"unit", "keyset_id", "amount", "claim_hash"}
+            and data["unit"] == self.dest.credit.unit
+            and data["keyset_id"] == self.dest.credit.keyset
+            and type(data["amount"]) is int
+            and 1 <= data["amount"] <= MAX
+            and isinstance(data["claim_hash"], str)
+            and KEY.fullmatch(data["claim_hash"])
+            and data["claim_hash"] != hashlib.sha256(bytes.fromhex(retry)).hexdigest()
+        )
+        self.gateway.check_creation(retry, self.dest, data)
+        result = await self.upstream(QUOTE, data, {"Idempotency-Key": retry})
+        validate_quote(result, data["amount"], self.dest)
+        ref = result["quote"]
+        self.gateway.remember(
+            {
+                "ref": ref,
+                "creation": digest(retry),
+                "verifier": data["claim_hash"],
+                "credit": self.dest.terms,
+                "receiver": self.dest.receiver,
+                "relay": self.dest.relay,
+                "step": 0,
+                "amount": data["amount"],
+                "expires": result["expires"],
+            }
+        )
+        reply = self.public(result, show=True)
+        if reply["status"] == "CLAIMED" and "result" not in self.gateway.open_by_ref(
+            ref
+        ):
+            reply["status"] = "PAID"
+        return reply
+
+    def public(self, result, show=False):
+        reply = {
+            k: result[k]
+            for k in ("quote", "expires", "status", "amount", *self.dest.terms)
+        }
+        if show and result["status"] == "UNPAID":
+            reply["request"] = result["request"]
+        return reply
+
+    async def status(self, job, headers):
+        result = await self.upstream(QUOTE + "/" + job["ref"], headers=headers)
+        validate_quote(result, job["amount"], self.dest)
+        verified(result["quote"] == job["ref"] and result["expires"] == job["expires"])
+        reply = self.public(result)
+        if reply["status"] == "CLAIMED" and "result" not in job:
+            reply["status"] = "PAID"  # Mint delivery may precede gateway consolidation.
+        return reply
+
+    async def check_existing(self, secrets_):
+        # Read-only screening before binding a combined claim. The mint still
+        # validates every signature and serializes competing spends at swap.
+        ys = {hash_to_curve(s.encode()).serialize().hex() for s in secrets_}
+        rows = (await self.upstream("/v1/checkstate", {"Ys": sorted(ys)}))["states"]
+        verified(len(rows) == len(ys) and {row["Y"] for row in rows} == ys)
+        require(
+            all(row["state"] == "UNSPENT" for row in rows), 409, "existing_unavailable"
+        )
+
+    async def claim(self, job, data, headers, retry):
+        ref = job["ref"]
+        old = data.get("token", "")
+        require(isinstance(old, str) and ("token" not in data or old))
+        binding = digest(json.dumps([ref, retry, old]))
+        if job["step"]:
+            require(job["binding"] == binding, 409, "retry_original")
+            if "result" in job:
+                return job["result"]
+        else:
+            if old:
+                amount, existing = inspect(old, self.dest.credit)
+                require(amount + job["amount"] <= MAX, 400, "combined_limit")
+                cap = (await self.upstream("/v1/info")).get(
+                    "clear_token_consolidate", {}
+                )
+                require(
+                    cap.get("mode") == "on"
+                    and cap.get("path") == MERGE
+                    and cap.get("fee") == 0
+                    and cap.get("recovery_seconds") == 86400,
+                    409,
+                    "consolidation_unavailable",
+                )
+            status = await self.status(job, headers)
+            require(status["status"] == "PAID", 409, "not_paid")
+            if old:
+                await self.check_existing(existing)
+            job.update(step=1, retry=digest(retry), binding=binding, old=old)
+            self.gateway.save(job)
+
+        try:
+            return await self.finish(job, headers)
+        except Failure as exc:
+            if exc.code == "review_required" or exc.status in (400, 404, 409):
+                raise Failure(409, "review_required") from None
+            raise Failure(503, "claim_pending") from None
+
+    async def finish(self, job, headers):
+        old = job["old"]
+        ref = job["ref"]
+        if job["step"] == 1:
+            paid = await self.upstream(CLAIM, {"quote": ref}, headers)
+            validate_quote(paid, job["amount"], self.dest)
+            verified(
+                paid["quote"] == ref
+                and paid["status"] == "CLAIMED"
+                and paid["expires"] == job["expires"]
+            )
+            token = paid["token"]
+            value, notes = inspect(token, self.dest.credit, minted=True)
+            verified(value == job["amount"])
+            if old:
+                _, existing = inspect(old, self.dest.credit)
+                verified(notes.isdisjoint(existing))
+                require(len(notes) + len(existing) <= 128, 409, "review_required")
+                job.update(
+                    step=2,
+                    received=token,
+                    merge_key=secrets.token_hex(32),
+                    deadline=int(time.time()) + 86300,
+                )
+                self.gateway.save(job)
+        if old:
+            require(time.time() < job["deadline"], 409, "review_required")
+            merged = await self.upstream(
+                MERGE,
+                {"tokens": [job["received"], job["old"]]},
+                {"Idempotency-Key": job["merge_key"]},
+            )
+            token = merged["token"]
+            value, outputs = inspect(token, self.dest.credit)
+            previous, existing = inspect(old, self.dest.credit)
+            verified(
+                all(merged.get(k) == v for k, v in self.dest.terms.items())
+                and type(merged.get("amount")) is int
+                and value == merged["amount"] == previous + job["amount"]
+                and outputs.isdisjoint(
+                    existing
+                    | inspect(job["received"], self.dest.credit, minted=True)[1]
+                )
+            )
+        result = dict(
+            **self.dest.terms,
+            quote=ref,
+            status="CLAIMED",
+            amount=value,
+            funded_amount=job["amount"],
+            token=token,
+        )
+        for field in ("old", "received", "merge_key"):
+            job.pop(field, None)
+        job.update(step=job["step"] + 1, result=result)
+        self.gateway.save(job)
+        return result
+
+    async def proof_status(self, data):
+        require(set(data) == {"Ys"})
+        ys = data["Ys"]
+        require(
+            isinstance(ys, list)
+            and 1 <= len(ys) <= 128
+            and all(
+                isinstance(y, str) and re.fullmatch("0[23][0-9a-f]{64}", y) for y in ys
+            )
+            and len(set(ys)) == len(ys)
+        )
+        reply = await self.upstream("/v1/checkstate", {"Ys": ys})
+        rows = reply.get("states")
+        verified(isinstance(rows, list) and len(rows) == len(ys))
+        by_id = {}
+        for row in rows:
+            verified(
+                isinstance(row, dict)
+                and row.get("Y") in ys
+                and row.get("state") in ("PENDING", "SPENT", "UNSPENT")
+            )
+            by_id[row["Y"]] = row["state"]
+        verified(len(by_id) == len(ys))
+        return {"states": [{"Y": y, "state": by_id[y]} for y in ys]}
+
+    async def exchange(self, operation, data, retry):
+        split = operation == "split"
+        require(set(data) == ({"token", "amount"} if split else {"token"}))
+        require(isinstance(data["token"], str))
+        total, seen = inspect(data["token"], self.dest.credit)
+        require(1 <= total <= MAX)
+        if split:
+            require(type(data["amount"]) is int and 0 < data["amount"] < total)
+
+        path = "/v1/token/" + operation
+        info = await self.upstream("/v1/info")
+        verified(info.get("mint_url") == self.dest.credit.mint)
+        cap = info.get("clear_token_" + operation)
+        # In drain mode Clear only replays existing receipts. Never precheck
+        # SPENT here: a successful exchange with a lost reply spent the input.
+        require(
+            isinstance(cap, dict)
+            and cap.get("path") == path
+            and cap.get("mode") in ("on", "drain")
+            and type(cap.get("fee")) is int
+            and cap["fee"] == 0
+            and cap.get("recovery_seconds") == RECOVERY_SECONDS,
+            409,
+            "operation_unavailable",
+        )
+        result = await self.upstream(path, data, {"Idempotency-Key": retry})
+        verified(
+            all(result.get(k) == v for k, v in self.dest.terms.items())
+            and type(result.get("amount")) is int
+            and result["amount"] == total
+        )
+
+        def output(obj, amount):
+            verified(
+                isinstance(obj, dict)
+                and type(obj.get("amount")) is int
+                and obj["amount"] == amount
+                and isinstance(obj.get("token"), str)
+            )
+            try:
+                value, notes = inspect(obj["token"], self.dest.credit)
+            except Failure:
+                raise Failure(502, "invalid_mint_response") from None
+            verified(value == amount and seen.isdisjoint(notes))
+            seen.update(notes)
+            return {"amount": value, "token": obj["token"]}
+
+        if not split:
+            return {**self.dest.terms, **output(result, total)}
+        return {
+            **self.dest.terms,
+            "amount": total,
+            "payment": output(result.get("payment"), data["amount"]),
+            "change": output(result.get("change"), total - data["amount"]),
+        }
+
+
+class Gateway:
+    def __init__(self, socket, database, cipher, routes, *, setting="", tokens=False):
+        if str(database) == ":memory:" or cipher is None:
+            raise ValueError("Funding requires durable encrypted storage")
+        legacy = Destination(CREDIT, socket, RECEIVER, RELAY)
+        pins = destinations(setting, legacy, routes, tokens)
+        self.backends = {key: Backend(self, pin) for key, pin in pins.items()}
+        self.tokens = tokens
+        self.db = str(database) + ".funding"
+        self.cipher = cipher
+        self.busy = set()
+        self.active = 0
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("""CREATE TABLE IF NOT EXISTS funding (
+                ref TEXT PRIMARY KEY, creation TEXT UNIQUE NOT NULL,
+                claim TEXT UNIQUE, sealed BLOB NOT NULL)""")
+
     def open(self, row):
         job = json.loads(self.cipher.decrypt(row[1]))
-        verified(job["ref"] == row[0] and job["credit"] == TERMS)
+        verified(job["ref"] == row[0])
+        # The original encrypted journal only supported one receiver.
+        if "receiver" not in job:
+            verified(job["credit"] == TERMS)
+            job.update(receiver=RECEIVER, relay=RELAY)
         return job
 
     def seal(self, job):
@@ -234,44 +474,6 @@ class Gateway:
             except sqlite3.IntegrityError:
                 raise Failure(409, "claim_key_reused") from None
 
-    async def quote(self, request, data):
-        retry = credential(request, "Idempotency-Key")
-        require(
-            set(data) == {"unit", "keyset_id", "amount", "claim_hash"}
-            and data["unit"] == CREDIT.unit
-            and data["keyset_id"] == CREDIT.keyset
-            and type(data["amount"]) is int
-            and 1 <= data["amount"] <= MAX
-            and isinstance(data["claim_hash"], str)
-            and KEY.fullmatch(data["claim_hash"])
-            and data["claim_hash"] != hashlib.sha256(bytes.fromhex(retry)).hexdigest()
-        )
-        result = await self.upstream(QUOTE, data, {"Idempotency-Key": retry})
-        validate_quote(result, data["amount"])
-        ref = result["quote"]
-        self.remember(
-            {
-                "ref": ref,
-                "creation": digest(retry),
-                "verifier": data["claim_hash"],
-                "credit": TERMS,
-                "step": 0,
-                "amount": data["amount"],
-                "expires": result["expires"],
-            }
-        )
-        reply = self.public(result, show=True)
-        if reply["status"] == "CLAIMED" and "result" not in self.open_by_ref(ref):
-            reply["status"] = "PAID"
-        return reply
-
-    @staticmethod
-    def public(result, show=False):
-        reply = {k: result[k] for k in ("quote", "expires", "status", "amount", *TERMS)}
-        if show and result["status"] == "UNPAID":
-            reply["request"] = result["request"]
-        return reply
-
     def open_by_ref(self, ref):
         with closing(sqlite3.connect(self.db)) as db:
             row = db.execute(
@@ -291,199 +493,46 @@ class Gateway:
         )
         return job
 
-    async def status(self, job, headers):
-        result = await self.upstream(QUOTE + "/" + job["ref"], headers=headers)
-        validate_quote(result, job["amount"])
-        verified(result["quote"] == job["ref"] and result["expires"] == job["expires"])
-        reply = self.public(result)
-        if reply["status"] == "CLAIMED" and "result" not in job:
-            reply["status"] = "PAID"  # Mint delivery may precede gateway consolidation.
-        return reply
+    def check_creation(self, retry, dest, data):
+        # A known quote must never be replayed against a different mint.
+        with closing(sqlite3.connect(self.db)) as db:
+            row = db.execute(
+                "SELECT ref,sealed FROM funding WHERE creation=?", (digest(retry),)
+            ).fetchone()
+        if row:
+            job = self.open(row)
+            require(
+                job["credit"] == dest.terms
+                and job["receiver"] == dest.receiver
+                and job["relay"] == dest.relay
+                and job["amount"] == data["amount"]
+                and job["verifier"] == data["claim_hash"],
+                409,
+                "retry_original",
+            )
 
-    async def check_existing(self, secrets_):
-        # Read-only screening before binding a combined claim. The mint still
-        # validates every signature and serializes competing spends at swap.
-        ys = {hash_to_curve(s.encode()).serialize().hex() for s in secrets_}
-        rows = (await self.upstream("/v1/checkstate", {"Ys": sorted(ys)}))["states"]
-        verified(len(rows) == len(ys) and {row["Y"] for row in rows} == ys)
+    def select(self, data, *, qr=False):
+        unit, keyset = data.get("unit"), data.get("keyset_id")
+        require(isinstance(unit, str) and isinstance(keyset, str))
+        backend = self.backends.get((unit, keyset))
+        require(backend and (not qr or backend.dest.receiver))
+        if "mint" in data:
+            require(backend.dest.credit.mint == data["mint"])
+        return backend
+
+    def for_token(self, token):
+        # Decode locally for routing only. Backend revalidates every proof
+        # against its pinned policy before contacting that mint.
         require(
-            all(row["state"] == "UNSPENT" for row in rows), 409, "existing_unavailable"
+            isinstance(token, str) and len(token) <= 8192 and token.startswith("cashuB")
         )
-
-    async def claim(self, job, data, headers, retry):
-        ref = job["ref"]
-        old = data.get("token", "")
-        require(isinstance(old, str) and ("token" not in data or old))
-        binding = digest(json.dumps([ref, retry, old]))
-        if job["step"]:
-            require(job["binding"] == binding, 409, "retry_original")
-            if "result" in job:
-                return job["result"]
-        else:
-            if old:
-                amount, existing = inspect(old)
-                require(amount + job["amount"] <= MAX, 400, "combined_limit")
-                cap = (await self.upstream("/v1/info")).get(
-                    "clear_token_consolidate", {}
-                )
-                require(
-                    cap.get("mode") == "on"
-                    and cap.get("path") == MERGE
-                    and cap.get("fee") == 0
-                    and cap.get("recovery_seconds") == 86400,
-                    409,
-                    "consolidation_unavailable",
-                )
-            status = await self.status(job, headers)
-            require(status["status"] == "PAID", 409, "not_paid")
-            if old:
-                await self.check_existing(existing)
-            job.update(step=1, retry=digest(retry), binding=binding, old=old)
-            self.save(job)
-
         try:
-            return await self.finish(job, headers)
-        except Failure as exc:
-            if exc.code == "review_required" or exc.status in (400, 404, 409):
-                raise Failure(409, "review_required") from None
-            raise Failure(503, "claim_pending") from None
-
-    async def finish(self, job, headers):
-        old = job["old"]
-        ref = job["ref"]
-        if job["step"] == 1:
-            paid = await self.upstream(CLAIM, {"quote": ref}, headers)
-            validate_quote(paid, job["amount"])
-            verified(
-                paid["quote"] == ref
-                and paid["status"] == "CLAIMED"
-                and paid["expires"] == job["expires"]
-            )
-            token = paid["token"]
-            value, notes = inspect(token, minted=True)
-            verified(value == job["amount"])
-            if old:
-                _, existing = inspect(old)
-                verified(notes.isdisjoint(existing))
-                require(len(notes) + len(existing) <= 128, 409, "review_required")
-                job.update(
-                    step=2,
-                    received=token,
-                    merge_key=secrets.token_hex(32),
-                    deadline=int(time.time()) + 86300,
-                )
-                self.save(job)
-        if old:
-            require(time.time() < job["deadline"], 409, "review_required")
-            merged = await self.upstream(
-                MERGE,
-                {"tokens": [job["received"], job["old"]]},
-                {"Idempotency-Key": job["merge_key"]},
-            )
-            token = merged["token"]
-            value, outputs = inspect(token)
-            previous, existing = inspect(old)
-            verified(
-                all(merged.get(k) == v for k, v in TERMS.items())
-                and type(merged.get("amount")) is int
-                and value == merged["amount"] == previous + job["amount"]
-                and outputs.isdisjoint(
-                    existing | inspect(job["received"], minted=True)[1]
-                )
-            )
-        result = dict(
-            **TERMS,
-            quote=ref,
-            status="CLAIMED",
-            amount=value,
-            funded_amount=job["amount"],
-            token=token,
-        )
-        for field in ("old", "received", "merge_key"):
-            job.pop(field, None)
-        job.update(step=job["step"] + 1, result=result)
-        self.save(job)
-        return result
-
-    async def proof_status(self, data):
-        require(set(data) == {"Ys"})
-        ys = data["Ys"]
-        require(
-            isinstance(ys, list)
-            and 1 <= len(ys) <= 128
-            and all(
-                isinstance(y, str) and re.fullmatch("0[23][0-9a-f]{64}", y) for y in ys
-            )
-            and len(set(ys)) == len(ys)
-        )
-        reply = await self.upstream("/v1/checkstate", {"Ys": ys})
-        rows = reply.get("states")
-        verified(isinstance(rows, list) and len(rows) == len(ys))
-        by_id = {}
-        for row in rows:
-            verified(
-                isinstance(row, dict)
-                and row.get("Y") in ys
-                and row.get("state") in ("PENDING", "SPENT", "UNSPENT")
-            )
-            by_id[row["Y"]] = row["state"]
-        verified(len(by_id) == len(ys))
-        return {"states": [{"Y": y, "state": by_id[y]} for y in ys]}
-
-    async def exchange(self, operation, data, retry):
-        split = operation == "split"
-        require(set(data) == ({"token", "amount"} if split else {"token"}))
-        require(isinstance(data["token"], str))
-        total, seen = inspect(data["token"])
-        require(1 <= total <= MAX)
-        if split:
-            require(type(data["amount"]) is int and 0 < data["amount"] < total)
-
-        path = "/v1/token/" + operation
-        info = await self.upstream("/v1/info")
-        cap = info.get("clear_token_" + operation)
-        # In drain mode Clear only replays existing receipts. Never precheck
-        # SPENT here: a successful exchange with a lost reply spent the input.
-        require(
-            isinstance(cap, dict)
-            and cap.get("path") == path
-            and cap.get("mode") in ("on", "drain")
-            and type(cap.get("fee")) is int
-            and cap["fee"] == 0
-            and cap.get("recovery_seconds") == RECOVERY_SECONDS,
-            409,
-            "operation_unavailable",
-        )
-        result = await self.upstream(path, data, {"Idempotency-Key": retry})
-        verified(
-            all(result.get(k) == v for k, v in TERMS.items())
-            and type(result.get("amount")) is int
-            and result["amount"] == total
-        )
-
-        def output(obj, amount):
-            verified(
-                isinstance(obj, dict)
-                and type(obj.get("amount")) is int
-                and obj["amount"] == amount
-                and isinstance(obj.get("token"), str)
-            )
-            try:
-                value, notes = inspect(obj["token"])
-            except Failure:
-                raise Failure(502, "invalid_mint_response") from None
-            verified(value == amount and seen.isdisjoint(notes))
-            seen.update(notes)
-            return {"amount": value, "token": obj["token"]}
-
-        if not split:
-            return {**TERMS, **output(result, total)}
-        return {
-            **TERMS,
-            "amount": total,
-            "payment": output(result.get("payment"), data["amount"]),
-            "change": output(result.get("change"), total - data["amount"]),
-        }
+            decoded = decode_cashu_token(token)
+            (mint,) = decoded.get_mints()
+            (keyset,) = {p.id for p in decoded.get_proofs()}
+        except (TypeError, ValueError, AttributeError):
+            raise Failure(400, "invalid_token") from None
+        return self.select({"mint": mint, "unit": decoded.unit, "keyset_id": keyset})
 
     async def dispatch(self, request):
         require(not request.query and "X-Cashu" not in request.headers)
@@ -499,13 +548,19 @@ class Gateway:
                 require("Authorization" not in request.headers)
                 if operation == "checkstate":
                     require("Idempotency-Key" not in request.headers)
-                    return await self.proof_status(data)
-                return await self.exchange(
+                    if set(data) == {"Ys"}:
+                        # Unqualified proof IDs have always meant Clear Brazil.
+                        backend = self.select(TERMS)
+                    else:
+                        require(set(data) == {"Ys", "unit", "keyset_id"})
+                        backend = self.select(data)
+                    return await backend.proof_status({"Ys": data["Ys"]})
+                return await self.for_token(data.get("token")).exchange(
                     operation, data, credential(request, "Idempotency-Key")
                 )
             if request.path == DISCOVERY["quote"]:
                 require("Authorization" not in request.headers)
-                return await self.quote(request, data)
+                return await self.select(data, qr=True).quote(request, data)
             require(set(data) in ({"quote"}, {"quote", "token"}))
             ref = data["quote"]
         else:
@@ -514,14 +569,20 @@ class Gateway:
         auth = credential(request, "Authorization", "Bearer ")
         headers = {"Authorization": "Bearer " + auth}
         job = self.load(ref, auth)
+        backend = self.select(job["credit"], qr=True)
+        verified(
+            backend.dest.terms == job["credit"]
+            and backend.dest.receiver == job["receiver"]
+            and backend.dest.relay == job["relay"]
+        )
         if request.method == "GET":
-            return await self.status(job, headers)
+            return await backend.status(job, headers)
         retry = credential(request, "Idempotency-Key")
         require(retry != auth and digest(retry) != job["creation"])
         require(ref not in self.busy, 409, "claim_in_progress")
         self.busy.add(ref)
         try:
-            return await self.claim(job, data, headers, retry)
+            return await backend.claim(job, data, headers, retry)
         finally:
             self.busy.remove(ref)
 
@@ -540,14 +601,29 @@ class Gateway:
         finally:
             self.active -= 1
 
-    def register(self, app, *, tokens=False):
-        app.router.add_post(DISCOVERY["quote"], self.handle)
-        app.router.add_get(DISCOVERY["status"], self.handle, allow_head=False)
-        app.router.add_post(DISCOVERY["claim"], self.handle)
-        if tokens:
+    def register(self, app):
+        offers = []
+        info = {"funding_credits": offers}
+        if any(b.dest.receiver for b in self.backends.values()):
+            app.router.add_post(DISCOVERY["quote"], self.handle)
+            app.router.add_get(DISCOVERY["status"], self.handle, allow_head=False)
+            app.router.add_post(DISCOVERY["claim"], self.handle)
+        if self.tokens:
             for operation, path in TOKEN_PATHS.items():
                 app.router.add_post(path, self.handle, name=operation)
-            return dict(
-                DISCOVERY, **TOKEN_PATHS, recovery_seconds=RECOVERY_SECONDS, max_ys=128
-            )
-        return DISCOVERY
+        for backend in self.backends.values():
+            dest = backend.dest
+            offer = dict(dest.terms, max_amount=MAX, fee=0)
+            if dest.receiver:
+                offer.update({k: DISCOVERY[k] for k in ("quote", "status", "claim")})
+                offer.update(receiver=dest.receiver, relay=dest.relay)
+            if self.tokens:
+                offer.update(TOKEN_PATHS, recovery_seconds=RECOVERY_SECONDS, max_ys=128)
+            offers.append(offer)
+            if (
+                dest.terms == TERMS
+                and dest.receiver == RECEIVER
+                and dest.relay == RELAY
+            ):
+                info["funding"] = offer
+        return info

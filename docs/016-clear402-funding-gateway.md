@@ -4,9 +4,10 @@
 
 [Funding API](../website/api-reference/funding.md) · [Clear payment receiver](https://github.com/trbouma/clear/blob/main/docs/MINT-ASSISTED-PAYMENT-REQUESTS.md)
 
-The Clear402 pilot implements funding for Clear Brazil Inference Credits.
-Taskwell uses it for Inference Credit QR deposits. SDK change refresh, existing checkout,
-the inference payment contract and the Clear mint remain unchanged.
+Taskwell uses Clear402 for Clear Brazil Inference Credit QR deposits and
+change refresh. Phase 2A lets the operator add other Clear credits and
+mints independently of inference pricing. Existing clients can continue
+using the original Inference Credit offer.
 
 [Visitor overview](../website/milestone-016.md) · [Direct token payments](015-enabling-funded-agents-in-third-party-harnesses.md) · [Architectural boundary](009-funded-agent-harness-integration-and-autonomous-task-execution.md)
 
@@ -18,9 +19,63 @@ one, without also implementing a payment inbox?
 
 Hosted Taskwell displays a QR code for OakGate. For Inference Credits,
 Clear402 delegates incoming payments to Clear. Other routes can still use
-the original Stroma inbox. The SDK still contacts the mint to refresh
-change until it adopts the optional gateway operations. Taskwell keeps its working balance, user sign-in and assignment
+the original Stroma inbox. Moving those clients to the gateway is a
+separate rollout. Taskwell keeps its working balance, user sign-in and assignment
 budgets. A client that already has a token can continue to pay directly.
+
+## Phase 2A — Multiple mints and credits
+
+Keep `CLEAR402_FUNDING_SOCKET` for the original Inference Credit route.
+Set `CLEAR402_FUNDING_ROUTES` to a JSON array of **additional** approved
+credits. Leave both settings empty to disable funding. A configured route
+must match an existing Clear inference policy by mint URL, CMU and full
+keyset. Several models can share one credit. Rates remain in the rate sheet.
+
+This example adds the Clear Brazil credit alongside Inference Credits on
+the same private connection. It also enables token operations for ImagineIF
+on a separate socket once that socket is provisioned. Set
+`CLEAR402_FUNDING_TOKENS=1` and use the array as one single-quoted line
+in the Compose environment file. Verify all pins before enabling.
+
+```json
+[
+  {
+    "mint": "https://brazil-mint.safebox.dev",
+    "socket": "/app/data/brazil.sock",
+    "receiver": "npub146jxggcq8l034yjdsydzuwe4c3n5sc7zpk6msrsh4r9ar4n0flzstw7vl7",
+    "relay": "wss://spurline.safebox.dev",
+    "credits": [{
+      "unit": "cmu-0021d2d6267eec95",
+      "keyset_id": "01340db02a2c4e5a08056b788f3462898d676e58f7b37c5032c503fb2ccc3fb793"
+    }]
+  },
+  {
+    "mint": "https://clear.safebox.dev",
+    "socket": "/app/data/clear.sock",
+    "credits": [{
+      "unit": "cmu-00edb0f368474cc2",
+      "keyset_id": "01e1d7fa7201104d180a8c8e4f1bc00e0c67b8a662b4e5e8d950914651b3d40dfa"
+    }]
+  }
+]
+```
+
+- Provision one authenticated private connection per mint. All credits on
+  that mint share the socket and receiver configuration. Duplicate unit
+  and keyset pairs or conflicting pins prevent startup.
+- Omit both receiver and relay for token operations alone. Enable QR
+  operations by adding both pins after the mint can receive payments.
+  Confirm the receiver, relay and mint URL independently. An advertised
+  operation describes configuration. Check the connection separately.
+- Check `GET /info` for `funding_credits` and verify each entry before
+  directing clients to it. Keep the original `funding` object for older
+  clients. No client-supplied mint address selects a network destination.
+- Quote status and claim use the encrypted record, including its credit
+  identity and receiver. Old records retain the original Brazil pins.
+  Preserve the same database, cipher key and configured routes through
+  recovery. Drain active requests before removing or changing a route or
+  rolling back to single-credit software. Never redirect a pending claim
+  to another mint. No schema conversion is required.
 
 ## Three QR funding operations
 
@@ -146,7 +201,7 @@ directly. Keep direct payment and existing wallet flows available.
 
 ## Deployment and recovery
 
-The mint's public reverse proxy deliberately blocks `/v1/payment/`.
+The gateway uses a private connection even when the mint also offers public payment requests.
 Connect through a **private Unix socket** forwarded over an authenticated
 tunnel to Clear Brazil's public-service loopback port 3339. Never expose
 the operator port, a Docker socket or an unrestricted proxy. The socket
@@ -165,7 +220,7 @@ supervision belong to the operator.
    Allow container UID 10001 to connect. Keep SSH credentials outside the
    container. Exclude this ephemeral socket from backup archives.
 3. Set `CLEAR402_FUNDING_SOCKET=/app/data/brazil.sock` inside Compose.
-   The gateway contacts only that socket. It rejects redirects and
+   The original route contacts only that socket. It rejects redirects and
    verifies the QR's expected recipient, Spurline relay and credit terms.
    There is no fallback to the public mint. Verify the receiver pin
    before enabling. A missing tunnel interrupts funding only. Discovery

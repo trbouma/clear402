@@ -2,9 +2,14 @@
 
 **Opt-in Clear402 pilot · Taskwell and SmartThing**
 
-Clear402 now has a [funding API](api-reference/funding.md) for Clear
-Brazil Inference Credits. It is off by default. Taskwell uses the gateway for
-Inference Credit QR top-ups. Other credits can still use its own inbox.
+One [funding API](api-reference/funding.md) can serve credits from several
+Clear mints. A client can look up which credits support a QR top-up and
+which support refreshing change. Each balance stays separate.
+
+Taskwell uses this approach for Clear Brazil Inference Credits. A second
+mint could offer ImagineIF Credits through the same API, starting with
+refresh and adding QR payments when its receiver is ready. Each mint
+and credit must be enabled explicitly.
 
 [Taskwell](https://taskwell.safebox.dev/) has 75 Inference Credits left.
 You want to add another 100 before assigning your next project. You select

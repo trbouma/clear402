@@ -181,6 +181,7 @@ def create_app(
     qr=False,
     lightning=False,
     funding_socket="",
+    funding_routes="",
     funding_tokens=False,
     cashu_sats="",
     change_limits="",
@@ -902,13 +903,16 @@ def create_app(
         )
 
     funding_info = {}
-    if funding_socket:
+    if funding_socket or funding_routes:
         from .funding import Gateway
 
         if preview or paid_stub:
             raise ValueError("Funding requires a live gateway")
-        gateway = Gateway(funding_socket, database, cipher, routes)
-        funding_info["funding"] = gateway.register(app, tokens=funding_tokens)
+        gateway = Gateway(
+            funding_socket, database, cipher, routes,
+            setting=funding_routes, tokens=funding_tokens,
+        )
+        funding_info = gateway.register(app)
 
     async def info(request):
         return web.json_response(
@@ -1069,6 +1073,7 @@ async def startup():
         database,
         paid_stub=mode == "paid-stub",
         cipher=receiver_cipher(secret),
+        funding_routes=os.getenv("CLEAR402_FUNDING_ROUTES", ""),
         funding_socket=os.getenv("CLEAR402_FUNDING_SOCKET", ""),
         funding_tokens=os.getenv("CLEAR402_FUNDING_TOKENS") == "1",
         cashu_sats=cashu_sats,

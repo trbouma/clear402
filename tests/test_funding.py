@@ -3,7 +3,10 @@
 import asyncio
 import base64
 import hashlib
+import json
+import sqlite3
 import time
+from contextlib import closing
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -37,32 +40,32 @@ BODY = {
 }
 
 
-def token(amount, label, unit=f.CREDIT.unit):
+def token(amount, label, unit=None, *, credit=f.CREDIT):
     notes = [
         {"s": label + str(i), "a": 1 << i, "c": b"\x02" + b"x" * 32}
         for i in range(amount.bit_length())
         if amount & (1 << i)
     ]
     obj = {
-        "m": f.CREDIT.mint,
-        "u": unit,
-        "t": [{"i": bytes.fromhex(f.CREDIT.keyset), "p": notes}],
+        "m": credit.mint,
+        "u": credit.unit if unit is None else unit,
+        "t": [{"i": bytes.fromhex(credit.keyset), "p": notes}],
     }
     return "cashuB" + base64.urlsafe_b64encode(cbor2.dumps(obj)).decode().rstrip("=")
 
 
-def qr(receiver=f.RECEIVER):
+def qr(receiver=f.RECEIVER, *, credit=f.CREDIT, relay=f.RELAY, ref=REF):
     profile = Entities.encode(
         "nprofile",
-        {"pubkey": Keys(pub_k=receiver).public_key_hex(), "relay": [f.RELAY]},
+        {"pubkey": Keys(pub_k=receiver).public_key_hex(), "relay": [relay]},
     )
     obj = {
-        "i": REF,
+        "i": ref,
         "a": 100,
-        "m": [f.CREDIT.mint],
+        "m": [credit.mint],
         "mp": False,
         "s": True,
-        "u": f.CREDIT.unit,
+        "u": credit.unit,
         "t": [{"t": "nostr", "a": profile, "g": [["n", "17"]]}],
     }
     return "creqA" + base64.urlsafe_b64encode(cbor2.dumps(obj, canonical=True)).decode()
@@ -116,12 +119,13 @@ async def case(tmp_path):
                 await s.gate.wait()
         elif request.path == "/v1/info":
             obj = {
+                "mint_url": f.CREDIT.mint,
                 "clear_token_consolidate": {
                     "mode": s.mode,
                     "fee": 0,
                     "path": f.MERGE,
                     "recovery_seconds": 86400,
-                }
+                },
             }
             for op in ("refresh", "split"):
                 obj["clear_token_" + op] = {
@@ -147,7 +151,12 @@ async def case(tmp_path):
                     change={"amount": 75 - n, "token": token(75 - n, "change")},
                 )
             else:
-                obj["token"] = token(75, "fresh")
+                credit = getattr(s, "exchange_credit", f.CREDIT)
+                obj.update(
+                    unit=credit.unit,
+                    keyset_id=credit.keyset,
+                    token=token(75, "fresh", credit=credit),
+                )
             s.exchange = obj.copy()
             obj.update(extra="private", **getattr(s, "bad", {}))
         elif request.path == "/v1/checkstate":
@@ -181,7 +190,11 @@ async def case(tmp_path):
         s.w = wallet()
         s.infer = AsyncMock()
 
-        def start(enabled=True, *, tokens=False):
+        s.path = path
+
+        def start(enabled=True, *, tokens=False, extra="", policies=()):
+            routes = {f.CREDIT: "gemma3:1b"}
+            routes.update({p: "gemma3:1b" for p in policies})
             return TestClient(
                 TestServer(
                     create_app(
@@ -192,6 +205,8 @@ async def case(tmp_path):
                         cipher=receiver_cipher("test-only"),
                         funding_socket=path if enabled else "",
                         funding_tokens=tokens,
+                        routes=routes,
+                        funding_routes=extra,
                     )
                 )
             )
@@ -526,3 +541,258 @@ async def test_read_only_status(case):
             ]
             assert (await c.post(CHECK, json={"Ys": [Y1, Y2]})).status == 502
     assert case.called == ["/v1/checkstate"] * 8
+
+
+OTHER = f.Policy("https://other.example", "cmu-" + "a" * 16, "01" + "b" * 64)
+SECOND = f.Policy(f.CREDIT.mint, "cmu-" + "c" * 16, "01" + "d" * 64)
+
+
+def selector(credit):
+    return {"unit": credit.unit, "keyset_id": credit.keyset}
+
+
+def group(path, credit, receiver=None):
+    item = {"mint": credit.mint, "socket": path, "credits": [selector(credit)]}
+    if receiver:
+        item.update(receiver=receiver, relay=f.RELAY)
+    return item
+
+
+@pytest_asyncio.fixture
+async def multi(case):
+    receiver = Keys().public_key_bech32()
+    ref = "e" * 32
+    terms = {"mint": OTHER.mint, **selector(OTHER)}
+    path = case.path + ".other"
+    case.extra = [group(case.path, SECOND, f.RECEIVER), group(path, OTHER, receiver)]
+    case.other_calls = []
+    case.other_state = "UNPAID"
+    case.lose_claim = False
+    expiry = int(time.time()) + 300
+    case.other_token = token(100, "paid", credit=OTHER)
+
+    async def other(request):
+        case.other_calls.append(request.path)
+        obj = {
+            **terms,
+            "status": case.other_state,
+            "amount": 100,
+            "expires": expiry,
+            "quote": ref,
+        }
+        if request.path == f.QUOTE:
+            assert await request.json() == {**BODY, **selector(OTHER)}
+            obj["request"] = qr(receiver, credit=OTHER, ref=ref)
+        elif request.path == f.QUOTE + "/" + ref:
+            assert request.headers["Authorization"] == AUTH_HEADER["Authorization"]
+        elif request.path == f.CLAIM:
+            assert await request.json() == {"quote": ref}
+            assert request.headers["Authorization"] == AUTH_HEADER["Authorization"]
+            case.other_state = "CLAIMED"
+            if case.lose_claim:
+                return web.Response(status=503)
+            obj.update(status="CLAIMED", token=case.other_token)
+        elif request.path == "/v1/info":
+            obj = {
+                "clear_token_" + op: {
+                    "mode": "on",
+                    "fee": 0,
+                    "path": "/v1/token/" + op,
+                    "recovery_seconds": 86400,
+                }
+                for op in ("refresh", "split", "consolidate")
+            }
+            obj["mint_url"] = getattr(case, "mint_url", OTHER.mint)
+        elif request.path == "/v1/checkstate":
+            obj = {
+                "states": [
+                    {"Y": y, "state": "UNSPENT"} for y in (await request.json())["Ys"]
+                ]
+            }
+        elif request.path == f.MERGE:
+            assert (await request.json())["tokens"] == [
+                case.other_token,
+                token(75, "old", credit=OTHER),
+            ]
+            obj = {**terms, "amount": 175, "token": token(175, "new", credit=OTHER)}
+        else:
+            assert request.path in ("/v1/token/refresh", "/v1/token/split")
+            data = await request.json()
+            assert data["token"] == token(75, "old", credit=OTHER)
+            obj = {**terms, "amount": 75}
+            if "amount" in data:
+                obj.update(
+                    payment={"amount": 1, "token": token(1, "give", credit=OTHER)},
+                    change={"amount": 74, "token": token(74, "back", credit=OTHER)},
+                )
+            else:
+                obj.update(
+                    token=getattr(case, "output", token(75, "new", credit=OTHER))
+                )
+        return web.json_response(obj)
+
+    mint = web.Application()
+    mint.router.add_route("*", "/{tail:.*}", other)
+    runner = web.AppRunner(mint)
+    await runner.setup()
+    await web.UnixSite(runner, path).start()
+    case.multi = lambda: case.start(
+        tokens=True, extra=json.dumps(case.extra), policies=[SECOND, OTHER]
+    )
+    case.ref = ref
+    try:
+        yield case
+    finally:
+        await runner.cleanup()
+
+
+async def test_discovery_and_token_routing(multi):
+    async with multi.multi() as c:
+        info = await (await c.get("/info")).json()
+        offers = info["funding_credits"]
+        assert offers[0] == info["funding"]
+        assert [o["unit"] for o in offers] == [f.CREDIT.unit, SECOND.unit, OTHER.unit]
+        assert all(o["refresh"] == REFRESH and o["quote"] == QUOTE for o in offers)
+        assert multi.path not in json.dumps(info)
+        for path in (REFRESH, SPLIT):
+            body = {"token": token(75, "old", credit=OTHER)}
+            if path == SPLIT:
+                body["amount"] = 1
+            r = await c.post(path, json=body, headers=CREATE)
+            assert r.status == 200 and (await r.json())["unit"] == OTHER.unit
+        assert (await c.post(CHECK, json={**selector(OTHER), "Ys": [Y1]})).status == 200
+        assert multi.other_calls == [
+            "/v1/info",
+            "/v1/token/refresh",
+            "/v1/info",
+            "/v1/token/split",
+            "/v1/checkstate",
+        ]
+        assert not multi.called
+        assert (await c.post(CHECK, json={"Ys": [Y1]})).status == 200
+        assert multi.called == ["/v1/checkstate"]
+        multi.output = OLD
+        r = await c.post(
+            REFRESH, json={"token": token(75, "old", credit=OTHER)}, headers=CREATE
+        )
+        assert r.status == 502 and OLD not in await r.text()
+
+
+async def test_restart_claim_and_consolidation_on_second_mint(multi):
+    claim = {"quote": multi.ref, "token": token(75, "old", credit=OTHER)}
+    async with multi.multi() as c:
+        r = await c.post(QUOTE, json={**BODY, **selector(OTHER)}, headers=CREATE)
+        assert r.status == 200 and (await r.json())["quote"] == multi.ref
+        assert (await c.post(QUOTE, json=BODY, headers=CREATE)).status == 409
+        multi.other_state = "PAID"
+        assert (
+            await c.post(CLAIM, json={**claim, "token": OLD}, headers=HEADERS)
+        ).status == 400
+        multi.lose_claim = True
+        assert (await c.post(CLAIM, json=claim, headers=HEADERS)).status == 503
+    multi.extra.reverse()
+    multi.lose_claim = False
+    async with multi.multi() as c:
+        r = await c.get(QUOTE + "/" + multi.ref, headers=AUTH_HEADER)
+        assert (await r.json())["status"] == "PAID"
+        for _ in range(2):
+            r = await c.post(CLAIM, json=claim, headers=HEADERS)
+            assert r.status == 200
+            result = await r.json()
+            assert result["amount"] == 175 and result["unit"] == OTHER.unit
+    assert multi.other_calls.count(f.MERGE) == 1
+    assert not multi.called
+
+
+async def test_existing_legacy_quote_survives_registry(multi):
+    async with multi.start() as c:
+        await create(c)
+    # Reproduce the original encrypted record without per-mint receiver pins.
+    cipher = receiver_cipher("test-only")
+    with closing(sqlite3.connect(str(multi.data) + ".funding")) as db, db:
+        (sealed,) = db.execute("SELECT sealed FROM funding").fetchone()
+        original = json.loads(cipher.decrypt(sealed))
+        del original["receiver"], original["relay"]
+        db.execute(
+            "UPDATE funding SET sealed=?",
+            (cipher.encrypt(json.dumps(original).encode()),),
+        )
+    multi.status = "PAID"
+    async with multi.multi() as c:
+        reply = await c.post(CLAIM, json=COMBINED, headers=HEADERS)
+        assert (await reply.json())["token"] == BOTH
+    assert not multi.other_calls
+
+
+async def test_token_only_mint_and_unknown_credit(multi):
+    setting = json.dumps([group(multi.path + ".other", OTHER)])
+    async with multi.start(
+        enabled=False, tokens=True, extra=setting, policies=[OTHER]
+    ) as c:
+        info = await (await c.get("/info")).json()
+        assert "funding" not in info and "quote" not in info["funding_credits"][0]
+        assert (await c.post(QUOTE, json=BODY, headers=CREATE)).status == 404
+        assert (await c.post(CHECK, json={"Ys": [Y1]})).status == 400
+        for bad in [
+            OLD,
+            token(75, "mixed", unit=OTHER.unit),
+            token(75, "mixed", unit=SECOND.unit, credit=OTHER),
+        ]:
+            assert (
+                await c.post(REFRESH, json={"token": bad}, headers=CREATE)
+            ).status == 400
+        assert not multi.called and not multi.other_calls
+        assert (
+            await c.post(
+                REFRESH, json={"token": token(75, "old", credit=OTHER)}, headers=CREATE
+            )
+        ).status == 200
+
+
+async def test_invalid_registry_fails_closed(multi):
+    a, b = multi.extra
+    for config in [
+        [a, a],
+        [{**b, "socket": multi.path}],
+        [{**a, "receiver": b["receiver"]}],
+        [{**b, "socket": "https://attacker.invalid"}],
+        [{**b, "relay": "ws://bad"}],
+        [{**b, "credits": [selector(SECOND)]}],
+        [group(multi.path, f.CREDIT, f.RECEIVER)],
+    ]:
+        with pytest.raises(ValueError):
+            multi.start(extra=json.dumps(config), tokens=True, policies=[OTHER, SECOND])
+
+
+async def test_same_mint_different_credit(multi):
+    multi.exchange_credit = SECOND
+    async with multi.multi() as c:
+        r = await c.post(
+            REFRESH,
+            json={"token": token(75, "original", credit=SECOND)},
+            headers=CREATE,
+        )
+        assert r.status == 200 and (await r.json())["unit"] == SECOND.unit
+    assert multi.called == ["/v1/info", "/v1/token/refresh"]
+    assert not multi.other_calls
+
+
+async def test_miswired_socket_stops_before_tender(multi):
+    multi.mint_url = f.CREDIT.mint
+    async with multi.multi() as c:
+        r = await c.post(
+            REFRESH, json={"token": token(75, "old", credit=OTHER)}, headers=CREATE
+        )
+        assert r.status == 502
+    assert multi.other_calls == ["/v1/info"] and not multi.called
+
+
+async def test_receiver_drift_blocks_pending_claim(multi):
+    async with multi.multi() as c:
+        assert (
+            await c.post(QUOTE, json={**BODY, **selector(OTHER)}, headers=CREATE)
+        ).status == 200
+    multi.extra[1]["receiver"] = Keys().public_key_bech32()
+    async with multi.multi() as c:
+        assert (await c.get(QUOTE + "/" + multi.ref, headers=AUTH_HEADER)).status == 502
+    assert multi.other_calls == [f.QUOTE]
