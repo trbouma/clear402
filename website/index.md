@@ -26,9 +26,9 @@ without provisioning API keys for 1,000 devices.
 
 ## 015 · Enabling Funded Agents in Third-Party Harnesses
 
-[How Taskwell helps shape Clear402](milestone-015.md). Follow ten credits
-through two real assignments and a payment interruption, then see how
-Goose, Codex and Claude Code could buy prepaid reviews through one MCP server.
+[How an agent pays directly and keeps the change](milestone-015.md).
+Follow ten credits through two Taskwell assignments and see how the
+agent recovered an interrupted purchase.
 
 ## From one account to none
 

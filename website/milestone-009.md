@@ -44,7 +44,7 @@ to coordinate assignments. We use Taskwell to discover what a funded
 agent needs and check which requirements other harnesses can share.
 
 Developers can use the Python client or the HTTP API with their own
-workflow. [Explore the Taskwell example and proposed MCP tests with Goose, Codex and Claude Code](milestone-015.md)
+workflow. [Follow Taskwell’s direct payments and see when an optional MCP tool could help](milestone-015.md)
 to see how the same payment features can serve different applications.
 
 [Explore the HTTP API](api.md){ .md-button .md-button--primary }

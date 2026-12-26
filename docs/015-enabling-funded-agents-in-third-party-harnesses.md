@@ -1,10 +1,42 @@
 # 015 — Enabling Funded Agents in Third-Party Harnesses
 
-**Reference implementation · Taskwell**
-
-**Proposed MCP clients · Goose, Codex CLI and Claude Code**
+**Preferred approach · Direct token payment over HTTPS**  |  **Reference implementation · Taskwell**
 
 [Visitor overview](../website/milestone-015.md) · [Agent SDK](../sdk/README.md) · [Architectural boundary](009-funded-agent-harness-integration-and-autonomous-task-execution.md) · [Provider offer](014-provider-integration.md)
+
+## Send a token and keep the change
+
+A harness that can make an HTTPS request and securely persist the result
+should integrate directly with Clear402. Its trusted payment code can use
+the HTTP API or the optional Python Agent SDK. Both paths use the same
+payment contract. Neither requires a customer API key, a provider-managed
+working balance or a Model Context Protocol (MCP) server.
+
+    Harness  ── question + 10-credit token ──▶  Clear402
+    Harness  ◀── answer + 9-credit token ────  Clear402
+
+At one credit per answer on a fee-free route, the returned token funds
+the next purchase. The original token has been consumed. Keep payment
+material in trusted application code, outside the model’s context.
+
+### Direct integration choices
+
+- **HTTP** — Verify the [offer](../website/api-reference/models.md#verify-an-offer)
+  and unpaid challenge. For a larger token, require an offer with change
+  and check its tender limit. Send the approved request to
+  `POST /v1/chat/completions` with the selected route, `X-Cashu`,
+  `X-Clear402-Change` and `Idempotency-Key`. Follow the
+  [request and response example](../website/api-reference/overview.md#pay-with-x-cashu-and-get-change).
+  Save the validated `payment.change_token` as the next spendable token.
+  With exact payment there is no change to spend.
+- **Python** — Use the [Agent SDK](../sdk/README.md) to manage the same
+  exchange and encrypted payment journal. Persist a unique `purchase_id`
+  for each intended step before calling the client. Resume that ID for
+  an interrupted step and use a fresh ID for a new purchase.
+
+The harness owns assignment approval, budgets and work progress in both
+cases. A user may still sign in to the harness. Clear402 can keep its own
+upstream provider credentials private.
 
 ## Discover requirements in Taskwell
 
@@ -56,71 +88,12 @@ Verify message order, tool call IDs, the price of each turn and recovery
 without executing the tool twice. These are proposed experiments.
 Taskwell retains authority over tool permissions and execution.
 
-## One Clear402 MCP server for three harnesses
+## Direct integration test — buy three reviews
 
-The Model Context Protocol (MCP) lets a harness discover tools and call
-them through a standard interface. Build one local server using the
-[Python Agent SDK](../sdk/README.md). Each harness would register the
-same program using its own configuration and launch it over standard
-input and output (stdio). Test each client separately.
-
-| Client | Proposed test using the same paid review tool |
-| --- | --- |
-| [Goose extension](https://goose-docs.ai/docs/tutorials/custom-extensions/) | Add a review to a reusable [event planning recipe](https://goose-docs.ai/docs/guides/recipes/). |
-| [Codex CLI](https://developers.openai.com/codex/mcp/) | Ask for a second opinion on a short, approved release checklist. |
-| [Claude Code](https://code.claude.com/docs/en/mcp) | Check a deployment plan for missing rollback steps before editing it. |
-
-The harness keeps its normal model, tools, permissions and billing.
-That model calls the MCP tool. The server converts the approved input
-to a plain-text request that Clear402 can already process. This path
-does not require the paid model to understand MCP or issue tool calls.
-
-    Goose / Codex CLI / Claude Code
-                  │  MCP tool call
-                  ▼
-          Clear402 MCP server ── allowance and step records
-                  │
-          Python Agent SDK ───── encrypted payment store
-                  │  HTTPS
-                  ▼
-               Clear402 ──────── inference provider
-
-### Proposed tool contract
-
-| Tool | Behavior | Charge |
-| --- | --- | --- |
-| `get_balance` | Show the allowance remaining for this assignment and any reserved amount. | None |
-| `list_offers` | Show approved models, accepted credits, prices and change terms. | None |
-| `purchase_inference` | Submit an approved summary for a specific review step. Return text, charge and remaining allowance, or a pending status. | One approved purchase per step |
-| `get_purchase` | Look up the saved step and recover the same purchase if necessary. | No additional purchase |
-
-These names describe a proposal. Start with text reviews. Consider
-[decisions](../website/api-reference/decisions.md) and
-[briefings](../website/api-reference/briefings.md) only after validating
-their payment and recovery behavior separately.
-
-Bind the user, assignment and allowed steps outside model control.
-A host may restart a tool call with a new MCP request ID. Use the durable
-approved step to identify the purchase across restarts. Never use the MCP
-request ID as the payment retry key. A revised summary needs fresh approval.
-
-A common implementation does not imply a shared wallet. Start with one
-isolated budget per pilot. If multiple clients later share funds, enforce
-a single reservation across processes. A local process alone cannot hide
-tokens from a harness with unrestricted shell access. Run the payment
-component under an isolated security context and restrict access to its
-store, keys and configuration.
-
-## First experiment — buy a second opinion
-
-Run the same community barbecue review in each harness with a fresh
-simulated budget. The user approves a short summary and three review steps.
-The MCP server checks each step against a three-credit allowance backed
-by a ten-credit token. It can reject a fourth call even if the model asks
-for one. The harness assembles the reviews into a final report.
-
-The SDK handles the paid exchange. Clear402 quotes and settles one request
-at a time. The mint checks the proofs. No assignment state belongs at the mint.
+Start with a simulated ten-credit token. Authorize up to three credits
+for reviewing a community barbecue plan. For each approved check, the
+harness sends a short summary directly to Clear402 and saves the returned
+change before starting the next check. It assembles the results locally.
 
 | Successful review | Token presented | Charged | Replacement token | Remaining authorization |
 | --- | ---: | ---: | ---: | ---: |
@@ -129,8 +102,8 @@ at a time. The mint checks the proofs. No assignment state belongs at the mint.
 | Open questions | 8 | 1 | 7 | 0 |
 
 The example assumes a fee-free Clear route with change. A fourth purchase
-must stop even though seven credits remain. The base model’s planning
-and synthesis costs are separate. A review is a paid answer, with no
+must stop even though seven credits remain. Any additional paid planning
+or synthesis calls would need their own authorization. A review is a paid answer, with no
 guarantee that the complete plan is correct.
 
 ## Payment and recovery contract
@@ -154,7 +127,7 @@ guarantee that the complete plan is correct.
 5. **Resume the same purchase.** After a timeout, keep the tender reserved
    and recover using the original endpoint, route, request body, token,
    quote and idempotency key. Reconcile a conflict before continuing.
-   A repeated tool call for a completed step returns its saved result.
+   A repeated request for a completed step returns its saved result.
    Never credit replayed change twice or repeat downstream actions.
 
 **A charge ceiling and a tender ceiling protect different amounts.**
@@ -163,12 +136,36 @@ three charges are authorized. For a hard limit on funds at risk, provision
 a separate three-credit token before starting. Keep unrelated funds outside
 that budget.
 
-## Funding the primary model is a separate integration
+## Validate direct payment first
 
-MCP covers the extra service. Funding the reasoning that drives each
-harness would require a payment-aware provider adapter. The [current
-API](../website/api-reference/overview.md) handles non-streaming text
-completions. A static API key field cannot manage rotating change tokens.
+- Exercise the contract over HTTP and with the SDK. Confirm the three
+  charges above, seven credits left and refusal of a fourth charge.
+- Reject a changed price, wrong mint, excessive tender and concurrent
+  attempts to spend the same token. Check exhaustion after exact payment.
+- Interrupt the client after settlement and again after saving change.
+  Resume each case with one charge, one saved result and one usable balance.
+  Confirm that prompts, logs and transcripts contain no bearer tokens.
+
+## Optional compatibility through MCP
+
+Consider an adapter only when a harness can invoke external tools but
+cannot handle a changing payment token itself. A local Clear402 MCP
+server could expose offer discovery, allowance checks, purchase and
+recovery as tools. It would use the same SDK and direct payment contract.
+The proposal requires no hosted MCP account, additional consumer API key
+or central custody of customer balances.
+
+Candidates for a common adapter include [Goose](https://goose-docs.ai/docs/tutorials/custom-extensions/),
+[Codex CLI](https://developers.openai.com/codex/mcp/) and
+[Claude Code](https://code.claude.com/docs/en/mcp). These integrations
+are proposed. Test each with an isolated budget. Protect the payment
+store from the harness’s shell and file tools. Bind retries to the
+approved purchase even if the MCP request ID changes.
+
+A paid review tool would leave the host’s usual model and billing in
+place. Funding that model directly also requires support for the host’s
+inference protocol. Clear402 currently supports a
+[subset of Chat Completions](../website/api-reference/overview.md).
 
 - **Goose** — Capture the selected [provider’s](https://goose-docs.ai/docs/getting-started/providers/)
   message shapes and test the full tool loop, starting with synthetic data.
@@ -183,21 +180,3 @@ Before offering any primary model route, test system instructions,
 tool definitions, call IDs, tool results, streaming and interruption.
 Specify when a tool-requesting turn incurs a charge. Reject unsupported
 requests before payment and leave tool execution with the harness.
-
-## Pilot acceptance criteria
-
-- In each client, discover the same tools and verify that balance and
-  offer queries make no paid requests. Retry a step with a fresh MCP
-  request ID and check that no new payment is created.
-
-- Run the three checks with simulated funds first. Show three charges,
-  seven credits left and a fourth call refused. Test early completion too.
-- Reject a changed price, wrong mint, unsupported input and concurrent
-  attempts to spend the same token before sending funds.
-- Interrupt a purchase after settlement and again after saving change.
-  Resume each case with one charge, one saved result and one usable balance.
-- Inspect transcripts and tool output for secrets. Verify that declining
-  the paid tool leaves each harness’s usual operation intact.
-- Only after a controlled live test, record the client and server versions, offer,
-  accounting and recovery outcomes. Report a paid tool and a funded
-  primary model as separate milestones.
