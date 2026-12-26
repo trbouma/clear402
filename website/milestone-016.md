@@ -1,17 +1,16 @@
 # 016 — Clear402 Funding Gateway
 
-**Opt-in Clear402 pilot · Proposed Taskwell integration**
+**Opt-in Clear402 pilot · Taskwell and SmartThing**
 
 Clear402 now has a [funding API](api-reference/funding.md) for Clear
-Brazil Inference Credits. It is off by default. Taskwell still uses its
-own inbox. This example shows how the new gateway could replace it.
+Brazil Inference Credits. It is off by default. Taskwell uses the gateway for
+Inference Credit QR top-ups. Other credits can still use its own inbox.
 
 [Taskwell](https://taskwell.safebox.dev/) has 75 Inference Credits left.
 You want to add another 100 before assigning your next project. You select
 **Top Up**, scan a QR code with OakGate and approve the transfer.
 
-Taskwell already lets you do this. The proposal changes how much work an
-app developer has to do to offer that button.
+Clear402 handles the payment request while Taskwell manages the assignment.
 
 ## Follow the 100 credits
 
@@ -38,11 +37,16 @@ fee, the first answer would come back with **174 credits in change**.
 
 ## What an app developer gains
 
-Today Taskwell runs a payment inbox and connects directly to the mint.
-With the proposed gateway, an app could **request a payment, check its
-status and collect a token** through the same service it uses to buy
-inference. Clear would handle incoming payments. The app would keep
-the tokens between purchases.
+An app can **request a payment, check its status and collect a token**
+through the same service it uses to buy inference. Clear handles incoming
+payments. The app keeps the tokens between purchases.
+
+A device can also use [optional token operations](api-reference/funding.md#optional-token-operations).
+Imagine a SmartThing display with eight credits. It could set aside one
+to give away and keep seven for future briefings. It can also refresh a
+token or check whether individual notes are spent. If the connection
+drops during a split, the device can retrieve the same pair within 24
+hours using its saved request and private retry key.
 
 That simplicity requires trust. A gateway handling a token can spend it.
 Developers who already have a token could continue to

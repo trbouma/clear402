@@ -136,4 +136,67 @@ window is 24 hours. The gateway stops automatic recovery 100 seconds
 early when the final result remains unknown. Completed claims remain
 replayable from the gateway journal.
 
+## Optional token operations
+
+With `CLEAR402_FUNDING_TOKENS=1` and the private funding socket configured,
+`GET /info` adds `refresh`, `split`, `checkstate`, `max_ys` and
+`recovery_seconds` to `funding`. These paths describe server configuration.
+Your reverse proxy must also permit access. The original quote and claim
+workflow works independently of this option.
+
+Send JSON with `Content-Type: application/json`. Omit query parameters,
+`Authorization` and `X-Cashu`. The server selects the configured Clear
+Brazil mint. Each exchange accepts one ordinary cashuB Inference Credit
+token of up to 8,192 characters, 128 proofs and 1,000 credits. The fee is zero.
+The gateway and mint can see the tokens. Use an independently operated
+wallet for private, client-blinded exchanges.
+
+### Refresh or split a token
+
+Save the exact input, operation, start time and a new private
+`Idempotency-Key` (32 random bytes encoded as 64 lowercase hex characters)
+before submitting either POST. Reserve the input until settlement.
+
+| POST path | JSON body | Result |
+| --- | --- | --- |
+| `/v1/funding/refresh` | `{"token":"cashuB…"}` | A fresh `token` of equal value |
+| `/v1/funding/split` | `{"token":"cashuB…","amount":1}` | Separate `payment` and `change` tokens |
+
+The split amount must be a positive integer below the input value.
+For an eight-credit input, the split response has this shape.
+
+```json
+{
+  "mint": "https://brazil-mint.safebox.dev",
+  "unit": "cmu-008057f10479383f",
+  "keyset_id": "01cce3f368fe30d2557424c024ad6f6d5320f7934129c7d6b914fd9e2e5e3354e7",
+  "amount": 8,
+  "payment": {"amount": 1, "token": "cashuB…"},
+  "change": {"amount": 7, "token": "cashuB…"}
+}
+```
+
+The top-level amount is always the original total. Verify the credit
+identity and amounts. Save all replacements and retire the input atomically
+before delivering either token. Never credit a replay twice.
+
+Clear retains the encrypted result for 24 hours. Clear402 passes the
+original retry key to Clear and keeps no separate exchange receipt. On
+timeout, 429 or 5xx, back off and replay the identical request with the same
+key promptly, even if the input now shows spent. Clear's drain mode allows
+existing receipts to be recovered. On a conflict, inconsistent result or
+expired recovery window, preserve the reservation for review. A 409
+`operation_unavailable` means Clear402 could not verify the required mint
+capability on this attempt. It cannot rule out a previous successful swap.
+
+### Check proof status
+
+`POST /v1/funding/checkstate` takes only `{"Ys":["<proof ID>"]}`.
+Send 1–128 distinct compressed public proof IDs (66 lowercase hex
+characters each), without a token, secret or retry key. The response
+`{"states":[{"Y":"<proof ID>","state":"UNSPENT"}]}` follows input order.
+Possible values are `UNSPENT`, `PENDING` and `SPENT`. A status check
+neither verifies a token's signature nor reserves funds. An incomplete or
+invalid status response leaves the outcome unknown.
+
 [See the Taskwell example](../milestone-016.md)

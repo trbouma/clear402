@@ -5,7 +5,7 @@
 [Funding API](../website/api-reference/funding.md) · [Clear payment receiver](https://github.com/trbouma/clear/blob/main/docs/MINT-ASSISTED-PAYMENT-REQUESTS.md)
 
 The Clear402 pilot implements funding for Clear Brazil Inference Credits.
-Taskwell has not switched to it. SDK change refresh, existing checkout,
+Taskwell uses it for Inference Credit QR deposits. SDK change refresh, existing checkout,
 the inference payment contract and the Clear mint remain unchanged.
 
 [Visitor overview](../website/milestone-016.md) · [Direct token payments](015-enabling-funded-agents-in-third-party-harnesses.md) · [Architectural boundary](009-funded-agent-harness-integration-and-autonomous-task-execution.md)
@@ -16,14 +16,13 @@ A funded harness can already discover a model, send a bearer token to
 Clear402 and save the change. How does it get the first token, or replenish
 one, without also implementing a payment inbox?
 
-Hosted Taskwell already displays a QR code for OakGate. Today Taskwell
-creates the request, receives encrypted transfers through Stroma, checks
-the mint and refreshes the incoming notes. Its SDK also contacts the mint
-to refresh change. The proposal moves these network interactions behind
-Clear402. Taskwell keeps its working balance, user sign-in and assignment
+Hosted Taskwell displays a QR code for OakGate. For Inference Credits,
+Clear402 delegates incoming payments to Clear. Other routes can still use
+the original Stroma inbox. The SDK still contacts the mint to refresh
+change until it adopts the optional gateway operations. Taskwell keeps its working balance, user sign-in and assignment
 budgets. A client that already has a token can continue to pay directly.
 
-## Three new operations
+## Three QR funding operations
 
 The pilot exposes these routes only when configured. Start with
 fixed-amount requests for existing Clear credits. Advertise funding only
@@ -39,8 +38,30 @@ does not imply funding support.
 The complete client workflow adds these three operations between existing
 [model discovery](../website/api-reference/models.md) and
 [paid inference](../website/api-reference/chat-completions.md).
-Keep refresh, splitting and consolidation internal. No gateway balance
+Consolidation remains part of a combined claim. No gateway balance
 account or long-lived customer API key is required.
+
+## Optional token operations for devices and harnesses
+
+Set `CLEAR402_FUNDING_TOKENS=1` alongside the private funding socket
+to register [three additional POST routes](../website/api-reference/funding.md#optional-token-operations).
+The default is off. Keep the same proxy restrictions and protect request
+bodies and retry keys. Resolve pending exchanges before disabling access.
+
+- `/v1/funding/refresh` replaces a token at equal value.
+- `/v1/funding/split` lets a device such as SmartThing set aside one
+  credit for the Float and retain the remainder.
+- `/v1/funding/checkstate` returns proof states using public IDs alone.
+
+Clear402 checks the pinned credit identity and validates exchange outputs
+for conservation of value and distinct secrets. Clear owns atomic settlement
+and encrypted 24-hour replay. The caller keeps the original request and
+key until replacements are durably saved. Proof status cannot recover a
+lost result. No inference, quote, wallet deposit or assignment is involved.
+
+A disposable Clear rehearsal refreshed eight test credits, split one from
+seven, then replayed the same split after restarting the gateway. The
+originals were spent and both outputs were unspent.
 
 ## A Taskwell top-up
 

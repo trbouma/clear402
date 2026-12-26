@@ -123,6 +123,33 @@ async def case(tmp_path):
                     "recovery_seconds": 86400,
                 }
             }
+            for op in ("refresh", "split"):
+                obj["clear_token_" + op] = {
+                    "mode": s.mode,
+                    "path": "/v1/token/" + op,
+                    "fee": 0,
+                    "recovery_seconds": 86400,
+                } | getattr(s, "cap", {})
+        elif request.path in ("/v1/token/split", "/v1/token/refresh"):
+            assert "Authorization" not in request.headers
+            data = await request.json()
+            s.keys.append(request.headers[KEY])
+            if not hasattr(s, "inputs"):
+                s.inputs = []
+            if s.inputs and data != s.inputs[0]:
+                return web.Response(status=409)
+            s.inputs.append(data)
+            obj = {**f.TERMS, "amount": 75}
+            if "amount" in data:
+                n = data["amount"]
+                obj.update(
+                    payment={"amount": n, "token": token(n, "payment")},
+                    change={"amount": 75 - n, "token": token(75 - n, "change")},
+                )
+            else:
+                obj["token"] = token(75, "fresh")
+            s.exchange = obj.copy()
+            obj.update(extra="private", **getattr(s, "bad", {}))
         elif request.path == "/v1/checkstate":
             ys = (await request.json())["Ys"]
             obj = {
@@ -130,6 +157,7 @@ async def case(tmp_path):
                     {"Y": y, "state": getattr(s, "proof_state", "UNSPENT")} for y in ys
                 ]
             }
+            obj["states"] = getattr(s, "rows", list(reversed(obj["states"])))
         elif request.path == f.MERGE:
             assert "Authorization" not in request.headers
             assert (await request.json())["tokens"] == [NEW, OLD]
@@ -153,7 +181,7 @@ async def case(tmp_path):
         s.w = wallet()
         s.infer = AsyncMock()
 
-        def start(enabled=True):
+        def start(enabled=True, *, tokens=False):
             return TestClient(
                 TestServer(
                     create_app(
@@ -163,6 +191,7 @@ async def case(tmp_path):
                         infer=s.infer,
                         cipher=receiver_cipher("test-only"),
                         funding_socket=path if enabled else "",
+                        funding_tokens=tokens,
                     )
                 )
             )
@@ -363,3 +392,137 @@ async def test_many_small_notes_preserve_header_limit(case):
         case.status = "PAID"
         r = await c.post(CLAIM, json={"quote": REF}, headers=HEADERS)
         assert r.status == 200 and (await r.json())["token"] == case.incoming
+
+
+Y1 = "02" + "1" * 64
+Y2 = "03" + "2" * 64
+CHECK = "/v1/funding/checkstate"
+REFRESH = "/v1/funding/refresh"
+SPLIT = "/v1/funding/split"
+SPLIT_BODY = {"token": OLD, "amount": 1}
+
+
+async def test_token_opt_in(case):
+    for enabled, tokens in [(False, True), (True, False)]:
+        async with case.start(enabled, tokens=tokens) as c:
+            offer = (await (await c.get("/info")).json()).get("funding", {})
+            assert not set(f.TOKEN_PATHS).intersection(offer)
+            for path in (REFRESH, SPLIT, CHECK):
+                assert (await c.post(path)).status == 404
+    assert not case.called
+
+
+@pytest.mark.parametrize("path", [REFRESH, SPLIT])
+async def test_exchange_recovery(case, path):
+    body = SPLIT_BODY if path == SPLIT else {"token": OLD}
+    upstream = path.replace("funding", "token")
+    case.fail = upstream
+    async with case.start(tokens=True) as c:
+        offer = (await (await c.get("/info")).json())["funding"]
+        assert offer == {
+            **f.DISCOVERY,
+            **f.TOKEN_PATHS,
+            "max_ys": 128,
+            "recovery_seconds": 86400,
+        }
+        r = await c.post(path, json=body, headers=CREATE)
+        assert r.status == 503 and NEW not in await r.text()
+    case.fail = ""
+    case.mode = "drain"
+    async with case.start(tokens=True) as c:
+        r = await c.post(path, json=body, headers=CREATE)
+        assert r.status == 200 and r.headers["Cache-Control"] == "no-store"
+        result = await r.json()
+        assert result == case.exchange
+        assert case.keys == [CREATE[KEY]] * 2
+        assert case.inputs == [body] * 2
+        assert case.called == ["/v1/info", upstream] * 2
+        changed = dict(body, token=token(75, "other"))
+        assert (await c.post(path, json=changed, headers=CREATE)).status == 409
+
+
+@pytest.mark.parametrize(
+    "path,body,headers",
+    [
+        (REFRESH, {"token": OLD}, {}),
+        (REFRESH, {"token": OLD}, HEADERS),
+        (REFRESH, {"token": token(1, "wrong", "sat")}, CREATE),
+        (REFRESH, {"token": token(1001, "high")}, CREATE),
+        (REFRESH, {"token": OLD, "mint": "https://other.invalid"}, CREATE),
+        (SPLIT, SPLIT_BODY, {KEY: "short"}),
+        (SPLIT, dict(SPLIT_BODY, amount=True), CREATE),
+        (SPLIT, dict(SPLIT_BODY, amount=0), CREATE),
+        (SPLIT, dict(SPLIT_BODY, amount=75), CREATE),
+        (SPLIT, dict(SPLIT_BODY, amount=76), CREATE),
+        (CHECK, {"Ys": [Y1, Y1]}, {}),
+        (CHECK, {"Ys": [Y1], "token": OLD}, {}),
+        (CHECK, {"Ys": []}, {}),
+        (CHECK, {"Ys": [OLD]}, {}),
+        (CHECK, {"Ys": [Y1]}, CREATE),
+        (CHECK, {"Ys": ["02" + format(i, "064x") for i in range(129)]}, {}),
+    ],
+)
+async def test_reject_before_contact(case, path, body, headers):
+    async with case.start(tokens=True) as c:
+        assert (await c.post(path, json=body, headers=headers)).status == 400
+    assert not case.called
+
+
+async def test_exchange_capabilities(case):
+    async with case.start(tokens=True) as c:
+        for cap in (
+            {"path": "/other"},
+            {"mode": "off"},
+            {"fee": 1},
+            {"recovery_seconds": 1},
+        ):
+            case.cap = cap
+            r = await c.post(SPLIT, json=SPLIT_BODY, headers=CREATE)
+            assert r.status == 409
+    assert case.called == ["/v1/info"] * 4
+
+
+@pytest.mark.parametrize(
+    "path,bad",
+    [
+        (REFRESH, {"token": OLD}),
+        (REFRESH, {"amount": 74}),
+        (REFRESH, {"unit": "other"}),
+        (REFRESH, {"token": token(75, "bad", "sat")}),
+        (SPLIT, {"payment": {"amount": 1, "token": token(1, "existing")}}),
+        (SPLIT, {"change": {"amount": 74, "token": token(73, "wrong")}}),
+        (
+            SPLIT,
+            {
+                "payment": {"amount": 5, "token": token(5, "same")},
+                "change": {"amount": 70, "token": token(70, "same")},
+            },
+        ),
+    ],
+)
+async def test_untrusted_exchange(case, path, bad):
+    case.bad = bad
+    body = {"token": OLD} if path == REFRESH else SPLIT_BODY
+    if "payment" in bad and "change" in bad:
+        body = dict(SPLIT_BODY, amount=5)
+    async with case.start(tokens=True) as c:
+        r = await c.post(path, json=body, headers=CREATE)
+        assert r.status == 502 and "cashuB" not in await r.text()
+
+
+async def test_read_only_status(case):
+    async with case.start(tokens=True) as c:
+        for state in ("UNSPENT", "SPENT", "PENDING"):
+            case.proof_state = state
+            r = await c.post(CHECK, json={"Ys": [Y2, Y1]})
+            assert r.status == 200 and r.headers["Cache-Control"] == "no-store"
+            assert await r.json() == {
+                "states": [{"Y": y, "state": state} for y in (Y2, Y1)]
+            }
+        for ids in ([], [Y1, Y1], [Y1, "unknown"], [Y1, Y2, Y2], [Y1, Y2]):
+            case.rows = [
+                {"Y": y, "state": "UNKNOWN" if ids == [Y1, Y2] else "SPENT"}
+                for y in ids
+            ]
+            assert (await c.post(CHECK, json={"Ys": [Y1, Y2]})).status == 502
+    assert case.called == ["/v1/checkstate"] * 8

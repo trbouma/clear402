@@ -25,6 +25,8 @@ CREDIT = Policy(
 RECEIVER = "npub146jxggcq8l034yjdsydzuwe4c3n5sc7zpk6msrsh4r9ar4n0flzstw7vl7"
 RELAY = "wss://spurline.safebox.dev"
 MAX = 1000
+RECOVERY_SECONDS = 86400
+TOKEN_PATHS = {op: "/v1/funding/" + op for op in ("refresh", "split", "checkstate")}
 QUOTE = "/v1/payment/quote"
 CLAIM = "/v1/payment/claim"
 MERGE = "/v1/token/consolidate"
@@ -403,6 +405,86 @@ class Gateway:
         self.save(job)
         return result
 
+    async def proof_status(self, data):
+        require(set(data) == {"Ys"})
+        ys = data["Ys"]
+        require(
+            isinstance(ys, list)
+            and 1 <= len(ys) <= 128
+            and all(
+                isinstance(y, str) and re.fullmatch("0[23][0-9a-f]{64}", y) for y in ys
+            )
+            and len(set(ys)) == len(ys)
+        )
+        reply = await self.upstream("/v1/checkstate", {"Ys": ys})
+        rows = reply.get("states")
+        verified(isinstance(rows, list) and len(rows) == len(ys))
+        by_id = {}
+        for row in rows:
+            verified(
+                isinstance(row, dict)
+                and row.get("Y") in ys
+                and row.get("state") in ("PENDING", "SPENT", "UNSPENT")
+            )
+            by_id[row["Y"]] = row["state"]
+        verified(len(by_id) == len(ys))
+        return {"states": [{"Y": y, "state": by_id[y]} for y in ys]}
+
+    async def exchange(self, operation, data, retry):
+        split = operation == "split"
+        require(set(data) == ({"token", "amount"} if split else {"token"}))
+        require(isinstance(data["token"], str))
+        total, seen = inspect(data["token"])
+        require(1 <= total <= MAX)
+        if split:
+            require(type(data["amount"]) is int and 0 < data["amount"] < total)
+
+        path = "/v1/token/" + operation
+        info = await self.upstream("/v1/info")
+        cap = info.get("clear_token_" + operation)
+        # In drain mode Clear only replays existing receipts. Never precheck
+        # SPENT here: a successful exchange with a lost reply spent the input.
+        require(
+            isinstance(cap, dict)
+            and cap.get("path") == path
+            and cap.get("mode") in ("on", "drain")
+            and type(cap.get("fee")) is int
+            and cap["fee"] == 0
+            and cap.get("recovery_seconds") == RECOVERY_SECONDS,
+            409,
+            "operation_unavailable",
+        )
+        result = await self.upstream(path, data, {"Idempotency-Key": retry})
+        verified(
+            all(result.get(k) == v for k, v in TERMS.items())
+            and type(result.get("amount")) is int
+            and result["amount"] == total
+        )
+
+        def output(obj, amount):
+            verified(
+                isinstance(obj, dict)
+                and type(obj.get("amount")) is int
+                and obj["amount"] == amount
+                and isinstance(obj.get("token"), str)
+            )
+            try:
+                value, notes = inspect(obj["token"])
+            except Failure:
+                raise Failure(502, "invalid_mint_response") from None
+            verified(value == amount and seen.isdisjoint(notes))
+            seen.update(notes)
+            return {"amount": value, "token": obj["token"]}
+
+        if not split:
+            return {**TERMS, **output(result, total)}
+        return {
+            **TERMS,
+            "amount": total,
+            "payment": output(result.get("payment"), data["amount"]),
+            "change": output(result.get("change"), total - data["amount"]),
+        }
+
     async def dispatch(self, request):
         require(not request.query and "X-Cashu" not in request.headers)
         data = {}
@@ -412,6 +494,15 @@ class Gateway:
                 data = await read(request.content, 10000)
             except (ValueError, RecursionError):
                 raise Failure(400, "invalid_request") from None
+            operation = request.match_info.route.name
+            if operation in TOKEN_PATHS:
+                require("Authorization" not in request.headers)
+                if operation == "checkstate":
+                    require("Idempotency-Key" not in request.headers)
+                    return await self.proof_status(data)
+                return await self.exchange(
+                    operation, data, credential(request, "Idempotency-Key")
+                )
             if request.path == DISCOVERY["quote"]:
                 require("Authorization" not in request.headers)
                 return await self.quote(request, data)
@@ -449,7 +540,14 @@ class Gateway:
         finally:
             self.active -= 1
 
-    def register(self, app):
+    def register(self, app, *, tokens=False):
         app.router.add_post(DISCOVERY["quote"], self.handle)
         app.router.add_get(DISCOVERY["status"], self.handle, allow_head=False)
         app.router.add_post(DISCOVERY["claim"], self.handle)
+        if tokens:
+            for operation, path in TOKEN_PATHS.items():
+                app.router.add_post(path, self.handle, name=operation)
+            return dict(
+                DISCOVERY, **TOKEN_PATHS, recovery_seconds=RECOVERY_SECONDS, max_ys=128
+            )
+        return DISCOVERY
