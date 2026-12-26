@@ -767,3 +767,88 @@ async def test_cancel_never_releases_uncertain_tender(case):
         assert (await c.post(ROUTE, json=CHAT, headers=h)).status == 503
         assert (await c.post(CANCEL, headers=ch)).status == 409
         assert case.split.await_count == 1
+
+
+def exact_headers():
+    return {**headers("one-credit", 1), KEY: "c" * 64}
+
+
+@pytest.mark.asyncio
+async def test_exact_cancel_restart_and_fresh_purchase(case):
+    from clear402.hosted import ProviderUnavailable
+
+    h = exact_headers()
+    original = {KEY: h[KEY], "Authorization": "Bearer " + h["X-Cashu"]}
+    async with case.start() as c:
+        case.infer.side_effect = ProviderUnavailable("busy")
+        assert (await c.post(ROUTE, json=CHAT, headers=original)).status == 502
+        response = await c.post(CANCEL, headers=h, json={})
+        assert response.status == 200
+        receipt = await response.json()
+        assert receipt == {"status": "cancelled", "charged": 0, "binding": change.digest(
+            "cancel-exact-v1", hashlib.sha256(h[KEY].encode()).hexdigest(),
+            hashlib.sha256(h["X-Cashu"].encode()).hexdigest(),
+            INFERENCE.route_id, INFERENCE.mint, INFERENCE.unit, INFERENCE.keyset, 1)}
+        assert case.check.await_count == 2
+        case.w.stage_pasted_clear_token.assert_not_called()
+        case.infer.side_effect = None
+    async with case.start(limits="") as c:
+        replay = await c.post(ROUTE, json=CHAT, headers=original)
+        assert replay.status == 409
+        assert replay.headers["X-Clear402-Failure"] == "purchase_cancelled"
+        assert case.infer.await_count == 1
+    async with case.start(early=False) as c:
+        assert await (await c.post(CANCEL, headers=h)).json() == receipt
+        other = {**headers("second-credit"), KEY: h[KEY]}
+        assert (await c.post(CANCEL, headers=other)).status == 409
+        fresh = {**h, KEY: "d" * 64}
+        assert (await c.post(ROUTE, headers=fresh, json=CHAT)).status == 200
+        assert (await c.post(CANCEL, headers=fresh)).status == 409
+        assert (await c.post(CANCEL, headers=h)).status == 409
+        assert (await c.post(ROUTE, headers=fresh, json=CHAT)).status == 200
+        assert case.infer.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_exact_cancel_refuses_uncertain_or_invalid_inputs(case):
+    h = exact_headers()
+    async with case.start() as c:
+        for bad in ({KEY:"short"}, {"X-Cashu":TENDER}, {"X-Cashu":TENDER+","+TENDER},
+                    {"Authorization":"Bearer bad"}, {CHANGE:""}):
+            assert (await c.post(CANCEL, headers={**h, **bad})).status == 400
+        case.check.assert_not_called()
+        case.check.return_value = False
+        assert (await c.post(CANCEL, headers=h)).status == 409
+        case.check.side_effect = TimeoutError
+        assert (await c.post(CANCEL, headers=h)).status == 503
+        with closing(sqlite3.connect(case.db)) as db:
+            assert db.execute("SELECT count(*) FROM cancelled_changes").fetchone() == (0,)
+        case.infer.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_exact_cancel_during_inference_blocks_commit_across_workers(case):
+    import asyncio
+
+    h = exact_headers()
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def slow(*args, **kwargs):
+        entered.set()
+        await asyncio.wait_for(release.wait(), 5)
+        return "late answer"
+
+    case.infer.side_effect = slow
+    async with case.start(early=False) as buyer, case.start(early=False) as other:
+        call = asyncio.create_task(buyer.post(ROUTE, headers=h, json=CHAT))
+        await asyncio.wait_for(entered.wait(), 5)
+        try:
+            assert (await other.post(CANCEL, headers=h)).status == 200
+        finally:
+            release.set()
+        response = await call
+        assert response.status == 409
+        assert response.headers["X-Clear402-Failure"] == "purchase_cancelled"
+        with closing(sqlite3.connect(case.db)) as db:
+            assert db.execute("SELECT count(*) FROM purchases").fetchone() == (0,)
+        case.w.stage_pasted_clear_token.assert_not_called()

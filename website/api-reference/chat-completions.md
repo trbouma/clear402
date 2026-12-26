@@ -148,14 +148,15 @@ See [error handling](overview.md#errors-and-retries), the [payment recovery guid
 A hosted model returning HTTP 429 or 503 before settlement results in
 HTTP 502 with error code and `X-Clear402-Failure` header
 `provider_unavailable`. Keep the token reserved. Retry the identical
-purchase later or request cancellation for a single Clear overpayment.
+purchase later or request cancellation for a single Clear token.
 An error alone never releases the token.
 
 Send `POST /v1/payments/cancel` with the original route query, the
-original tender in `X-Cashu`, the original `X-Clear402-Change` quote
-and the same private `Idempotency-Key`. Use an empty JSON object.
-No prompt is needed. This endpoint is available with Clear change
-enabled. Exact payments, multiple tokens and sats are excluded.
+original tender in `X-Cashu` and the same private `Idempotency-Key`
+(64 lowercase hex characters). Use an empty JSON object.
+For an exact payment, omit `X-Clear402-Change`. For an overpayment,
+include the original change quote. Both require a Clear route with
+change enabled. Multiple tokens and sats are excluded.
 
 The gateway checks for existing receipts, retry bindings and proof claims,
 checks that all proofs are unspent at the mint, and durably blocks that
@@ -166,6 +167,11 @@ the following Python expression with SHA-256 and use lowercase hex.
 Both inner digests are also SHA-256 hex over UTF-8 text.
 
 ```python
+# Exact payment. Use the unit as route when there is no route ID.
+json.dumps(["cancel-exact-v1", digest(retry_key), digest(token),
+            route, mint, unit, keyset, price])
+
+# Overpayment
 json.dumps(["cancel-v1", digest(retry_key), digest(token), change_quote])
 ```
 
