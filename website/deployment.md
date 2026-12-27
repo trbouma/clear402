@@ -263,7 +263,7 @@ For the existing DeepSeek Flash 1017 coding pilot, set both limits together.
 
 ```dotenv
 CLEAR402_METERED_CODING_RATES=1000000,1000000,100000
-CLEAR402_METERED_CODING_MAX_TOKENS=4096
+CLEAR402_METERED_CODING_MAX_TOKENS=16384
 CLEAR402_INFERENCE_REFRESH_MAX=100000
 ```
 
@@ -276,9 +276,9 @@ Use a Goose build that accepts this rate pair. At these rates 842 prompt
 tokens plus 53 completion tokens cost 895 credits. A 10,000-credit token
 returns 9,105 in change. This example was tested with synthetic credits.
 The conservative quote counts serialized input bytes plus 256 for overhead.
-A 10,000-credit ceiling leaves room for 5,648 input bytes with 4,096 output
+In conservative mode a 10,000-credit ceiling leaves room for 5,648 input bytes with 4,096 output
 tokens. Larger inputs reduce the allowed output. The coding override accepts
-1,024 or 4,096 and defaults to the shared Numes BTC limit when blank.
+1,024, 4,096, 8,192 or 16,384 and defaults to the shared Numes BTC limit when blank.
 Other models and text routes retain their limits. Upgrade Goose before
 switching offers. Saved payments keep their original quoted limits.
 
@@ -297,7 +297,7 @@ Flash 1017 coding route through Numes BTC. Standard quotes keep their
 existing byte estimate and signed terms.
 
 **The operator pays for overruns.** Any caller can request a small
-ceiling, even one credit, while using a long prompt and up to 4,096 output
+ceiling, even one credit, while using a long prompt and up to 16,384 output
 tokens. The buyer’s ceiling does not limit your BTC bill. Monitor upstream
 spending and apply appropriate provider and deployment limits. No new
 aggregate BTC spending limit is imposed by this switch.
@@ -306,6 +306,13 @@ To stop new pass-through work, set the switch to `0` and restart the
 service. Keep metered coding, the database and settlement journal in place.
 Previously recorded answers can still settle or replay under their saved terms.
 An unused pass-through quote cannot begin a new inference after disablement.
+
+Numes BTC returned exactly 8,192 and 16,384 output tokens in two synthetic
+DeepSeek Flash 1017 probes, taking 20.5 and 38.5 seconds respectively.
+Both requests deliberately ran until the length cutoff. These observations
+verify capacity for the requested lengths. They do not guarantee latency
+or a complete answer. The 180-second upstream timeout and 65,536-character
+validation limit remain in effect. A truncated answer still fails validation.
 
 ## Check the model
 

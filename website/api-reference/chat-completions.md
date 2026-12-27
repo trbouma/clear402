@@ -407,7 +407,12 @@ for conservative coding. Check that the signed terms include
 different mode means the client must stop before sending a token.
 
 Clear402 skips the input cost estimate. The output allowance is the
-smallest of the client’s requested limit, the offer limit and 4,096.
+lower of the client’s requested limit and the advertised coding limit.
+This dedicated DeepSeek route accepts either output parameter up to 16,384.
+At the one-credit rate, 16,384 output tokens alone exceed the 10,000-credit
+per-call ceiling. Only pass-through can quote the full output in that case.
+The operator covers any excess. The separate 65,536-character validation
+limit still applies to the response, including serialized tool calls.
 Message, tool, payload and timeout limits still apply. Clear402 validates
 the provider’s actual usage and computes the rounded charge as usual,
 then charges the smaller of that amount and `max_charge`. The response

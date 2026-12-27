@@ -192,8 +192,12 @@ def configure(
                 raise ValueError("Coding tender limit must be between 2 and 100000")
         # Only the dedicated BTC coding pilot can override the shared text limit.
         coding_limit = os.getenv("CLEAR402_METERED_CODING_MAX_TOKENS", "")
-        if coding_limit not in ("", "1024", "4096"):
-            raise ValueError("Expected metered coding output limit of 1024 or 4096")
+        if coding_limit and coding_limit not in {
+            str(n) for n in coding.DEEPSEEK_OUTPUT_LIMITS
+        }:
+            raise ValueError(
+                "Expected metered coding output limit of 1024, 4096, 8192 or 16384"
+            )
         # Keep the paused route addressable for replay and cancellation.
         pilots[CODING_ROUTE] = replace(
             base,
@@ -384,7 +388,7 @@ class Pilot:
                 self.allow_passthrough and self.route == CODING_ROUTE and structured
             ):
                 raise ValueError("Pass-through unavailable")
-            return dict(terms, metering_mode=PASS, max_tokens=min(limit, 4096))
+            return dict(terms, metering_mode=PASS, max_tokens=limit)
         if structured:
             bound = self.overhead + len(coding.canonical(messages).encode())
         else:
@@ -439,7 +443,13 @@ class Pilot:
         cap = data.pop("max_charge", None)
         try:
             if structured:
-                model, canonical, _ = coding.parse(data)
+                # Accept saved requests even after a rollback to a smaller offer.
+                request_limit = (
+                    max(coding.DEEPSEEK_OUTPUT_LIMITS)
+                    if route == CODING_ROUTE
+                    else 8192
+                )
+                model, canonical, _ = coding.parse(data, request_limit=request_limit)
                 messages = json.loads(canonical)
             else:
                 model, message, history = completions.parse_chat(data, history_turns)

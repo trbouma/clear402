@@ -14,6 +14,7 @@ MAX_TOOLS = 64
 MAX_CALLS = 16
 MAX_CHARS = 65536
 DEFAULT_MAX_TOKENS = 4096
+DEEPSEEK_OUTPUT_LIMITS = (1024, 4096, 8192, 16384)
 CODING_TIMEOUT_SECONDS = 180
 
 
@@ -141,7 +142,7 @@ def conversation(payload):
     return names, seen
 
 
-def parse(data):
+def parse(data, *, request_limit=8192):
     require(
         not set(data)
         - {
@@ -160,7 +161,7 @@ def parse(data):
     require(type(data.get("n", 1)) is int and data.get("n", 1) == 1)
     require(not ("max_tokens" in data and "max_completion_tokens" in data))
     limit = data.get("max_tokens", data.get("max_completion_tokens", 1))
-    require(type(limit) is int and 1 <= limit <= 8192)
+    require(type(limit) is int and 1 <= limit <= request_limit)
     temp = data.get("temperature", 1)
     require(type(temp) in (int, float) and 0 <= temp <= 2)
     conversation(data)
@@ -183,7 +184,7 @@ async def generate(model, payload, limit, *, ollama_base=None, btc_coding_limit=
                 provider == "numes-btc"
                 and (
                     btc_coding_limit == provider_limit
-                    or btc_coding_limit in (1024, 4096)
+                    or btc_coding_limit in DEEPSEEK_OUTPUT_LIMITS
                 )
             )
             provider_limit = btc_coding_limit
