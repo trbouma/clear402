@@ -111,7 +111,13 @@ def register(
 
     async def complete(request):
         try:
-            data = await request.json()
+            route = (meters or {}).get(request.query.get("route"))
+            reader = request
+            if route and route.context_bytes and (
+                route.extended or "X-Clear402-Metered" in request.headers
+            ):
+                reader = request.clone(client_max_size=route.context_bytes)
+            data = await reader.json()
         except web.HTTPRequestEntityTooLarge:
             return error(413, "Request too large.", "request_too_large")
         except (ValueError, LookupError, RecursionError, web.HTTPBadRequest):

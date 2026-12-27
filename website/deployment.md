@@ -314,6 +314,27 @@ verify capacity for the requested lengths. They do not guarantee latency
 or a complete answer. The 180-second upstream timeout and 65,536-character
 validation limit remain in effect. A truncated answer still fails validation.
 
+### Larger DeepSeek coding sessions
+
+Set `CLEAR402_METERED_CODING_CONTEXT=1` to advertise extended history on
+the dedicated Numes BTC coding route. The default is off. First configure
+the proxy for a 384 KiB request body on the chat completions endpoint
+(`client_max_body_size 384k` in Nginx). Keep the existing timeouts, access
+controls and rate limits. Clear402 still applies 96 KiB to other routes.
+Keep the larger proxy allowance during rollback so saved payments can replay.
+
+Check the unpaid `/v1/models?operation=metered-coding` offer for
+`max_chars=262144`, `max_bytes=393216` and `sealed_tool_context=true`
+inside `coding`. Schedule changes between purchases because changing the
+offer invalidates unused quotes. Recorded payments retain their original
+terms. Keep the existing change secret stable for quotes and encrypted
+continuations. Turning the flag off stops new extended quotes.
+
+Goose requests encrypted tool continuity only in pass-through mode. Earlier
+tool reasoning can increase upstream input costs. The buyer's ceiling still
+applies. Failure logs contain bounded usage counters and known finish
+reasons when available. Missing usage does not establish a zero charge.
+
 ## Check the model
 
 For routes using the default provider, start Ollama separately and install the model with `ollama pull gemma3:1b`.

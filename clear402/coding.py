@@ -13,6 +13,8 @@ MAX_MESSAGES = 128
 MAX_TOOLS = 64
 MAX_CALLS = 16
 MAX_CHARS = 65536
+EXTENDED_CHARS = 262144
+EXTENDED_BYTES = 384 * 1024
 DEFAULT_MAX_TOKENS = 4096
 DEEPSEEK_OUTPUT_LIMITS = (1024, 4096, 8192, 16384)
 CODING_TIMEOUT_SECONDS = 180
@@ -51,12 +53,12 @@ def text(value):
     return isinstance(value, str) and bool(value.strip())
 
 
-def canonical(data):
+def canonical(data, *, max_chars=MAX_CHARS):
     raw = json.dumps(
         data, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
     )
     raw.encode("utf-8")
-    require(len(raw) <= MAX_CHARS)
+    require(len(raw) <= max_chars)
     return raw
 
 
@@ -85,10 +87,18 @@ def tool_names(tools):
     return names
 
 
-def calls(items, names, seen):
+def calls(items, names, seen, *, continuity=False):
     require(isinstance(items, list) and 1 <= len(items) <= MAX_CALLS)
     pending = set()
-    for item in items:
+    for i, item in enumerate(items):
+        if (
+            continuity
+            and i == 0
+            and isinstance(item, dict)
+            and "clear402_continuation" in item
+        ):
+            item = item.copy()
+            require(text(item.pop("clear402_continuation")))
         require(isinstance(item, dict) and set(item) == {"id", "type", "function"})
         ident, fn = item["id"], item["function"]
         require(text(ident) and CALL_ID.fullmatch(ident) and ident not in seen)
@@ -130,7 +140,12 @@ def conversation(payload):
                 and not set(msg) - {"role", "content", "tool_calls"}
             )
             require(content is None or isinstance(content, str))
-            pending = calls(msg["tool_calls"], names, seen)
+            pending = calls(
+                msg["tool_calls"],
+                names,
+                seen,
+                continuity=payload.get("clear402_context") is True,
+            )
         else:
             require(set(msg) == {"role", "content"} and text(content))
             if role in ("system", "developer"):
@@ -142,10 +157,13 @@ def conversation(payload):
     return names, seen
 
 
-def parse(data, *, request_limit=8192):
+def parse(data, *, request_limit=8192, extended=False):
+    if "clear402_context" in data:
+        require(extended and data["clear402_context"] is True)
     require(
         not set(data)
         - {
+            "clear402_context",
             "model",
             "messages",
             "tools",
@@ -167,7 +185,11 @@ def parse(data, *, request_limit=8192):
     conversation(data)
     # Use canonical JSON as the existing journal's message, including the full
     # tool definitions, call IDs, arguments, results and sampling options.
-    return data["model"], canonical(data), []
+    return (
+        data["model"],
+        canonical(data, max_chars=EXTENDED_CHARS if extended else MAX_CHARS),
+        [],
+    )
 
 
 async def generate(model, payload, limit, *, ollama_base=None, btc_coding_limit=None):

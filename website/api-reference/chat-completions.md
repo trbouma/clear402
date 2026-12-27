@@ -190,7 +190,7 @@ For the next turn, keep the same tools and append the returned assistant message
 ### Pilot limits
 
 - Include a leading `system` or `developer` message or a `tools` array to select coding mode. Use text content only. An assistant requesting tools can omit content or send null. End with a user message or the last outstanding tool result.
-- The gateway accepts up to 128 messages, 64 function definitions, 16 calls per assistant message and 65,536 characters of compact JSON within the 96 KiB HTTP body limit. Keep tool names and IDs unique within their respective lists and use a fresh ID for each call across the conversation.
+- By default the gateway accepts up to 128 messages, 64 function definitions, 16 calls per assistant message and 65,536 characters of compact JSON within the 96 KiB HTTP body limit. Keep tool names and IDs unique within their respective lists and use a fresh ID for each call across the conversation.
 - Use `tool_choice` of `auto` or `none` with declared tools, optional `temperature` from 0 to 2 and either `max_tokens` or `max_completion_tokens` from 1 to 8,192. The gateway uses the lower of the requested limit and the selected offer’s `coding.max_tokens` (default 4,096). This counts generated model tokens. The separate `change.max_tokens` counts payment tokens. Only one complete response is supported. Streaming and early replies are disabled for coding turns.
 - Instructions, code and tool results go to the upstream provider. Keep credentials and bearer tokens out of the conversation. The gateway saves the validated answer for payment recovery.
 
@@ -422,3 +422,26 @@ With a ceiling of 10,000 credits and a rate of one credit per token,
 9,800 input and 2,000 output tokens cost the buyer 10,000 credits.
 An 80,000-credit tender returns 70,000. A lower ceiling remains binding.
 A failed request still requires recovery or verified cancellation.
+
+### Optional DeepSeek tool continuity
+
+When the metered coding offer advertises `coding.sealed_tool_context`,
+a pass-through client can set `clear402_context` to `true` in the JSON
+body. Include it in both the quote and the identical paid request.
+The larger conversation allowance is 262,144 compact JSON characters
+within a 384 KiB request. The 128-message limit still applies.
+
+Preserve the returned assistant message, including the opaque
+`clear402_continuation` on its first tool call, alongside the tool result.
+Keep this field out of tool arguments and logs. Clear402 binds it to the
+call ID, name and arguments and restores the provider context for the next
+inference. Clients cannot supply raw reasoning. A completed text answer,
+missing reasoning or more than 96 KiB of reasoning yields no continuation.
+The 65,536-character response limit applies before encrypted metadata.
+
+On failed DeepSeek coding turns, inspect `X-Clear402-Failure` and the
+optional headers `X-Clear402-Coding-Limit`, `X-Clear402-Coding-Input`,
+`X-Clear402-Coding-Output` and `X-Clear402-Coding-Finish`. The limit is
+the effective output allowance. Token counts come from the provider when
+available. These diagnostics never authorize release of reserved funds.
+Recover the original payment or request verified cancellation.

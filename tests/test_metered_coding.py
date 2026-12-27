@@ -655,3 +655,86 @@ async def test_long_pass_through_cap_and_replay_after_rollback(
     assert generate.await_args.args[2] == limit
     with pytest.raises(ValueError):
         coding.parse(dict(BODY, max_tokens=8193))
+
+
+async def test_sealed_continuation_and_large_history_replay(case, monkeypatch):
+    monkeypatch.setenv("CLEAR402_METERED_CODING_PASSTHROUGH", "1")
+    monkeypatch.setenv("CLEAR402_METERED_CODING_CONTEXT", "1")
+    context = "synthetic-private-" + "x" * 50000
+    first = response(reply(dict(ASSISTANT, reasoning_content=context)), i=3, o=5)
+    last = response(reply({"role": "assistant", "content": "Done"}, "stop"), i=6, o=2)
+    generate = AsyncMock(side_effect=[first, last])
+    monkeypatch.setattr(coding, "generate", generate)
+    body = dict(FIRST, clear402_context=True, max_charge=8)
+    async with case.start(**PASS_CONFIG) as c:
+        h, t = await pass_quote(c, body, token(8))
+        assert t["coding"]["max_chars"] == 262144
+        assert t["coding"]["max_bytes"] == 393216
+        assert t["coding"]["sealed_tool_context"]
+        assert (await c.post(PATH, json=body)).status == 400
+        a = await (await c.post(PATH, json=body, headers=h)).json()
+        assert "synthetic-private" not in json.dumps(a)
+        msg = a["choices"][0]["message"]
+        assert msg["tool_calls"][0]["clear402_continuation"]
+        assert await (await c.post(PATH, json=body, headers=h)).json() == a
+        follow = dict(
+            body, messages=body["messages"] + [msg, dict(RESULT, content="z" * 110000)]
+        )
+        assert (await c.post(TEXT, json=follow)).status == 413
+        for key, value in (
+            ("clear402_continuation", "fake"),
+            ("function", dict(msg["tool_calls"][0]["function"], arguments="{}")),
+        ):
+            bad = deepcopy(follow)
+            bad["messages"][-2]["tool_calls"][0][key] = value
+            assert (await c.post(PATH, json=bad, headers=PASS_HEADERS)).status == 400
+        for size, status in [(270000, 400), (400000, 413)]:
+            bad = deepcopy(follow)
+            bad["messages"][-1]["content"] = "x" * size
+            assert (await c.post(PATH, json=bad, headers=PASS_HEADERS)).status == status
+        # Two separate exact payments must have distinct wallet receipt events.
+        case.w.stage_pasted_clear_token.return_value["event_id"] = "def"
+        case.w.accept_pending_clear_receipt.return_value["event_id"] = "def"
+        h2, _ = await pass_quote(c, follow, token(8, "second"))
+        h2[KEY] = "c" * 64
+        result = await (await c.post(PATH, json=follow, headers=h2)).json()
+        assert "payment" in result and result["payment"]["charged"] == 8, result
+        sent = generate.await_args.args[1]
+        assert sent["messages"][-2]["reasoning_content"] == context
+        assert "clear402_" not in json.dumps(sent)
+    monkeypatch.delenv("CLEAR402_METERED_CODING_CONTEXT")
+    async with case.start(**PASS_CONFIG) as c:
+        assert (await c.post(PATH, json=body, headers=PASS_HEADERS)).status == 400
+        assert await (await c.post(PATH, json=follow, headers=h2)).json() == result
+    assert generate.await_count == 2
+
+
+async def test_failure_reports_only_bounded_usage(case, monkeypatch, caplog):
+    bad = response(
+        reply(dict(ASSISTANT, reasoning_content="private-material"), "length"),
+        i=1234,
+        o=512,
+    )
+    bad["usage"]["secret"] = "private-material"
+    monkeypatch.setattr(coding, "generate", AsyncMock(return_value=bad))
+    async with case.start(coding_overhead="256") as c:
+        body = dict(FIRST, max_tokens=512)
+        h, _ = await quote(c, body)
+        r = await c.post(PATH, json=body, headers=h)
+        assert r.status == 502
+        for k, v in {
+            "Input": 1234,
+            "Output": 512,
+            "Limit": 512,
+            "Finish": "length",
+        }.items():
+            assert r.headers["X-Clear402-Coding-" + k] == str(v)
+        assert "private-material" not in caplog.text + str(r.headers) + await r.text()
+        assert (await (await c.post(CANCEL, headers=h)).json())["charged"] == 0
+    assert m.diagnostic(
+        {
+            "choices": [{"finish_reason": "private-material"}],
+            "usage": {"completion_tokens": True, "prompt_tokens": -1},
+        },
+        512,
+    ) == {"X-Clear402-Coding-Limit": "512"}

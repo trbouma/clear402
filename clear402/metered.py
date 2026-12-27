@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -12,7 +13,7 @@ from dataclasses import dataclass, replace
 
 from aiohttp import ClientConnectionError, web
 
-from . import change, coding, completions, conversation, hosted
+from . import change, coding, completions, continuation, conversation, hosted
 from .routes import Policy
 from .settlement import fingerprint
 
@@ -32,8 +33,32 @@ PASS = "pass-through"
 PRIVATE = {"Cache-Control": "no-store"}
 
 
-def error(status, code):
+def diagnostic(body, limit):
+    """Never include upstream text, headers, prompts, or arbitrary finish reasons."""
+    fields = {"Limit": limit}
+    if isinstance(body, dict):
+        usage = body.get("usage")
+        if isinstance(usage, dict):
+            for k, label in (
+                ("prompt_tokens", "Input"),
+                ("completion_tokens", "Output"),
+            ):
+                value = usage.get(k)
+                if type(value) is int and 0 <= value <= 1048576:
+                    fields[label] = value
+        choices = body.get("choices")
+        if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+            reason = choices[0].get("finish_reason")
+            if reason in ("length", "stop", "tool_calls", "content_filter"):
+                fields["Finish"] = reason
+    return {f"X-Clear402-Coding-{k}": str(v) for k, v in fields.items()}
+
+
+def error(status, code, details=None):
     headers = PRIVATE.copy()
+    if details:
+        logging.getLogger(__name__).warning("Coding failure %s %s", code, details)
+        headers.update(details)
     if code in {
         "coding_timeout",
         "coding_output_limit",
@@ -205,6 +230,7 @@ def configure(
             allow_passthrough=os.getenv("CLEAR402_METERED_CODING_PASSTHROUGH") == "1",
             limit=int(coding_limit or limit),
             structured=True,
+            extended=os.getenv("CLEAR402_METERED_CODING_CONTEXT") == "1",
             overhead=int(coding_overhead or 0),
             paused=not coding_overhead,
             input_rate=i,
@@ -331,6 +357,11 @@ class Pilot:
     response_model: str | None = None
     paused: bool = False
     allow_passthrough: bool = False
+    extended: bool = False
+
+    @property
+    def context_bytes(self):
+        return coding.EXTENDED_BYTES if self.route == CODING_ROUTE else None
 
     @property
     def model(self):
@@ -360,6 +391,12 @@ class Pilot:
             terms["max_charge_limit"] = MAX_CODING_CHARGE
         if self.structured:
             terms["coding"] = coding.capabilities(self.limit)
+            if self.extended:
+                terms["coding"].update(
+                    max_chars=coding.EXTENDED_CHARS,
+                    max_bytes=coding.EXTENDED_BYTES,
+                    sealed_tool_context=True,
+                )
         if self.response_model:
             terms["response_model"] = self.response_model
         return dict(terms, rate_version=change.digest(terms))
@@ -383,6 +420,13 @@ class Pilot:
             expires_at=expiry,
             request_digest=change.digest(messages),
         )
+        if structured and self.route == CODING_ROUTE:
+            if not self.extended:
+                coding.canonical(messages)
+            if messages.get("clear402_context"):
+                if not self.extended or not passthrough:
+                    raise ValueError
+                continuation.restore(messages, self.key)
         if passthrough:
             if not (
                 self.allow_passthrough and self.route == CODING_ROUTE and structured
@@ -390,7 +434,14 @@ class Pilot:
                 raise ValueError("Pass-through unavailable")
             return dict(terms, metering_mode=PASS, max_tokens=limit)
         if structured:
-            bound = self.overhead + len(coding.canonical(messages).encode())
+            bound = self.overhead + len(
+                coding.canonical(
+                    messages,
+                    max_chars=coding.EXTENDED_CHARS
+                    if self.extended
+                    else coding.MAX_CHARS,
+                ).encode()
+            )
         else:
             bound = self.overhead + sum(len(m["content"].encode()) for m in messages)
         available = (cap * SCALE - self.input_rate * bound) // self.output_rate
@@ -449,7 +500,12 @@ class Pilot:
                     if route == CODING_ROUTE
                     else 8192
                 )
-                model, canonical, _ = coding.parse(data, request_limit=request_limit)
+                model, canonical, _ = coding.parse(
+                    data,
+                    request_limit=request_limit,
+                    extended=route == CODING_ROUTE
+                    and (self.extended or QUOTE in request.headers),
+                )
                 messages = json.loads(canonical)
             else:
                 model, message, history = completions.parse_chat(data, history_turns)
@@ -600,17 +656,32 @@ class Pilot:
         if not await change.eligible(self.policy):
             return error(503, "mint_unavailable")
         if self.structured:
+            body = None
+            limit = terms["max_tokens"]
+
+            def failure_response(status, code):
+                details = (
+                    diagnostic(body, limit) if self.route == CODING_ROUTE else None
+                )
+                return error(status, code, details)
+
             try:
-                body = await self.generate(messages, terms["max_tokens"])
+                enabled = messages.get("clear402_context")
+                upstream = (
+                    continuation.restore(messages, self.key) if enabled else messages
+                )
+                body = await self.generate(upstream, limit)
                 answer, usage, price = measure(body, terms, messages)
+                if enabled:
+                    answer = continuation.seal(answer, body, self.key)
             except TimeoutError:
-                return error(504, "coding_timeout")
+                return failure_response(504, "coding_timeout")
             except coding.OutputLimit:
-                return error(502, "coding_output_limit")
+                return failure_response(502, "coding_output_limit")
             except (hosted.ProviderUnavailable, ClientConnectionError):
-                return error(502, "provider_unavailable")
+                return failure_response(502, "provider_unavailable")
             except Exception:  # noqa: BLE001 - never forward provider details
-                return error(502, "coding_invalid_response")
+                return failure_response(502, "coding_invalid_response")
         else:
             try:
                 body = await self.generate(messages, terms["max_tokens"])
