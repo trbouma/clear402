@@ -1,6 +1,11 @@
 # 019 — Metered Inference and Usage-Based Settlement
 
-**Design proposal · Opt-in metered chat · No change to live prices**
+**Implementation pilot · Disabled by default · No change to live prices**
+
+The [metered chat API](../website/api-reference/chat-completions.md#metered-inference)
+and [operator settings](../website/deployment.md#metered-deepseek-pilot)
+are available for isolated testing. Tests use synthetic credits, a simulated
+Numes server and disposable receipt storage. Live usage validation is pending.
 
 [Visitor overview](../website/milestone-019.md) · [005 · Payment with Change](005-payment-with-change.md) · [018 · Funded Software Development](018-funded-software-development.md)
 
@@ -10,7 +15,7 @@ processed while the buyer still pays with a prepaid token and keeps the change?
 
 ## Preserve the existing offer
 
-Today Clear402 quotes an integer price before inference. The hosted chat
+For fixed-price requests Clear402 quotes an integer price before inference. The hosted chat
 adapter returns answer text and discards the provider's usage counts.
 Settlement and recovery use the quoted price. Metering needs a distinct
 agreement about how the gateway will compute the charge after generation.
@@ -25,7 +30,7 @@ independently and bears any difference in cost.
 | --- | --- | --- |
 | Fixed per call | A known price for one completion | The three purchases in the Goose trial |
 | Fixed per service | A known price for a finished product | A World Brief |
-| Metered, proposed | Input and output rates plus a maximum charge for this call | A code review with variable context |
+| Metered pilot | Input and output rates plus a maximum charge for this call | A code review with variable context |
 
 Limit the first trial to one Clear bearer token, zero mint fees, non-streaming
 text and a complete provider response. Leave Lightning, Cashu sats, QR

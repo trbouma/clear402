@@ -72,13 +72,18 @@ def parse_chat(data, history_turns):
 
 def register(
     app, routes, describe, charge, history_turns, changes,
-    pilot=None, briefing=None, coding_pilot=None,
+    pilot=None, briefing=None, coding_pilot=None, metered_pilot=None, meter=None,
 ):
     offers = {}
     for policy, model in routes.items():
         offers.setdefault(model, []).append(policy)
 
     async def models(request):
+        if request.query.get("operation") == "metered":
+            return web.json_response(
+                {"object": "list", "data": [metered_pilot.describe()] if metered_pilot else []},
+                headers={"Cache-Control": "no-store"},
+            )
         if briefing and request.query.get("operation") == "briefings":
             return briefing.models()
         if pilot and request.query.get("operation") == "decisions":
@@ -106,6 +111,10 @@ def register(
             return error(413, "Request too large.", "request_too_large")
         except (ValueError, LookupError, RecursionError, web.HTTPBadRequest):
             return error(400, "Expected a JSON request.", "invalid_json")
+        if metered_pilot and request.query.get("route") == metered_pilot.route:
+            return await meter(request, data)
+        if "X-Clear402-Metered" in request.headers:
+            return error(400, "Metered offer unavailable.", "invalid_route")
         try:
             is_coding = coding_pilot is not None and coding.requested(data)
             if is_coding:

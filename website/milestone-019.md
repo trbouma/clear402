@@ -10,10 +10,12 @@ of work.
 Metered pricing would give providers another way to sell AI services and
 buyers a way to put a ceiling on each request.
 
-!!! note "Proposed pilot"
+!!! note "Opt-in pilot · Off by default"
     Clear402 currently offers DeepSeek V4.1 Flash 1017 through Numes BTC
     at **one Inference Credit per successful call**. The example below
     illustrates a separate pricing option. These rates are hypothetical.
+    The [metered API](api-reference/chat-completions.md#metered-inference)
+    has been tested with simulated usage and payments. Live validation is pending.
 
 ## A code review with a ten-credit limit
 
@@ -60,5 +62,5 @@ If a connection drops, the assistant needs to check the original purchase
 before spending again. Once payment is confirmed, it should be able to
 retrieve the same answer and change without a second charge.
 
-[Read the proposed settlement design](https://github.com/trbouma/clear402/blob/main/docs/019-metered-inference-and-usage-based-settlement.md){ .md-button .md-button--primary }
+[Read the settlement design](https://github.com/trbouma/clear402/blob/main/docs/019-metered-inference-and-usage-based-settlement.md){ .md-button .md-button--primary }
 [See how payment with change works](milestone-005.md){ .md-button }

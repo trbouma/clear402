@@ -17,6 +17,73 @@ Use `Content-Type: application/json`. Select an [offer](models.md) with `?route=
 
 Include prior turns in each request. The default is four previous exchanges with up to 6,000 characters of history in total. Check `/api/terms` for the configured limits. Each question must contain 1–500 characters. Keep the JSON body below 96 KiB.
 
+## Metered inference
+
+**019 is an opt-in text-only pilot.** Check `GET /v1/models?operation=metered`
+for a `data` entry with `pricing` equal to `metered-v1` and the exact
+`route_id` below. An empty list or absent marker means unavailable.
+The regular catalogue and fixed-price route are unchanged.
+
+Request a quote without a token or retry key on an enabled gateway.
+
+```http
+POST /v1/chat/completions?route=metered-numes-deepseek-1017
+Content-Type: application/json
+
+{
+  "model": "numes-btc://deepseek/deepseek-v4.1-flash-1017",
+  "messages": [{"role":"user","content":"Explain the difference between input and output tokens."}],
+  "max_charge": 10
+}
+```
+
+The HTTP 402 JSON body contains an opaque `quote` and `terms`. The
+`X-Cashu` challenge amount is the **authorized ceiling** in whole Inference
+Credits. Read the terms before paying. Check the asset identity, model,
+rates per million, `rate_version`, `max_tender`, `max_charge`, `input_bound`,
+`max_tokens` and `expires_at` (Unix seconds). The quote lasts five minutes.
+The input bound includes system text, messages and history. The gateway
+reduces the output limit to fit the ceiling or refuses an unaffordable call.
+
+Save the original request and the following private headers before
+repeating the POST. Use a fresh random 32-byte key encoded as lowercase hex.
+
+```http
+X-Cashu: <one cashuB token covering max_charge within max_tender>
+Idempotency-Key: <64 lowercase hex digits>
+X-Clear402-Metered: <quote from the HTTP 402 body>
+```
+
+Use only these payment headers. The pilot does not accept token lists,
+Bearer authorization, fixed change quotes, tools or streaming. The gateway
+receives the entire token. Send a smaller token to limit exposure.
+
+A successful response adds `usage`, the saved terms in `metering`,
+`settlement: settled` and `payment` to the chat completion. Verify the
+returned terms against the quote. Compute the charge using integer arithmetic.
+
+```text
+weighted = usage.prompt_tokens * metering.input_per_million
+         + usage.completion_tokens * metering.output_per_million
+charge = (weighted + 999999) // 1000000
+```
+
+Require `charge == payment.charged`, `charge <= max_charge` and
+`payment.received == charge + payment.change`. Save and validate
+`payment.change_token` when change is positive. Exact payment omits it.
+See the [worked example](../milestone-019.md).
+
+If a response is lost, keep the funds reserved and repeat the same request
+and headers. Saved purchases can resume after quote expiry or repricing.
+Before a valid answer is saved, a retry may contact the provider again.
+A 502, 503 or timeout alone never proves that a token is reusable. To
+abandon a failed attempt, POST the same three headers without a body to
+`/v1/payments/cancel?route=metered-numes-deepseek-1017`. Only a verified
+zero-charge cancellation with the matching binding releases the reservation.
+The binding is SHA-256 of Python's default `json.dumps` serialization of
+`["cancel-metered-v1", sha256_hex(key), sha256_hex(token), quote]` as UTF-8.
+A saved purchase must be recovered instead.
+
 ## Coding conversations
 
 This optional pilot uses the same endpoint, payment headers, unpaid HTTP 402 challenge and change recovery as ordinary chat. Select an offer advertising `coding.version = 1`. For example, send this body to `POST /v1/chat/completions?route=inference-mistral` if that offer is enabled.

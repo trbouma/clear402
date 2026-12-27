@@ -23,6 +23,7 @@ from . import (
     daily,
     decisions,
     hosted,
+    metered,
     prepaid,
 )
 from .admin import admin_handler
@@ -186,6 +187,7 @@ def create_app(
     funding_tokens=False,
     cashu_sats="",
     change_limits="",
+    metered_rates="",
     change_secret=None,
     coding_source="",
     coding_max_tokens=coding.DEFAULT_MAX_TOKENS,
@@ -271,6 +273,7 @@ def create_app(
             )
 
     api_routes = routes | cash_routes
+    meter = metered.Pilot(metered_rates, api_routes, changes, database, change_secret) if metered_rates else None
     if coding_source and (preview or paid_stub):
         raise ValueError("Coding requires a real inference backend")
     coding_pilot = (
@@ -352,8 +355,16 @@ def create_app(
     async def cancel_payment(request):
         # The original private key identifies a single Clear purchase. An
         # exact tender has no change quote, so bind the route and price instead.
-        policy = select(request)
+        metered_cancel = meter and list(request.query.items()) == [("route", meter.route)]
+        policy = meter.policy if metered_cancel else select(request)
         offer = changes.get(policy)
+        quotes = request.headers.getall(metered.QUOTE, [])
+        if metered_cancel:
+            if (len(quotes) != 1 or not re.fullmatch(r"[0-9]{10}\.[a-f0-9]{64}", quotes[0])
+                    or "X-Clear402-Change" in request.headers):
+                return reply(400, "Expected saved metered quote.")
+        elif quotes:
+            return reply(400, "Unexpected metered quote.")
         keys = request.headers.getall("Idempotency-Key", [])
         tokens = request.headers.getall("X-Cashu", [])
         if (
@@ -366,12 +377,17 @@ def create_app(
             return reply(400, "Expected a single Clear payment and its saved terms.")
         exact = "X-Clear402-Change" not in request.headers
         try:
-            proofs = policy.validate(tokens[0]) if exact else offer.validate(policy, tokens[0])
+            if metered_cancel:
+                proofs = meter.tender(tokens[0])
+            else:
+                proofs = policy.validate(tokens[0]) if exact else offer.validate(policy, tokens[0])
         except (ValueError, TypeError, IndexError, AttributeError):
             return reply(400, "Invalid tender.")
         retry = digest(keys[0])
         payment = digest(tokens[0])
-        if exact:
+        if metered_cancel:
+            binding = change.digest("cancel-metered-v1", retry, payment, quotes[0])
+        elif exact:
             binding = change.digest(
                 "cancel-exact-v1", retry, payment, policy.route_id or policy.unit,
                 policy.mint, policy.unit, policy.keyset, policy.price,
@@ -613,7 +629,7 @@ def create_app(
                     answer,
                     saved,
                     pack,
-                    decision,
+                    decision.model if decision else None,
                 )
 
     async def accept(
@@ -627,7 +643,7 @@ def create_app(
         answer,
         saved,
         pack,
-        decision,
+        dispatch_model,
     ):
         resuming = bool(event)
         if not event:
@@ -667,7 +683,7 @@ def create_app(
             if message:
                 db.execute(
                     "INSERT INTO dispatches VALUES (?, ?)",
-                    (operation, decision.model if decision else routes[policy]),
+                    (operation, dispatch_model or routes[policy]),
                 )
         return reply(200, answer)
 
@@ -1040,8 +1056,14 @@ def create_app(
     app.router.add_get("/api/terms", terms)
     app.router.add_post("/api/chat", paid)
     if not (preview or paid_stub):
+        async def metered_chat(request, data):
+            return await meter.complete(
+                request, data, history_turns, lock, wallet_lock, wallet, check_notes, accept
+            )
+
         completions.register(
-            app, api_routes, describe, charge, history_turns, changes, pilot, briefing, coding_pilot
+            app, api_routes, describe, charge, history_turns, changes, pilot, briefing, coding_pilot,
+            metered_pilot=meter, meter=metered_chat,
         )
         if pilot:
             pilot.register(app, charge)
@@ -1105,6 +1127,7 @@ async def startup():
         funding_tokens=os.getenv("CLEAR402_FUNDING_TOKENS") == "1",
         cashu_sats=cashu_sats,
         change_limits=os.getenv("CLEAR402_CHANGE_LIMITS", ""),
+        metered_rates=os.getenv("CLEAR402_METERED_RATES", ""),
         change_secret=secret,
         daily_mix=os.getenv("CLEAR402_DAILY_MIX") == "1",
         briefing_gdelt=os.getenv("CLEAR402_BRIEFING_GDELT") == "1",

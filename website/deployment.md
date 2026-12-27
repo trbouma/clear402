@@ -123,6 +123,33 @@ customer needs no bitcoin balance or Numes account.
 4. Run the catalogue checks below without `--probe` before enabling traffic.
    A probe sends billable requests.
 
+## Metered DeepSeek pilot
+
+Leave `CLEAR402_METERED_RATES` empty for normal operation. The separate
+[019 API](api-reference/chat-completions.md#metered-inference) needs the
+Numes BTC DeepSeek 1017 source above, its Clear Brazil Inference Credit
+identity, a durable receiver and change enabled for that source. Keep
+the fixed route and its change limit configured.
+
+For an isolated test, `CLEAR402_METERED_RATES=1000,4000,2000` means 1,000
+input credits per million, 4,000 output credits per million and 2,000
+tokens of prompt overhead. These are **fixture values**. Choose positive
+integer rates and verify the overhead bound before enabling real traffic.
+It must cover all template and provider overhead beyond one token per UTF-8
+content byte across supported histories. Verify the provider returns the
+exact model ID, consistent prompt and completion counts and respects
+`max_tokens`. Leave the setting empty if those conditions are uncertain.
+The pilot rejects responses outside the bound. A failed upstream call
+can still cost the operator BTC.
+
+Enabling the feature creates an additive `metered_receipts` table in
+the existing SQLite receipt database. Back up the database, encrypted
+split journal and receiver credentials together. Use one gateway worker.
+Keep the pilot enabled through the recovery window before switching off.
+Disabling hides the offer and pauses metered recovery. Restore the same
+receiver, database, journal and source to resume. Accepted calls retain
+their original rates, limits and usage when the configured rates change.
+
 ## Check the model
 
 For routes using the default provider, start Ollama separately and install the model with `ollama pull gemma3:1b`.

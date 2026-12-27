@@ -78,10 +78,14 @@ async def verify_btc_key(headers):
             raise ValueError("Expected an enabled Numes BTC inference key")
 
 
-async def generate(model, message, history):
+async def _completion(model, messages, *, max_tokens=None):
     provider = provider_for(model)
     api = APIS[provider]
     headers, limit = settings(provider)
+    if max_tokens is not None:
+        if provider != "numes-btc" or not 1 <= max_tokens <= limit:
+            raise ValueError("Invalid metered output limit")
+        limit = max_tokens
     if provider == "numes-btc":
         await verify_btc_key(headers)
     async with (
@@ -91,7 +95,7 @@ async def generate(model, message, history):
             headers=headers,
             json={
                 "model": model.partition("://")[2],
-                "messages": conversation.messages(message, history),
+                "messages": messages,
                 "max_tokens": limit,
                 "stream": False,
             },
@@ -102,7 +106,16 @@ async def generate(model, message, history):
             raise ProviderUnavailable("Provider busy or rate limited")
         if response.status != 200:
             raise ValueError(f"{NAMES[provider]} returned HTTP {response.status}")
-        body = await response.json()
+        return await response.json()
+
+
+async def metered_btc(model, messages, max_tokens):
+    return await _completion(model, messages, max_tokens=max_tokens)
+
+
+async def generate(model, message, history):
+    provider = provider_for(model)
+    body = await _completion(model, conversation.messages(message, history))
     try:
         choice = body["choices"][0]
         text = choice["message"]["content"]
