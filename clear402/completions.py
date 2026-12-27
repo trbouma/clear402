@@ -79,6 +79,12 @@ def register(
         offers.setdefault(model, []).append(policy)
 
     async def models(request):
+        if request.query.get("operation") == "metered-coding":
+            enabled = metered_pilot and metered_pilot.coding_overhead
+            return web.json_response(
+                {"object": "list", "data": [metered_pilot.describe(structured=True)] if enabled else []},
+                headers={"Cache-Control": "no-store"},
+            )
         if request.query.get("operation") == "metered":
             return web.json_response(
                 {"object": "list", "data": [metered_pilot.describe()] if metered_pilot else []},
@@ -111,7 +117,7 @@ def register(
             return error(413, "Request too large.", "request_too_large")
         except (ValueError, LookupError, RecursionError, web.HTTPBadRequest):
             return error(400, "Expected a JSON request.", "invalid_json")
-        if metered_pilot and request.query.get("route") == metered_pilot.route:
+        if metered_pilot and request.query.get("route") in (metered_pilot.route, metered_pilot.coding_route):
             return await meter(request, data)
         if "X-Clear402-Metered" in request.headers:
             return error(400, "Metered offer unavailable.", "invalid_route")

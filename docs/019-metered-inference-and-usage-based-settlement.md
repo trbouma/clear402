@@ -1,57 +1,88 @@
 # 019 — Metered Inference and Usage-Based Settlement
 
-**Implementation pilot · Disabled by default · No change to live prices**
-
-The [metered chat API](../website/api-reference/chat-completions.md#metered-inference)
-and [operator settings](../website/deployment.md#metered-deepseek-pilot)
-are available for isolated testing. Tests use synthetic credits, a simulated
-Numes server and disposable receipt storage. Live usage validation is pending.
+**Live milestone · 27 December 2026 UTC · OakGate issued 10 Inference Credits and accepted 8 back.**
 
 [Visitor overview](../website/milestone-019.md) · [005 · Payment with Change](005-payment-with-change.md) · [018 · Funded Software Development](018-funded-software-development.md)
 
-A coding agent may send a dozen lines for review on one turn and a whole
-source file on the next. Can the provider charge for the amount of text
-processed while the buyer still pays with a prepaid token and keeps the change?
+## From OakGate to Clear402 and back
 
-## Preserve the existing offer
+The buyer used OakGate to issue a single Cashu token worth **10 Clear Brazil
+Inference Credits**. A test client authorized Clear402 to charge at most
+**4 credits** for a short answer about prepaid AI allowances. The request
+included synthetic conversation history so that the bill would reflect
+more than the final question.
 
-For fixed-price requests Clear402 quotes an integer price before inference. The hosted chat
-adapter returns answer text and discards the provider's usage counts.
-Settlement and recovery use the quoted price. Metering needs a distinct
-agreement about how the gateway will compute the charge after generation.
+The deployed [metered chat API](../website/api-reference/chat-completions.md#metered-inference)
+at `compute.safebox.dev` returned an HTTP 402 quote for
+`metered-numes-deepseek-1017`. The client saved the terms and payment
+details in an encrypted recovery journal before presenting the token.
+Clear402 called `numes-btc://deepseek/deepseek-v4.1-flash-1017` and returned
+the completed answer, usage receipt and change in one HTTP 200 response.
 
-Start with a separate, disabled-by-default offer for
-`numes-btc://deepseek/deepseek-v4.1-flash-1017` using Clear Brazil Inference
-Credits. Keep `inference-numes-deepseek-1017` at one credit per successful
-call. Numes bills the operator in BTC. The operator sets retail credit rates
-independently and bears any difference in cost.
+### How the quote became a charge
+
+The quote allowed up to 1,708 input tokens, including a 256-token safety
+allowance. At the agreed rates the four-credit cap left room for at most
+573 output tokens, below the route limit of 1,024. The gateway used those
+bounds for authorization and the provider's reported usage for settlement.
+
+| Live receipt | Model tokens | Inference Credits per million | Unrounded credits |
+| --- | ---: | ---: | ---: |
+| Input, including history | 1,204 | 1,000 | 1.204 |
+| Output | 78 | 4,000 | 0.312 |
+| **Total** | **1,282** | | **1.516** |
+
+Rounding the combined amount up once produced a **2-credit charge**.
+The replacement token held **10 − 2 = 8 credits**. Rounding each component
+separately would have overcharged the buyer by one credit.
+
+### Evidence of settlement
+
+| Check | Observed result |
+| --- | --- |
+| OakGate issuance | One matching outgoing token marked sent for 10 credits. |
+| Clear402 settlement | One DeepSeek dispatch matched the receipt. The recorded charge and merchant share were both 2 credits. The answer was saved with no pending answer. |
+| Change before redemption | The client checked the mint, unit, keyset, amount and fresh proofs. Clear Brazil reported the 8-credit change unspent. |
+| Return to OakGate | The buyer pasted the change into OakGate. Its fingerprint matched one completed redemption by the same wallet that issued the original token. No review remained open for that token. |
+| Mint after redemption | Clear Brazil reported both original proofs and the returned change proof spent. |
+
+The OakGate match establishes who accepted the change. A spent proof by
+itself cannot identify the recipient. The eight credits returned to the
+wallet through redemption. The replacement token cannot be spent again.
+No bearer tokens, wallet identifiers or private retry keys are included here.
+
+## Fixed and metered offers coexist
+
+Metering is opt-in and disabled by default on new installations. The pilot
+enabled it separately on Beelink. All 14 existing offers were unchanged,
+including `inference-numes-deepseek-1017` at one credit per successful
+call. Numes bills the operator in BTC. The operator sets the retail credit
+rates independently.
 
 | Pricing choice | What the buyer approves | Example |
 | --- | --- | --- |
 | Fixed per call | A known price for one completion | The three purchases in the Goose trial |
 | Fixed per service | A known price for a finished product | A World Brief |
-| Metered pilot | Input and output rates plus a maximum charge for this call | A code review with variable context |
+| Metered pilot | Input and output rates plus a maximum charge for this call | The OakGate round trip above |
 
-Limit the first trial to one Clear bearer token, zero mint fees, non-streaming
-text and a complete provider response. Leave Lightning, Cashu sats, QR
-checkout, prepaid packs, coding tools and existing client defaults unchanged.
+The pilot accepts one Clear bearer token with zero mint fees for a
+non-streaming text completion. Existing Lightning, Cashu sat, QR, prepaid
+pack and coding tool flows keep their own pricing.
 
-## A reproducible charge
+### Structured coding turns
 
-These are illustrative retail rates, independent of the live Numes tariff.
-A model token measures text. A Cashu token carries spendable value.
+A separate [metered coding offer](../website/api-reference/chat-completions.md#metered-coding-conversations)
+extends 019 to harnesses. Each tool request and each subsequent answer
+settles separately. The harness controls execution, tracks the remaining
+allowance and obtains a fresh quote for each new conversation state.
 
-| Component | Model tokens | Credits per million model tokens | Credit cost |
-| --- | ---: | ---: | ---: |
-| Input | 2,000 | 1,000 | 2 |
-| Output | 1,500 | 4,000 | 6 |
-| Total | 3,500 | | **8** |
+A direct Numes BTC check with synthetic data returned a DeepSeek tool call
+(320 input and 97 output tokens), then a final answer after a simulated
+tool result (379 input and 49 output). Combined upstream cost was about
+0.705 sats. Local tests exercised settlement and recovery with simulated
+credits. A funded Goose session on this route remains a separate trial.
 
-For this hypothetical call the buyer presents 100 credits and authorizes at
-most 10. The gateway settles 8 and returns 92 in a replacement token.
-The 10-credit ceiling is an instruction to the gateway. It is never an
-additional debit. The example assumes an output allowance of at least
-1,500 tokens and does not describe the running server's output limit.
+## Calculating a charge
 
 Use checked integer arithmetic with positive rates. Sum the two components
 before rounding up once to the next whole credit.
@@ -86,7 +117,7 @@ when comparing rates for short calls.
    cap. Reject before dispatch if no safe bound exists or no output fits.
    Disclose any reduced output limit before payment.
 4. **Measure.** Retain the provider's validated prompt and completion counts
-   alongside the complete answer. Require nonnegative integers within
+   alongside the complete answer. Require positive integers within
    bounds and check totals when supplied. Count cached input once within
    prompt usage. Exclude offers with ambiguous or unsupported billing
    categories. Never estimate a final bill from character counts.
@@ -117,18 +148,27 @@ tokens or put them in the model context.
 | Reply lost after settlement | Recover the saved answer, receipt and same change with the original key. Never buy another completion or issue change twice. |
 | Rates changed during recovery | Use the accepted terms. Reject reuse of the key with a different request or ceiling. |
 
-A gateway receiving 100 credits can see the entire token while a purchase
-is pending. A buyer who wants to expose only ten can prepare a ten-credit
-token before paying. That same eight-credit call would return two credits,
-with ninety still outside the gateway.
+The gateway temporarily handles the entire bearer token. The spending
+ceiling limits the agreed bill. A buyer who wants to expose only four
+credits can present a four-credit token and keep six outside the gateway.
+At the observed charge, that would return two credits in change.
 
-## Conditions for a pilot
+## What the tests covered
 
-- Verify that the selected Numes model returns consistent usage and honours
-  the output bound. Keep metering disabled until both checks pass.
-- Test fractional rounding, exact tender, change, one unit over the cap,
-  malformed counts, duplicate submissions and conflicting retries.
-- Interrupt before and after mint settlement. Recover once under the
-  original rates and reconcile the client balance with the receipt.
-- Run fixed-price discovery, payment, cancellation and recovery regressions.
-  Compare a consented trial receipt with upstream usage before wider rollout.
+The [pilot configuration](../website/deployment.md#metered-deepseek-pilot)
+was `CLEAR402_METERED_RATES=1000,4000,256`. Five direct Numes probes checked
+usage and output limits. Two deliberately truncated answers stopped at 16
+and 1,024 tokens respectively. Clear402 rejected both for settlement.
+Numes included reasoning tokens in completion usage, so visible text alone
+cannot reproduce the bill.
+
+Eighteen further probes covered short prompts, code, multilingual text
+and histories up to 6,000 characters. All reported input counts were below
+the UTF-8 content byte count, with at least 96 tokens of headroom before
+the additional 256-token allowance. Repeat these checks when the model,
+provider template or history limits change.
+
+The live purchase completed without interruption. Offline tests separately
+exercised exact payment, change, malformed usage, cancellation races and
+recovery under changed rates. The earlier 100-credit example with 8 charged
+and 92 returned was a simulated purchase.

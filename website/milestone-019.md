@@ -1,66 +1,61 @@
 # 019 — Metered Inference and Usage-Based Settlement
 
-**Could you pay for how much an AI reads and writes, while deciding in advance how much it can spend?**
+**OakGate sent 10 Inference Credits. One AI answer cost 2. The same wallet received 8 back.**
 
-When [Goose built Memory Match](milestone-018.md), asking to create an empty
-file cost one credit. Writing the entire game also cost one credit. That
-made the bill easy to follow. The two answers took very different amounts
-of work.
+A buyer asked DeepSeek V4.1 Flash 1017 to explain one advantage of giving
+a developer a prepaid AI allowance. The buyer set a **four-credit limit**
+for the answer and paid with a ten-credit token from OakGate.
 
-Metered pricing would give providers another way to sell AI services and
-buyers a way to put a ceiling on each request.
+Clear402 sent the question and a sample conversation to DeepSeek through
+Numes BTC. It returned the answer, an itemized receipt and a new token
+worth eight Clear Brazil Inference Credits. The buyer pasted that token
+into OakGate and accepted the change.
 
-!!! note "Opt-in pilot · Off by default"
-    Clear402 currently offers DeepSeek V4.1 Flash 1017 through Numes BTC
-    at **one Inference Credit per successful call**. The example below
-    illustrates a separate pricing option. These rates are hypothetical.
-    The [metered API](api-reference/chat-completions.md#metered-inference)
-    has been tested with simulated usage and payments. Live validation is pending.
+## Why did the answer cost two credits?
 
-## A code review with a ten-credit limit
+AI providers count small pieces of text called *tokens*. The model read
+the instructions, earlier conversation and question. It then generated an
+answer. Clear402 priced those two parts separately.
 
-Imagine you give a coding assistant 100 Inference Credits for a project.
-You ask it to review a file and tell it to spend **at most 10 credits**
-on this review. It checks the rates and how much of an answer will fit.
-
-AI providers measure text in small pieces called *tokens*. Input includes
-the file, your instructions and any conversation history sent with them.
-Output is what the model generates. A million tokens is the unit used to
-advertise the rate. You can buy a much smaller amount.
-
-| What the model does | Rate per million tokens | Your usage | Cost |
+| What DeepSeek did | Model tokens | Rate per million | Cost in credits |
 | --- | ---: | ---: | ---: |
-| Reads the request | 1,000 credits | 2,000 tokens | 2 credits |
-| Writes the review | 4,000 credits | 1,500 tokens | 6 credits |
-| **Total** | | | **8 credits** |
+| Read the input | 1,204 | 1,000 credits | 1.204 |
+| Generated the output | 78 | 4,000 credits | 0.312 |
+| **Total** | **1,282** | | **1.516** |
 
-The assistant sends its 100-credit payment token. Clear402 returns the
-review and a new payment token worth **92 credits**. The two unused
-credits from the ten-credit limit are already part of that 92.
+Clear402 added the two costs and rounded up once to **2 credits**.
+The four-credit limit was the most the buyer had agreed to pay.
+Subtracting the actual charge from the ten credits sent left **8 credits
+in change**.
 
-The receipt would show the counts and rates so you could check the bill.
-Clear402 would add the two costs and round up once to a whole credit.
-Even a very short successful answer would cost at least one credit.
+A model token measures usage. A payment token carries value. The buyer
+needed just one payment token for the entire request.
 
-## Who holds the money?
+## How do we know the change arrived?
 
-A payment token is digital cash. Whoever has it can spend it. A spending
-limit tells Clear402 how much it may charge, but the gateway still handles
-the entire token you send.
+Clear402 recorded one settled purchase. Clear Brazil confirmed the change
+was available to spend. After the buyer accepted it, OakGate matched the
+exact change token to one completed deposit in the original wallet.
+The buyer could use those eight credits again from OakGate.
 
-If you prefer to keep 90 credits out of reach, give the assistant only
-10 for the review. It would get 2 back. Either way you have 92 left.
+## When would you choose metered pricing?
 
-## When would you choose each price?
+When [Goose built Memory Match](milestone-018.md), each answer cost one
+credit, whether it created an empty file or wrote the game. That makes
+fixed pricing easy to budget.
 
-A fixed price makes it easy to budget for a daily briefing. Metering could
-suit a coding assistant that alternates between short questions and long
-reviews. A longer response could cost more, so compare the rates and set
-a limit before you agree.
+Metering lets the price vary with the work. A long conversation can make
+even a short question more expensive. Output can also include reasoning
+tokens beyond the words you see. Check the rates and set a ceiling before
+you approve a request.
 
-If a connection drops, the assistant needs to check the original purchase
-before spending again. Once payment is confirmed, it should be able to
-retrieve the same answer and change without a second charge.
+The same DeepSeek model remained available at one credit per successful
+fixed-price call. In this trial the metered choice cost one credit more.
 
-[Read the settlement design](https://github.com/trbouma/clear402/blob/main/docs/019-metered-inference-and-usage-based-settlement.md){ .md-button .md-button--primary }
-[See how payment with change works](milestone-005.md){ .md-button }
+!!! note "Choosing how much to send"
+    The gateway temporarily holds the whole payment token. To keep six
+    credits in your wallet, you could issue just four for this request.
+    At the same price, you would receive two back and still have eight.
+
+[Read the live test report](https://github.com/trbouma/clear402/blob/main/docs/019-metered-inference-and-usage-based-settlement.md){ .md-button .md-button--primary }
+[Explore the metered API](api-reference/chat-completions.md#metered-inference){ .md-button }

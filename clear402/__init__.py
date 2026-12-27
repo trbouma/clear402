@@ -188,6 +188,7 @@ def create_app(
     cashu_sats="",
     change_limits="",
     metered_rates="",
+    metered_coding_overhead="",
     change_secret=None,
     coding_source="",
     coding_max_tokens=coding.DEFAULT_MAX_TOKENS,
@@ -273,7 +274,12 @@ def create_app(
             )
 
     api_routes = routes | cash_routes
-    meter = metered.Pilot(metered_rates, api_routes, changes, database, change_secret) if metered_rates else None
+    if metered_coding_overhead and not metered_rates:
+        raise ValueError("Metered coding requires CLEAR402_METERED_RATES")
+    meter = (
+        metered.Pilot(metered_rates, api_routes, changes, database, change_secret, metered_coding_overhead)
+        if metered_rates else None
+    )
     if coding_source and (preview or paid_stub):
         raise ValueError("Coding requires a real inference backend")
     coding_pilot = (
@@ -355,7 +361,9 @@ def create_app(
     async def cancel_payment(request):
         # The original private key identifies a single Clear purchase. An
         # exact tender has no change quote, so bind the route and price instead.
-        metered_cancel = meter and list(request.query.items()) == [("route", meter.route)]
+        metered_cancel = meter and list(request.query.items()) in (
+            [("route", meter.route)], [("route", meter.coding_route)]
+        )
         policy = meter.policy if metered_cancel else select(request)
         offer = changes.get(policy)
         quotes = request.headers.getall(metered.QUOTE, [])
@@ -1128,6 +1136,7 @@ async def startup():
         cashu_sats=cashu_sats,
         change_limits=os.getenv("CLEAR402_CHANGE_LIMITS", ""),
         metered_rates=os.getenv("CLEAR402_METERED_RATES", ""),
+        metered_coding_overhead=os.getenv("CLEAR402_METERED_CODING_OVERHEAD", ""),
         change_secret=secret,
         daily_mix=os.getenv("CLEAR402_DAILY_MIX") == "1",
         briefing_gdelt=os.getenv("CLEAR402_BRIEFING_GDELT") == "1",

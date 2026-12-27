@@ -170,14 +170,19 @@ def parse(data):
 
 
 async def generate(model, payload, limit):
-    headers, _ = hosted.settings("openrouter")
-    body = dict(payload, model=model.removeprefix("openrouter://"), stream=False)
+    provider = hosted.provider_for(model)
+    require(provider in ("openrouter", "numes-btc"))
+    headers, provider_limit = hosted.settings(provider)
+    if provider == "numes-btc":
+        require(1 <= limit <= provider_limit)
+        await hosted.verify_btc_key(headers)
+    body = dict(payload, model=model.partition("://")[2], stream=False)
     requested_limit = body.pop("max_completion_tokens", body.get("max_tokens", limit))
     body["max_tokens"] = min(limit, requested_limit)
     async with (
         ClientSession(timeout=ClientTimeout(total=CODING_TIMEOUT_SECONDS)) as client,
         client.post(
-            hosted.APIS["openrouter"] + "/chat/completions",
+            hosted.APIS[provider] + "/chat/completions",
             headers=headers,
             json=body,
             allow_redirects=False,
@@ -189,6 +194,21 @@ async def generate(model, payload, limit):
             raise hosted.ProviderUnavailable("Provider busy or rate limited")
         require(response.status == 200)
         return await response.json()
+
+
+def capabilities(max_tokens):
+    return {
+        "version": 1,
+        "tools": True,
+        "stream": False,
+        "early_reply": False,
+        "max_messages": MAX_MESSAGES,
+        "max_tools": MAX_TOOLS,
+        "max_calls_per_message": MAX_CALLS,
+        "max_chars": MAX_CHARS,
+        "max_tokens": max_tokens,
+        "timeout_seconds": CODING_TIMEOUT_SECONDS,
+    }
 
 
 class Pilot:
@@ -210,18 +230,7 @@ class Pilot:
         self.model = routes[self.policy]
 
     def describe(self):
-        return {
-            "version": 1,
-            "tools": True,
-            "stream": False,
-            "early_reply": False,
-            "max_messages": MAX_MESSAGES,
-            "max_tools": MAX_TOOLS,
-            "max_calls_per_message": MAX_CALLS,
-            "max_chars": MAX_CHARS,
-            "max_tokens": self.max_tokens,
-            "timeout_seconds": CODING_TIMEOUT_SECONDS,
-        }
+        return capabilities(self.max_tokens)
 
     async def infer(self, message):
         payload = json.loads(message)

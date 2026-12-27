@@ -131,6 +131,10 @@ Numes BTC DeepSeek 1017 source above, its Clear Brazil Inference Credit
 identity, a durable receiver and change enabled for that source. Keep
 the fixed route and its change limit configured.
 
+The [live OakGate trial](milestone-019.md) used
+`CLEAR402_METERED_RATES=1000,4000,256` with a 1,024-token output ceiling.
+Revalidate the overhead for your model and conversation limits.
+
 For an isolated test, `CLEAR402_METERED_RATES=1000,4000,2000` means 1,000
 input credits per million, 4,000 output credits per million and 2,000
 tokens of prompt overhead. These are **fixture values**. Choose positive
@@ -141,6 +145,17 @@ exact model ID, consistent prompt and completion counts and respects
 `max_tokens`. Leave the setting empty if those conditions are uncertain.
 The pilot rejects responses outside the bound. A failed upstream call
 can still cost the operator BTC.
+
+For [metered coding](api-reference/chat-completions.md#metered-coding-conversations),
+leave `CLEAR402_METERED_CODING_OVERHEAD` blank until independently verified.
+Set it to a positive integer after checking tool schemas, system messages
+and long tool histories. The input bound counts one token per UTF-8 byte
+of the canonical coding payload excluding `max_charge`, plus this overhead.
+The text overhead alone does not establish a safe value. Coding uses the
+same metered rates and `CLEAR402_NUMES_BTC_MAX_TOKENS`. Check that proxy
+and client timeouts allow for the 180-second upstream wait on the new
+route. Test unpaid quotes before funding. Clearing just the coding setting
+stops new quotes while existing saved calls can recover with metering enabled.
 
 Enabling the feature creates an additive `metered_receipts` table in
 the existing SQLite receipt database. Back up the database, encrypted

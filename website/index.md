@@ -26,9 +26,9 @@ without provisioning API keys for 1,000 devices.
 
 ## 019 · Metered Inference and Usage-Based Settlement
 
-[What would a code review cost with a ten-credit limit?](milestone-019.md)
-Explore an opt-in alternative to fixed prices. Follow the input and output
-charges and see how the assistant keeps the change.
+[OakGate sent 10 Inference Credits and received 8 back.](milestone-019.md)
+See how Clear402 priced a live DeepSeek V4.1 Flash 1017 answer through
+Numes BTC and settled the two-credit bill under a four-credit limit.
 
 ## 018 · Funded Software Development
 

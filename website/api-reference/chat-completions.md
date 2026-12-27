@@ -19,7 +19,7 @@ Include prior turns in each request. The default is four previous exchanges with
 
 ## Metered inference
 
-**019 is an opt-in text-only pilot.** Check `GET /v1/models?operation=metered`
+**019 has separate opt-in text and [coding](#metered-coding-conversations) offers.** For text, check `GET /v1/models?operation=metered`
 for a `data` entry with `pricing` equal to `metered-v1` and the exact
 `route_id` below. An empty list or absent marker means unavailable.
 The regular catalogue and fixed-price route are unchanged.
@@ -54,7 +54,7 @@ Idempotency-Key: <64 lowercase hex digits>
 X-Clear402-Metered: <quote from the HTTP 402 body>
 ```
 
-Use only these payment headers. The pilot does not accept token lists,
+Use only these payment headers. The text route does not accept token lists,
 Bearer authorization, fixed change quotes, tools or streaming. The gateway
 receives the entire token. Send a smaller token to limit exposure.
 
@@ -71,7 +71,7 @@ charge = (weighted + 999999) // 1000000
 Require `charge == payment.charged`, `charge <= max_charge` and
 `payment.received == charge + payment.change`. Save and validate
 `payment.change_token` when change is positive. Exact payment omits it.
-See the [worked example](../milestone-019.md).
+See the [live OakGate receipt](../milestone-019.md) for a four-credit cap, two-credit charge and eight credits in change.
 
 If a response is lost, keep the funds reserved and repeat the same request
 and headers. Saved purchases can resume after quote expiry or repricing.
@@ -83,6 +83,48 @@ zero-charge cancellation with the matching binding releases the reservation.
 The binding is SHA-256 of Python's default `json.dumps` serialization of
 `["cancel-metered-v1", sha256_hex(key), sha256_hex(token), quote]` as UTF-8.
 A saved purchase must be recovered instead.
+
+### Metered coding conversations
+
+Check `GET /v1/models?operation=metered-coding`. Require a matching
+`data[]` offer with `pricing: metered-v1`, `coding.version: 1` and
+`coding.tools: true`. An empty list means no new coding quotes.
+Use the metered headers and receipt checks above for each turn.
+
+```http
+POST /v1/chat/completions?route=metered-numes-deepseek-1017-coding
+Content-Type: application/json
+
+{
+  "model": "numes-btc://deepseek/deepseek-v4.1-flash-1017",
+  "max_charge": 5,
+  "max_tokens": 512,
+  "messages": [
+    {"role":"system","content":"Inspect the scoring function before suggesting changes."},
+    {"role":"user","content":"Why does the score increase twice?"}
+  ],
+  "tools": [{"type":"function","function":{
+    "name":"read_score","description":"Read the scoring function",
+    "parameters":{"type":"object","properties":{}}
+  }}]
+}
+```
+
+The quote covers the whole conversation, including tool definitions and
+previous results. Check the offered output limit before paying. A large
+history can reduce it or cause `unsupported_budget` before payment.
+
+A `tool_calls` finish is a completed, billable turn. Verify settlement and
+save change first. The harness checks arguments and permissions before
+running any tool locally. Append the returned assistant message and one
+`tool` result per call with its matching `tool_call_id`. Request a fresh
+quote and use a new payment key for the next turn. Stop at the assignment
+budget. Clear402 never executes tools.
+
+For an interrupted turn, retry the original payment unchanged or use
+`/v1/payments/cancel?route=metered-numes-deepseek-1017-coding` with
+the cancellation procedure above. A timeout or malformed provider reply
+does not release funds.
 
 ## Coding conversations
 

@@ -1,0 +1,334 @@
+"""Exercise metered tool turns with a local BTC provider and disposable proofs."""
+
+import json
+import sqlite3
+from contextlib import closing
+from copy import deepcopy
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+import test_metered
+from aiohttp import web
+from aiohttp.test_utils import TestServer
+from test_coding import ASSISTANT, BODY, FOLLOW, RESULT, reply
+from test_metered import KEY, MODEL, token
+from test_metered import PATH as TEXT
+
+from clear402 import coding, hosted
+from clear402 import metered as m
+
+case = test_metered.case
+pytestmark = pytest.mark.asyncio
+PATH = "/v1/chat/completions?route=" + m.CODING_ROUTE
+CANCEL = "/v1/payments/cancel?route=" + m.CODING_ROUTE
+DISCOVERY = "/v1/models?operation=metered-coding"
+FIRST = dict(BODY, model=m.MODEL, max_charge=10)
+NEXT = dict(FOLLOW, model=m.MODEL, max_charge=7)
+
+
+def response(choice=None, i=320, o=97):
+    return {
+        "model": MODEL,
+        **deepcopy(choice or reply()),
+        "usage": {"prompt_tokens": i, "completion_tokens": o, "total_tokens": i + o},
+    }
+
+
+async def quote(c, body=FIRST, payment=None, key="a"):
+    r = await c.post(PATH, json=body)
+    assert r.status == 402 and r.headers["Cache-Control"] == "no-store"
+    q = await r.json()
+    return {KEY: key * 64, "X-Cashu": payment or token(10), m.QUOTE: q["quote"]}, q[
+        "terms"
+    ]
+
+
+def split(received, charged, secret):
+    return SimpleNamespace(
+        mint=m.MINT,
+        unit=m.UNIT,
+        keyset=m.KEYSET,
+        received=received,
+        charged=charged,
+        change=received - charged,
+        proof_event_id=secret,
+        change_token=token(received - charged, secret),
+    )
+
+
+async def test_discovery_and_fixed_text_isolation(case):
+    async with case.start() as c:
+        assert (await (await c.get(DISCOVERY)).json())["data"] == []
+        assert (await c.post(PATH, json=FIRST)).status == 400
+        text = await (await c.get("/v1/models?operation=metered")).json()
+        fixed = await (await c.get("/v1/models")).json()
+    async with case.start(coding_overhead="512") as c:
+        assert await (await c.get("/v1/models?operation=metered")).json() == text
+        assert await (await c.get("/v1/models")).json() == fixed
+        (offer,) = (await (await c.get(DISCOVERY)).json())["data"]
+        assert offer["route_id"] == m.CODING_ROUTE and offer["coding"]["tools"]
+        assert offer["prompt_overhead"] == 512 and offer["coding"]["max_tokens"] == 2048
+        assert (await c.post(TEXT, json=FIRST)).status == 400
+        h, t = await quote(c)
+        assert t["rate_version"] == offer["rate_version"]
+        assert t["input_bound"] == 512 + len(
+            coding.canonical(dict(BODY, model=m.MODEL)).encode()
+        )
+        assert t["max_tokens"] == min(
+            2048, (10000000 - 1000 * t["input_bound"]) // 4000
+        )
+        assert (await c.post(PATH, json=dict(FIRST, max_charge=1))).status == 400
+        assert (
+            await c.post(PATH, json=FIRST, headers={**h, "X-Clear402-Change": "bad"})
+        ).status == 400
+        for body in [
+            dict(FIRST, temperature=0),
+            dict(FIRST, max_tokens=16),
+            dict(FIRST, tool_choice="none"),
+            dict(FIRST, tools=[], tool_choice=None),
+            dict(FIRST, max_charge=9),
+        ]:
+            assert (await c.post(PATH, json=body, headers=h)).status in (400, 409)
+        changed = deepcopy(FIRST)
+        changed["tools"][0]["function"]["description"] = "Read a different file"
+        assert (await c.post(PATH, json=changed, headers=h)).status == 409
+        for invalid in [
+            dict(FIRST, stream=True),
+            dict(FIRST, model="openrouter://test"),
+            dict(NEXT, messages=NEXT["messages"][:-1]),
+            dict(
+                NEXT,
+                messages=NEXT["messages"][:-1] + [dict(RESULT, tool_call_id="wrong")],
+            ),
+        ]:
+            assert (await c.post(PATH, json=invalid)).status == 400
+    case.unspent.assert_not_awaited()
+    with pytest.raises(ValueError):
+        case.start(coding_overhead="0")
+    with pytest.raises(ValueError):
+        case.start("", coding_overhead="512")
+
+
+async def test_two_paid_turns_through_btc_adapter(case, monkeypatch):
+    requests = []
+
+    async def key(request):
+        assert request.headers["Authorization"] == "Bearer test-only"
+        return web.json_response(
+            {
+                "data": {
+                    "billing_currency": "BTC",
+                    "disabled": False,
+                    "is_management_key": False,
+                }
+            }
+        )
+
+    async def chat(request):
+        assert request.headers["Authorization"] == "Bearer test-only"
+        assert not {KEY, m.QUOTE, "X-Cashu"}.intersection(request.headers)
+        payload = await request.json()
+        requests.append(payload)
+        assert "max_charge" not in payload and "max_completion_tokens" not in payload
+        assert payload["model"] == MODEL and payload["tools"] == BODY["tools"]
+        assert payload["tool_choice"] == "auto" and payload["stream"] is False
+        if len(requests) == 1:
+            assert (
+                payload["messages"] == FIRST["messages"]
+                and payload["max_tokens"] == 512
+            )
+            data = response()
+            data["choices"][0]["message"]["reasoning"] = "private"
+            data["choices"][0]["message"]["tool_calls"][0]["index"] = 0
+            return web.json_response(data)
+        assert payload["messages"] == NEXT["messages"]
+        return web.json_response(
+            response(
+                reply({"role": "assistant", "content": "One point."}, "stop"), 1001, 100
+            )
+        )
+
+    server_app = web.Application()
+    server_app.router.add_get("/key", key)
+    server_app.router.add_post("/chat/completions", chat)
+    case.split.side_effect = [split(10, 1, "first"), split(9, 2, "second")]
+    async with TestServer(server_app) as server, case.start(coding_overhead="512") as c:
+        monkeypatch.setitem(
+            hosted.APIS, "numes-btc", str(server.make_url("/")).rstrip("/")
+        )
+        body = dict(FIRST, max_completion_tokens=512)
+        h, t = await quote(c, body)
+        r = await c.post(PATH, json=body, headers=h)
+        assert r.status == 200 and r.headers["Cache-Control"] == "no-store"
+        data = await r.json()
+        assert data["choices"][0]["message"] == ASSISTANT
+        assert (
+            data["choices"][0]["finish_reason"] == "tool_calls"
+            and data["metering"] == t
+        )
+        assert data["usage"]["total_tokens"] == 417 and data["payment"]["change"] == 9
+        h2, t2 = await quote(c, NEXT, data["payment"]["change_token"], "b")
+        altered = deepcopy(NEXT)
+        altered["messages"][-1]["content"] = "different"
+        assert (await c.post(PATH, json=altered, headers=h2)).status == 409
+        r = await c.post(PATH, json=NEXT, headers=h2)
+        assert r.status == 200
+        final = await r.json()
+        assert (
+            final["choices"][0]["finish_reason"] == "stop" and final["metering"] == t2
+        )
+        assert final["payment"]["charged"] == 2 and final["payment"]["change"] == 7
+    assert len(requests) == 2
+    case.infer.assert_not_awaited()
+
+
+async def test_tool_call_recovery_even_if_coding_paused(case, monkeypatch):
+    generate = AsyncMock(
+        return_value=response(reply(dict(ASSISTANT, reasoning_details=["private"])))
+    )
+    monkeypatch.setattr(coding, "generate", generate)
+    case.split.side_effect = TimeoutError
+    async with case.start(coding_overhead="512") as c:
+        h, t = await quote(c)
+        assert (await c.post(PATH, json=FIRST, headers=h)).status == 503
+        assert (await c.post(CANCEL, headers=h)).status == 409
+        with closing(sqlite3.connect(case.db)) as db:
+            saved = db.execute("select answer from pending_answers").fetchone()[0]
+            assert "private" not in saved and json.loads(saved)["message"] == ASSISTANT
+    case.split.side_effect = None
+    case.split.return_value = split(10, 1, "first")
+    async with case.start("2000,8000,300") as c:
+        assert (await c.post(PATH, json=FIRST)).status == 400
+        results = []
+        for _ in range(2):
+            r = await c.post(PATH, json=FIRST, headers=h)
+            assert r.status == 200
+            results.append(await r.json())
+        assert results[0] == results[1]
+        assert (
+            results[0]["metering"] == t
+            and results[0]["choices"][0]["message"] == ASSISTANT
+        )
+        assert (await c.post(PATH, json=NEXT, headers=h)).status == 409
+    generate.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "unknown",
+        "malformed",
+        "duplicate",
+        "disabled",
+        "usage",
+        "model",
+        "length",
+        "timeout",
+        "busy",
+    ],
+)
+async def test_fail_closed_and_cancel(case, monkeypatch, reason):
+    body = deepcopy(FIRST)
+    d = response()
+    call = d["choices"][0]["message"]["tool_calls"][0]
+    generate = AsyncMock(return_value=d)
+    if reason == "unknown":
+        call["function"]["name"] = "unlisted"
+    if reason == "malformed":
+        call["function"]["arguments"] = "[]"
+    if reason == "duplicate":
+        body = NEXT
+    if reason == "disabled":
+        body["tool_choice"] = "none"
+    if reason == "usage":
+        d["usage"]["total_tokens"] = 0
+    if reason == "model":
+        d["model"] = "other"
+    if reason == "length":
+        d["choices"][0]["finish_reason"] = "length"
+    if reason == "timeout":
+        generate.side_effect = TimeoutError
+    if reason == "busy":
+        generate.side_effect = hosted.ProviderUnavailable
+    monkeypatch.setattr(coding, "generate", generate)
+    async with case.start(coding_overhead="512") as c:
+        h, _ = await quote(c, body)
+        r = await c.post(PATH, json=body, headers=h)
+        assert r.status == (504 if reason == "timeout" else 502)
+        assert (await r.json())["error"]["code"] == {
+            "timeout": "coding_timeout",
+            "length": "coding_output_limit",
+            "busy": "provider_unavailable",
+        }.get(reason, "coding_invalid_response")
+        assert (await (await c.post(CANCEL, headers=h)).json())["charged"] == 0
+        assert (await c.post(PATH, json=body, headers=h)).status == 409
+    case.split.assert_not_awaited()
+    case.w.stage_pasted_clear_token.assert_not_awaited()
+
+
+async def test_exact_tool_turn_replay(case, monkeypatch):
+    generate = AsyncMock(return_value=response(i=1500, o=1400))
+    monkeypatch.setattr(coding, "generate", generate)
+    body = dict(FIRST, max_charge=8)
+    async with case.start(coding_overhead="512") as c:
+        h, _ = await quote(c, body, token(8))
+        for _ in range(2):
+            r = await c.post(PATH, json=body, headers=h)
+            assert r.status == 200
+            d = await r.json()
+            assert (
+                d["payment"]["change"] == 0 and d["choices"][0]["message"] == ASSISTANT
+            )
+    case.w.stage_pasted_clear_token.assert_awaited_once()
+    generate.assert_awaited_once()
+
+
+async def test_overbound_usage_never_settles(case, monkeypatch):
+    generate = AsyncMock(return_value=response(i=2000, o=1400))
+    monkeypatch.setattr(coding, "generate", generate)
+    body = dict(FIRST, max_charge=8)
+    async with case.start(coding_overhead="512") as c:
+        h, terms = await quote(c, body, token(8))
+        assert terms["input_bound"] < 2000
+        r = await c.post(PATH, json=body, headers=h)
+        assert r.status == 502
+        assert (await (await c.post(CANCEL, headers=h)).json())["charged"] == 0
+    case.w.stage_pasted_clear_token.assert_not_awaited()
+    case.split.assert_not_awaited()
+
+
+async def test_wrong_btc_key_stops_before_dispatch(case, monkeypatch):
+    async def key(request):
+        return web.json_response(
+            {
+                "data": {
+                    "billing_currency": "USD",
+                    "disabled": False,
+                    "is_management_key": False,
+                }
+            }
+        )
+
+    app = web.Application()
+    app.router.add_get("/key", key)
+    chat = AsyncMock()
+    app.router.add_post("/chat/completions", chat)
+    async with TestServer(app) as server, case.start(coding_overhead="512") as c:
+        monkeypatch.setitem(
+            hosted.APIS, "numes-btc", str(server.make_url("/")).rstrip("/")
+        )
+        h, _ = await quote(c)
+        assert (await c.post(PATH, json=FIRST, headers=h)).status == 502
+    chat.assert_not_called()
+    case.split.assert_not_awaited()
+
+
+async def test_coding_and_text_quotes_cannot_cross(case):
+    body = test_metered.BODY
+    async with case.start(coding_overhead="512") as c:
+        text, _ = await test_metered.tender(c)
+        structured, _ = await quote(c, body, token(100))
+        assert (await c.post(TEXT, json=body, headers=structured)).status == 409
+        assert (await c.post(PATH, json=body, headers=text)).status == 409
+    case.unspent.assert_not_awaited()
