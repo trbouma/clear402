@@ -263,6 +263,7 @@ For the existing DeepSeek Flash 1017 coding pilot, set both limits together.
 
 ```dotenv
 CLEAR402_METERED_CODING_RATES=1000000,1000000,100000
+CLEAR402_METERED_CODING_MAX_TOKENS=4096
 CLEAR402_INFERENCE_REFRESH_MAX=100000
 ```
 
@@ -275,8 +276,11 @@ Use a Goose build that accepts this rate pair. At these rates 842 prompt
 tokens plus 53 completion tokens cost 895 credits. A 10,000-credit token
 returns 9,105 in change. This example was tested with synthetic credits.
 The conservative quote counts serialized input bytes plus 256 for overhead.
-A 10,000-credit ceiling leaves room for 8,720 input bytes with 1,024 output
-tokens. Large tool lists and conversation histories can exceed that budget.
+A 10,000-credit ceiling leaves room for 5,648 input bytes with 4,096 output
+tokens. Larger inputs reduce the allowed output. The coding override accepts
+1,024 or 4,096 and defaults to the shared Numes BTC limit when blank.
+Other models and text routes retain their limits. Upgrade Goose before
+switching offers. Saved payments keep their original quoted limits.
 
 Finish outstanding quotes before repricing. Unaccepted quotes need a new
 challenge after a rate change. To roll back pricing, clear only

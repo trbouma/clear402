@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import json
+import os
 import re
 import sqlite3
 import time
@@ -183,10 +184,15 @@ def configure(
             i, o, tender = map(int, coding_rates.split(","))
             if not 2 <= tender <= MAX_INFERENCE_TENDER:
                 raise ValueError("Coding tender limit must be between 2 and 100000")
+        # Only the dedicated BTC coding pilot can override the shared text limit.
+        coding_limit = os.getenv("CLEAR402_METERED_CODING_MAX_TOKENS", "")
+        if coding_limit not in ("", "1024", "4096"):
+            raise ValueError("Expected metered coding output limit of 1024 or 4096")
         # Keep the paused route addressable for replay and cancellation.
         pilots[CODING_ROUTE] = replace(
             base,
             route=CODING_ROUTE,
+            limit=int(coding_limit or limit),
             structured=True,
             overhead=int(coding_overhead or 0),
             paused=not coding_overhead,
@@ -509,6 +515,10 @@ class Pilot:
             payload = messages if self.structured else {"messages": messages}
             return await coding.generate(
                 self.model, payload, limit, ollama_base=self.ollama_base
+            )
+        if self.route == CODING_ROUTE:
+            return await coding.generate(
+                self.model, messages, limit, btc_coding_limit=self.limit
             )
         if self.structured:
             return await coding.generate(self.model, messages, limit)

@@ -169,7 +169,7 @@ def parse(data):
     return data["model"], canonical(data), []
 
 
-async def generate(model, payload, limit, *, ollama_base=None):
+async def generate(model, payload, limit, *, ollama_base=None, btc_coding_limit=None):
     provider = hosted.provider_for(model)
     if provider == "ollama":
         require(bool(ollama_base))
@@ -178,6 +178,15 @@ async def generate(model, payload, limit, *, ollama_base=None):
         upstream = model
     else:
         headers, provider_limit = hosted.settings(provider)
+        if btc_coding_limit is not None:
+            require(
+                provider == "numes-btc"
+                and (
+                    btc_coding_limit == provider_limit
+                    or btc_coding_limit in (1024, 4096)
+                )
+            )
+            provider_limit = btc_coding_limit
         if provider in ("numes", "numes-btc"):
             require(1 <= limit <= provider_limit)
         if provider == "numes-btc":

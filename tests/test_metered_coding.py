@@ -110,7 +110,10 @@ async def test_discovery_and_fixed_text_isolation(case):
         case.start("", coding_overhead="512")
 
 
-async def test_two_paid_turns_through_btc_adapter(case, monkeypatch):
+@pytest.mark.parametrize("extended", [False, True])
+async def test_two_paid_turns_through_btc_adapter(case, monkeypatch, extended):
+    if extended:
+        monkeypatch.setenv("CLEAR402_METERED_CODING_MAX_TOKENS", "4096")
     requests = []
 
     async def key(request):
@@ -143,6 +146,9 @@ async def test_two_paid_turns_through_btc_adapter(case, monkeypatch):
             data["choices"][0]["message"]["tool_calls"][0]["index"] = 0
             return web.json_response(data)
         assert payload["messages"] == NEXT["messages"]
+        assert payload["max_tokens"] == t2["max_tokens"]
+        if extended:
+            assert payload["max_tokens"] == 4096
         return web.json_response(
             response(
                 reply({"role": "assistant", "content": "One point."}, "stop"), 1001, 100
@@ -153,7 +159,13 @@ async def test_two_paid_turns_through_btc_adapter(case, monkeypatch):
     server_app.router.add_get("/key", key)
     server_app.router.add_post("/chat/completions", chat)
     case.split.side_effect = [split(10, 1, "first"), split(9, 2, "second")]
-    async with TestServer(server_app) as server, case.start(coding_overhead="512") as c:
+    # Keep the legacy budget-limited reply and give the extended case
+    # enough output budget to exercise the full upstream limit.
+    rates = "1000,1000,1000" if extended else ""
+    async with (
+        TestServer(server_app) as server,
+        case.start(coding_overhead="512", coding_rates=rates) as c,
+    ):
         monkeypatch.setitem(
             hosted.APIS, "numes-btc", str(server.make_url("/")).rstrip("/")
         )
@@ -468,3 +480,38 @@ async def test_coding_one_credit_per_token_and_replay(case, monkeypatch, amount)
     generate.assert_awaited_once()
     # Replaying a receipt reopens the same idempotent wallet operation.
     assert len({call.args[1] for call in case.split.await_args_list}) == 1
+
+
+async def test_extended_coding_budget_and_recovery(case, monkeypatch):
+    from test_funding import token as notes
+
+    monkeypatch.setenv("CLEAR402_NUMES_BTC_MAX_TOKENS", "1024")
+    cfg = {"coding_overhead": "256", "coding_rates": "1000000,1000000,100000"}
+    body = dict(FIRST, max_charge=10000)
+    async with case.start(**cfg) as c:
+        text = await (await c.get("/v1/models?operation=metered")).json()
+        old, t = await quote(c, body, notes(80000, "initial"))
+        assert t["max_tokens"] == 1024
+    monkeypatch.setenv("CLEAR402_METERED_CODING_MAX_TOKENS", "4096")
+    generate = AsyncMock(return_value=response(i=842, o=3000))
+    monkeypatch.setattr(coding, "generate", generate)
+    case.split.return_value = split(80000, 3842, "fresh")
+    case.split.return_value.change_token = notes(76158, "fresh")
+    async with case.start(**cfg) as c:
+        assert await (await c.get("/v1/models?operation=metered")).json() == text
+        assert (await c.post(PATH, json=body, headers=old)).status == 409
+        h, t = await quote(c, body, notes(80000, "initial"))
+        assert t["output_limit"] == t["coding"]["max_tokens"] == t["max_tokens"] == 4096
+        assert t["max_charge"] == t["max_charge_limit"] == 10000
+        _, short = await quote(c, dict(body, max_charge=t["input_bound"] + 300))
+        assert short["max_tokens"] == 300
+        assert (await c.post(PATH, json=dict(body, max_charge=10001))).status == 400
+        result = await (await c.post(PATH, json=body, headers=h)).json()
+        assert result["payment"]["change"] == 76158
+    monkeypatch.delenv("CLEAR402_METERED_CODING_MAX_TOKENS")
+    async with case.start(**cfg) as c:
+        assert await (await c.post(PATH, json=body, headers=h)).json() == result
+    generate.assert_awaited_once()
+    monkeypatch.setenv("CLEAR402_METERED_CODING_MAX_TOKENS", "4097")
+    with pytest.raises(ValueError):
+        case.start(**cfg)
