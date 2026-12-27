@@ -132,6 +132,7 @@ def test_optional_numes_btc_rates(sheet):
     assert {p.route_id: routes[p] for p in added} == {
         "inference-numes-mistral-24b": "numes-btc://mistralai/mistral-small-24b-instruct-2501",
         "inference-numes-llama-8b": "numes-btc://meta-llama/llama-3.1-8b-instruct",
+        "inference-numes-deepseek-1017": "numes-btc://deepseek/deepseek-v4.1-flash-1017",
     }
     for p in added:
         assert p.price == 1 and p.lightning_sats is None

@@ -24,6 +24,12 @@ title: Clear402
 See how a neocloud could pre-sell 10,000 credits to one manufacturer
 without provisioning API keys for 1,000 devices.
 
+## 019 · Metered Inference and Usage-Based Settlement
+
+[What would a code review cost with a ten-credit limit?](milestone-019.md)
+Explore a proposed alternative to fixed prices. Follow the input and output
+charges and see how the assistant keeps the change.
+
 ## 018 · Funded Software Development
 
 [Goose built Memory Match for three Inference Credits.](milestone-018.md)

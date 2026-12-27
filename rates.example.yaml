@@ -32,6 +32,10 @@ rates:
   #   model: "meta-llama/llama-3.1-8b-instruct"
   #   lightning_sats: null
   #   prices: {inference: {price: 1, route_id: inference-numes-llama-8b}}
+  # - provider: numes-btc
+  #   model: "deepseek/deepseek-v4.1-flash-1017"
+  #   lightning_sats: null
+  #   prices: {inference: {price: 1, route_id: inference-numes-deepseek-1017}}
 
 # Trusted payment identities. The first priced credit sets the default.
 credits:

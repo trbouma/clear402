@@ -5,6 +5,8 @@ It accepts Lightning and Clear Mint Notes through a dedicated Safebox-Acorn
 receiving wallet. The Chat Completions API also supports opt-in
 [Cashu sat payments with change](website/api.md#cashu-sats-with-change). The gateway needs no mint secrets or treasury credentials.
 
+[019 · Metered Inference and Usage-Based Settlement](docs/019-metered-inference-and-usage-based-settlement.md) — [Follow a code review with a ten-credit limit](website/milestone-019.md). A proposal for optional input and output pricing with prepaid change.
+
 [018 · Funded Software Development](docs/018-funded-software-development.md) — [Goose built Memory Match for three Inference Credits](website/milestone-018.md). The live CLI test reconciled three paid model calls and seven credits in change.
 
 [017 · An Allowance for AI](docs/017-an-allowance-for-ai.md) — [A nephew builds his first game on a Mac mini](website/milestone-017.md). A family could give a compatible coding assistant a prepaid budget and top it up when needed.

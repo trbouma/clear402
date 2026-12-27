@@ -911,6 +911,7 @@ async def test_prepaid_token_retries_refill_and_exhaustion(tmp_path, mint_check,
         ("numes", "deepseek/deepseek-v4.1-flash:free"),
         ("numes-btc", "mistralai/mistral-small-24b-instruct-2501"),
         ("numes-btc", "meta-llama/llama-3.1-8b-instruct"),
+        ("numes-btc", "deepseek/deepseek-v4.1-flash-1017"),
     ],
 )
 async def test_hosted_paid_chat(route_file, tmp_path, monkeypatch, provider, model):
