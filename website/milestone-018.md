@@ -22,11 +22,9 @@ personal AI subscription or provider API key required.
 Goose used Mistral Small through OpenRouter at **one Clear Brazil Inference
 Credit per answer**. One assignment took three answers.
 
-| What Goose received | Paid | Credits left |
-| --- | ---: | ---: |
-| A request to create the empty game file | 1 | 9 |
-| The game code and instructions to write it to the file | 1 | 8 |
-| An explanation after the file was saved | 1 | **7** |
+[![Goose started with 10 Inference Credits. Clear402 returned 9 after the file request, 8 after the game code and 7 after the explanation.](assets/goose-memory-match.svg)](assets/goose-memory-match.svg)
+
+[Open the full-size Memory Match diagram](assets/goose-memory-match.svg)
 
 For the first answer, Goose handed Clear402 the ten-credit token and
 received nine credits in change. It used that change to buy the next

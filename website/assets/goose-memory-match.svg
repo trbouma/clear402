@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="620" viewBox="0 0 840 620" role="img" aria-labelledby="title desc">
+  <title id="title">Goose builds Memory Match with three Inference Credits</title>
+  <desc id="desc">Goose starts with ten credits from OakGate. Clear402 returns nine credits after the file request, eight after the game code and seven after the explanation. Each call costs one credit. Goose keeps the final seven.</desc>
+  <style>
+    text { font-family: Arial, Helvetica, sans-serif; font-weight: 700; font-size: 26px; fill: #112e58 }
+    .detail { font-weight: 400; font-size: 21px; fill: #405471 }
+    .amount { font-size: 46px; fill: #2259bd }
+    .change { fill: #007263 }
+    .step { fill: #2259bd; font-size: 20px }
+    .white { fill: white }
+    .mint { fill: #9aeadb }
+  </style>
+  <defs>
+    <g id="call">
+      <rect width="248" height="200" rx="16" fill="white" stroke="#cad9ee" stroke-width="1.5"/>
+      <path d="M107 124h35m-10-9 10 9-10 9" stroke="#3267d8" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+      <text x="65" y="177" class="detail">Sent</text>
+      <text x="185" y="177" class="detail change">Change</text>
+    </g>
+    <rect id="tile" width="24" height="24" rx="5" fill="#3267d8"/>
+    <g id="pair">
+      <rect width="24" height="24" rx="5" fill="#ffbf4e"/>
+      <path d="M12 4 19 12 12 20 5 12Z" fill="#123d49"/>
+    </g>
+    <g id="row">
+      <use href="#tile"/><use href="#tile" x="29"/><use href="#tile" x="58"/><use href="#tile" x="87"/>
+    </g>
+  </defs>
+  <rect width="840" height="620" rx="22" fill="#f3f7fe"/>
+  <rect x="24" y="24" width="792" height="108" rx="16" fill="white" stroke="#cad9ee" stroke-width="1.5"/>
+  <g transform="translate(51 55)">
+    <rect width="58" height="46" rx="8" fill="#112e58"/>
+    <path d="m12 13 10 10-10 10" stroke="#9aeadb" stroke-width="4" fill="none" stroke-linejoin="round"/>
+    <path d="M28 33h16" stroke="#ffbf4e" stroke-width="4"/>
+  </g>
+  <text x="132" y="72">Goose</text>
+  <text x="132" y="103" class="detail">Build Memory Match</text>
+  <text x="784" y="72" text-anchor="end" class="amount" style="font-size:30px">10 Inference Credits</text>
+  <text x="784" y="103" text-anchor="end" class="detail">Starting allowance from OakGate</text>
+  <g text-anchor="middle">
+    <text x="420" y="181" style="font-size:23px">Three calls to Clear402 · One credit each</text>
+    <g transform="translate(24 206)">
+      <use href="#call"/>
+      <text x="124" y="37" class="step">01</text>
+      <text x="124" y="73">Create the file</text>
+      <text x="65" y="140" class="amount">10</text>
+      <text x="185" y="140" class="amount change">9</text>
+    </g>
+    <g transform="translate(296 206)">
+      <use href="#call"/>
+      <text x="124" y="37" class="step">02</text>
+      <text x="124" y="73">Write the game</text>
+      <text x="65" y="140" class="amount">9</text>
+      <text x="185" y="140" class="amount change">8</text>
+    </g>
+    <g transform="translate(568 206)">
+      <use href="#call"/>
+      <text x="124" y="37" class="step">03</text>
+      <text x="124" y="73">Explain the game</text>
+      <text x="65" y="140" class="amount">8</text>
+      <text x="185" y="140" class="amount change">7</text>
+    </g>
+  </g>
+  <rect x="24" y="430" width="792" height="166" rx="16" fill="#123d49"/>
+  <g transform="translate(52 458)">
+    <use href="#row"/><use href="#row" y="29"/><use href="#row" y="58"/><use href="#row" y="87"/>
+    <use href="#pair" x="29" y="29"/><use href="#pair" x="87" y="58"/>
+  </g>
+  <text x="190" y="505" class="white" style="font-size:30px">Memory Match</text>
+  <text x="190" y="542" class="detail white">3 credits spent</text>
+  <path d="M449 466v94" stroke="#53808a" stroke-width="2"/>
+  <text x="483" y="505" class="mint" style="font-size:30px">7 credits in change</text>
+  <text x="483" y="542" class="detail white">Ready for the next task</text>
+</svg>

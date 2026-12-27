@@ -16,6 +16,10 @@ Goose used Mistral Small 3.2 24B through OpenRouter on Clear402's
 per model completion. The developer approved local tools and played the
 finished game in a browser.
 
+[![Goose started with 10 Inference Credits. Clear402 returned 9 after the file request, 8 after the game code and 7 after the explanation.](../website/assets/goose-memory-match.svg)](../website/assets/goose-memory-match.svg)
+
+[Open the full-size Memory Match diagram](../website/assets/goose-memory-match.svg)
+
 | Call | Model response | Credits presented | Charged | Change |
 | --- | --- | ---: | ---: | ---: |
 | 1 | Requested a shell command to create the empty file | 10 | 1 | 9 |
