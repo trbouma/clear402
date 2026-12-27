@@ -76,7 +76,9 @@ def case(tmp_path, monkeypatch):
     monkeypatch.setenv("CLEAR402_NUMES_BTC_MAX_TOKENS", "2048")
     monkeypatch.setattr(hosted, "metered_btc", infer)
 
-    def start(rates=RATES, policy=POLICY, limit=1000, *, coding_overhead=""):
+    def start(
+        rates=RATES, policy=POLICY, limit=1000, *, coding_overhead="", coding_rates=""
+    ):
         return TestClient(
             TestServer(
                 create_app(
@@ -90,6 +92,7 @@ def case(tmp_path, monkeypatch):
                     change_limits=f"{m.SOURCE}={limit}",
                     metered_rates=rates,
                     metered_coding_overhead=coding_overhead,
+                    metered_coding_rates=coding_rates,
                 )
             )
         )

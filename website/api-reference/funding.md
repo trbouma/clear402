@@ -152,7 +152,11 @@ workflow works independently of this option.
 Send JSON with `Content-Type: application/json`. Omit query parameters,
 `Authorization` and `X-Cashu`. The gateway selects the configured mint from the
 token and checks every proof against the approved credit. Each exchange
-accepts one ordinary cashuB token of up to 8,192 characters, 128 proofs and 1,000 credits. The fee is zero.
+accepts one ordinary cashuB token of up to 8,192 characters, 128 proofs and
+a default maximum of 1,000 credits. For refresh only, use the matching
+offer’s `max_refresh_amount` when present, otherwise use `max_amount`.
+The optional Inference Credit refresh limit can reach 10,000. QR funding,
+consolidation and splitting keep their existing limits. The fee is zero.
 The gateway and mint can see the tokens. Use an independently operated
 wallet for private, client-blinded exchanges.
 

@@ -110,6 +110,11 @@ Content-Type: application/json
 }
 ```
 
+The example uses the original rates. For the [100× coding experiment](../deployment.md#whole-credit-coding-experiment),
+inspect the advertised rates and tender limit first. The same example can
+use a 300-credit ceiling at 100× if you approve that amount. Verify that
+the funding gateway can refresh the expected change before paying.
+
 The quote covers the whole conversation, including tool definitions and
 previous results. Check the offered output limit before paying. A large
 history can reduce it or cause `unsupported_budget` before payment.

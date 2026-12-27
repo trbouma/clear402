@@ -189,6 +189,8 @@ def create_app(
     change_limits="",
     metered_rates="",
     metered_coding_overhead="",
+    metered_coding_rates="",
+    inference_refresh_max="",
     change_secret=None,
     coding_source="",
     coding_max_tokens=coding.DEFAULT_MAX_TOKENS,
@@ -274,10 +276,10 @@ def create_app(
             )
 
     api_routes = routes | cash_routes
-    if metered_coding_overhead and not metered_rates:
+    if (metered_coding_overhead or metered_coding_rates) and not metered_rates:
         raise ValueError("Metered coding requires CLEAR402_METERED_RATES")
     meter = (
-        metered.Pilot(metered_rates, api_routes, changes, database, change_secret, metered_coding_overhead)
+        metered.Pilot(metered_rates, api_routes, changes, database, change_secret, metered_coding_overhead, metered_coding_rates)
         if metered_rates else None
     )
     if coding_source and (preview or paid_stub):
@@ -961,7 +963,7 @@ def create_app(
             raise ValueError("Funding requires a live gateway")
         gateway = Gateway(
             funding_socket, database, cipher, routes,
-            setting=funding_routes, tokens=funding_tokens,
+            setting=funding_routes, tokens=funding_tokens, inference_refresh_max=inference_refresh_max,
         )
         funding_info = gateway.register(app)
 
@@ -1135,6 +1137,8 @@ async def startup():
         funding_tokens=os.getenv("CLEAR402_FUNDING_TOKENS") == "1",
         cashu_sats=cashu_sats,
         change_limits=os.getenv("CLEAR402_CHANGE_LIMITS", ""),
+        metered_coding_rates=os.getenv("CLEAR402_METERED_CODING_RATES", ""),
+        inference_refresh_max=os.getenv("CLEAR402_INFERENCE_REFRESH_MAX", ""),
         metered_rates=os.getenv("CLEAR402_METERED_RATES", ""),
         metered_coding_overhead=os.getenv("CLEAR402_METERED_CODING_OVERHEAD", ""),
         change_secret=secret,

@@ -332,3 +332,66 @@ async def test_coding_and_text_quotes_cannot_cross(case):
         assert (await c.post(TEXT, json=body, headers=structured)).status == 409
         assert (await c.post(PATH, json=body, headers=text)).status == 409
     case.unspent.assert_not_awaited()
+
+
+async def test_coding_100x_recovery_and_isolation(case, monkeypatch):
+    from test_funding import token as notes
+
+    config = {"coding_overhead": "256", "coding_rates": "100000,400000,10000"}
+    body = dict(FIRST, max_charge=1000)
+    generate = AsyncMock(return_value=response(i=842, o=53))
+    monkeypatch.setattr(coding, "generate", generate)
+    async with case.start(coding_overhead="256") as c:
+        catalogs = [
+            await (await c.get(path)).json()
+            for path in ["/v1/models", "/v1/models?operation=metered"]
+        ]
+        old, _ = await quote(c, body, notes(1000, "old"))
+    case.split.side_effect = TimeoutError
+    async with case.start(**config) as c:
+        assert catalogs == [
+            await (await c.get(path)).json()
+            for path in ["/v1/models", "/v1/models?operation=metered"]
+        ]
+        assert (await c.post(PATH, json=body, headers=old)).status == 409
+        assert (await c.post(PATH, json=dict(body, max_charge=10001))).status == 400
+        assert (await c.post(PATH, json=dict(body, max_charge=1))).status == 400
+        h, t = await quote(c, body, notes(10000, "full"), "b")
+        assert (
+            t["max_tender"] == 10000
+            and t["input_per_million"] == 100000
+            and t["output_per_million"] == 400000
+        )
+        assert (
+            await c.post(PATH, json=body, headers={**h, "X-Cashu": notes(10001, "bad")})
+        ).status == 409
+        assert (await c.post(PATH, json=body, headers=h)).status == 503
+        assert (await c.post(CANCEL, headers=h)).status == 409
+    case.split.side_effect = None
+    case.split.return_value = split(10000, 106, "fresh")
+    case.split.return_value.change_token = notes(9894, "fresh")
+    async with case.start(coding_overhead="256") as c:
+        for _ in range(2):
+            r = await c.post(PATH, json=body, headers=h)
+            assert r.status == 200
+            result = await r.json()
+            assert result["metering"] == t
+            assert (
+                result["payment"]["charged"] == 106
+                and result["payment"]["change"] == 9894
+            )
+            assert case.split.await_args.kwargs["max_tender"] == 10000
+    generate.assert_awaited_once()
+    async with case.start(**config) as c:
+        h, _ = await quote(c, dict(NEXT, max_charge=1000), notes(9894, "fresh"), "c")
+        generate.return_value = response(
+            reply({"role": "assistant", "content": "Fixed."}, "stop"), i=909, o=43
+        )
+        case.split.return_value = split(9894, 109, "final")
+        case.split.return_value.change_token = notes(9785, "final")
+        r = await c.post(PATH, json=dict(NEXT, max_charge=1000), headers=h)
+        assert r.status == 200
+        assert (await r.json())["payment"]["change"] == 9785
+    for bad in ("0,1,10000", "1,2,10001", "100000,400000"):
+        with pytest.raises(ValueError):
+            case.start(coding_overhead="256", coding_rates=bad)

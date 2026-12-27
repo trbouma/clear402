@@ -151,10 +151,10 @@ leave `CLEAR402_METERED_CODING_OVERHEAD` blank until independently verified.
 Set it to a positive integer after checking tool schemas, system messages
 and long tool histories. The input bound counts one token per UTF-8 byte
 of the canonical coding payload excluding `max_charge`, plus this overhead.
-The text overhead alone does not establish a safe value. Coding uses the
+The text overhead alone does not establish a safe value. By default, coding uses the
 same metered rates and `CLEAR402_NUMES_BTC_MAX_TOKENS`. Check that proxy
 and client timeouts allow for the 180-second upstream wait on the new
-route. Test unpaid quotes before funding. Clearing just the coding setting
+route. Test unpaid quotes before funding. Clearing both coding settings
 stops new quotes while existing saved calls can recover with metering enabled.
 
 Enabling the feature creates an additive `metered_receipts` table in
@@ -164,6 +164,30 @@ Keep the pilot enabled through the recovery window before switching off.
 Disabling hides the offer and pauses metered recovery. Restore the same
 receiver, database, journal and source to resume. Accepted calls retain
 their original rates, limits and usage when the configured rates change.
+
+### Whole-credit coding experiment
+
+Keep the existing text settings and the verified 256-token coding overhead.
+The optional example below prices metered coding at 100 times the original
+rates. The three numbers set input credits per million, output credits per
+million and the maximum tender. They leave fixed-price and text offers intact.
+
+```dotenv
+CLEAR402_METERED_CODING_RATES=100000,400000,10000
+CLEAR402_INFERENCE_REFRESH_MAX=10000
+```
+
+Enable the Inference Credit refresh route first. Check its `max_refresh_amount`
+in `/info` and the coding offer in `/v1/models?operation=metered-coding`
+before funding. A 10,000-credit tender can have a smaller per-call ceiling.
+The [Goose receipts](milestone-019.md) would cost 106 and 109 credits under
+these rates. This is a calculation using previous usage.
+
+Finish outstanding quotes before repricing. Unaccepted quotes need a new
+challenge after a rate change. To roll back pricing, clear only
+`CLEAR402_METERED_CODING_RATES`. Keep the larger refresh limit while
+large tokens or interrupted refreshes still need it. Lowering the tender
+limit can prevent spending a large remaining token on a new request.
 
 ## Check the model
 

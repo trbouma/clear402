@@ -352,12 +352,16 @@ class Backend:
         verified(len(by_id) == len(ys))
         return {"states": [{"Y": y, "state": by_id[y]} for y in ys]}
 
+    @property
+    def refresh_limit(self):
+        return self.gateway.inference_refresh_max if self.dest.terms == TERMS else MAX
+
     async def exchange(self, operation, data, retry):
         split = operation == "split"
         require(set(data) == ({"token", "amount"} if split else {"token"}))
         require(isinstance(data["token"], str))
         total, seen = inspect(data["token"], self.dest.credit)
-        require(1 <= total <= MAX)
+        require(1 <= total <= (MAX if split else self.refresh_limit))
         if split:
             require(type(data["amount"]) is int and 0 < data["amount"] < total)
 
@@ -410,7 +414,24 @@ class Backend:
 
 
 class Gateway:
-    def __init__(self, socket, database, cipher, routes, *, setting="", tokens=False):
+    def __init__(
+        self,
+        socket,
+        database,
+        cipher,
+        routes,
+        *,
+        setting="",
+        tokens=False,
+        inference_refresh_max="",
+    ):
+        if inference_refresh_max and not re.fullmatch(
+            r"[1-9][0-9]{3}|10000", inference_refresh_max
+        ):
+            raise ValueError(
+                "Expected Inference Credit refresh maximum from 1000 to 10000"
+            )
+        self.inference_refresh_max = int(inference_refresh_max or MAX)
         if str(database) == ":memory:" or cipher is None:
             raise ValueError("Funding requires durable encrypted storage")
         legacy = Destination(CREDIT, socket, RECEIVER, RELAY)
@@ -619,6 +640,8 @@ class Gateway:
                 offer.update(receiver=dest.receiver, relay=dest.relay)
             if self.tokens:
                 offer.update(TOKEN_PATHS, recovery_seconds=RECOVERY_SECONDS, max_ys=128)
+                if backend.refresh_limit > MAX:
+                    offer["max_refresh_amount"] = backend.refresh_limit
             offers.append(offer)
             if (
                 dest.terms == TERMS

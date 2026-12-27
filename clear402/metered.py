@@ -105,7 +105,16 @@ class Pilot:
     route = ROUTE
     coding_route = CODING_ROUTE
 
-    def __init__(self, config, routes, changes, database, secret, coding_overhead=""):
+    def __init__(
+        self,
+        config,
+        routes,
+        changes,
+        database,
+        secret,
+        coding_overhead="",
+        coding_rates="",
+    ):
         if coding_overhead and not re.fullmatch(r"[1-9][0-9]{0,5}", coding_overhead):
             raise ValueError("Expected positive verified metered coding overhead")
         self.coding_overhead = int(coding_overhead or 0)
@@ -127,6 +136,17 @@ class Pilot:
                 "Metering requires the DeepSeek 1017 Inference Credit change route"
             )
         self.offer = changes[p]
+        self.coding_rates = (self.input_rate, self.output_rate, self.offer.limit)
+        if coding_rates:
+            if not self.coding_overhead or not re.fullmatch(
+                r"[1-9][0-9]{0,8},[1-9][0-9]{0,8},[1-9][0-9]{0,4}", coding_rates
+            ):
+                raise ValueError(
+                    "Expected coding input rate, output rate and tender limit"
+                )
+            self.coding_rates = tuple(map(int, coding_rates.split(",")))
+            if not 2 <= self.coding_rates[2] <= 10_000:
+                raise ValueError("Coding tender limit must be between 2 and 10000")
         self.key = secret.encode()
         self.database = database
         _, self.limit = hosted.settings("numes-btc")
@@ -160,6 +180,9 @@ class Pilot:
                 raise ValueError("Metered coding disabled")
             terms.update(
                 route_id=CODING_ROUTE,
+                input_per_million=self.coding_rates[0],
+                output_per_million=self.coding_rates[1],
+                max_tender=self.coding_rates[2],
                 coding=coding.capabilities(self.limit),
                 prompt_overhead=self.coding_overhead,
             )
@@ -180,11 +203,16 @@ class Pilot:
             )
         else:
             bound = self.overhead + sum(len(m["content"].encode()) for m in messages)
-        available = (cap * SCALE - self.input_rate * bound) // self.output_rate
+        offer = self.describe(structured=structured)
+        if cap > offer["max_tender"]:
+            raise ValueError("Tender limit exceeded")
+        available = (cap * SCALE - offer["input_per_million"] * bound) // offer[
+            "output_per_million"
+        ]
         if available < 1:
             raise ValueError
         return dict(
-            self.describe(structured=structured),
+            offer,
             max_charge=cap,
             expires_at=expiry,
             input_bound=bound,
@@ -250,8 +278,6 @@ class Pilot:
                 return error(400, "unsupported_coding")
             try:
                 terms = self.terms(messages, cap, int(time.time()) + 300)
-                if cap > self.offer.limit:
-                    raise ValueError
             except ValueError:
                 return error(400, "unsupported_budget")
             return web.json_response(
@@ -339,7 +365,7 @@ class Pilot:
         try:
             terms = self.terms(messages, cap, expiry)
             if (
-                amount > self.offer.limit
+                amount > terms["max_tender"]
                 or expiry <= time.time()
                 or not hmac.compare_digest(quote, self.quote(terms))
             ):

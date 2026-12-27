@@ -143,7 +143,7 @@ async def case(tmp_path):
             if s.inputs and data != s.inputs[0]:
                 return web.Response(status=409)
             s.inputs.append(data)
-            obj = {**f.TERMS, "amount": 75}
+            obj = {**f.TERMS, "amount": getattr(s, "refresh_amount", 75)}
             if "amount" in data:
                 n = data["amount"]
                 obj.update(
@@ -155,7 +155,7 @@ async def case(tmp_path):
                 obj.update(
                     unit=credit.unit,
                     keyset_id=credit.keyset,
-                    token=token(75, "fresh", credit=credit),
+                    token=token(obj["amount"], "fresh", credit=credit),
                 )
             s.exchange = obj.copy()
             obj.update(extra="private", **getattr(s, "bad", {}))
@@ -192,7 +192,7 @@ async def case(tmp_path):
 
         s.path = path
 
-        def start(enabled=True, *, tokens=False, extra="", policies=()):
+        def start(enabled=True, *, tokens=False, extra="", policies=(), refresh_max=""):
             routes = {f.CREDIT: "gemma3:1b"}
             routes.update({p: "gemma3:1b" for p in policies})
             return TestClient(
@@ -207,6 +207,7 @@ async def case(tmp_path):
                         funding_tokens=tokens,
                         routes=routes,
                         funding_routes=extra,
+                        inference_refresh_max=refresh_max,
                     )
                 )
             )
@@ -796,3 +797,23 @@ async def test_receiver_drift_blocks_pending_claim(multi):
     async with multi.multi() as c:
         assert (await c.get(QUOTE + "/" + multi.ref, headers=AUTH_HEADER)).status == 502
     assert multi.other_calls == [f.QUOTE]
+
+
+async def test_large_inference_change_refresh_only(case):
+    case.refresh_amount = 10000
+    async with case.start(tokens=True, refresh_max="10000") as c:
+        cap = (await (await c.get("/info")).json())["funding"]
+        assert cap["max_amount"] == 1000 and cap["max_refresh_amount"] == 10000
+        for path, data in [
+            (REFRESH, {"token": token(10001, "large")}),
+            (SPLIT, {"token": token(10000, "input"), "amount": 1}),
+            (QUOTE, dict(BODY, amount=1001)),
+        ]:
+            assert (await c.post(path, json=data, headers=CREATE)).status == 400
+        assert not case.called
+        for _ in range(2):
+            r = await c.post(
+                REFRESH, json={"token": token(10000, "input")}, headers=CREATE
+            )
+            assert r.status == 200 and (await r.json())["amount"] == 10000
+    assert case.keys == [CREATE[KEY]] * 2
