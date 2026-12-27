@@ -1,13 +1,97 @@
 # 019 — Metered Inference and Usage-Based Settlement
 
-**Live milestone · 27 December 2026 UTC · Goose spent 4 of 7 Inference Credits on a coding assignment. OakGate separately issued 10 credits and accepted 8 back.**
+**Live milestone · 27 December 2026 UTC · Goose spent 8,343 of 10,000 Inference Credits improving Memory Match at 100× coding rates.**
 
 [Visitor overview](../website/milestone-019.md) · [005 · Payment with Change](005-payment-with-change.md) · [018 · Funded Software Development](018-funded-software-development.md)
+
+## The 100× coding experiment
+
+**How much of an agent’s allowance goes toward carrying the conversation forward?**
+We gave Goose a fresh 10,000 Clear Brazil Inference Credits to repair and
+extend the [existing Memory Match game](018-funded-software-development.md).
+The three credits left from the earlier scoring exercise stayed separate.
+
+Goose used DeepSeek V4.1 Flash 1017 through Numes BTC on
+`metered-numes-deepseek-1017-coding`. The operator changed only the
+[metered coding rates](../website/deployment.md#whole-credit-coding-experiment).
+Input rose from 1,000 to **100,000 credits per million tokens** and output
+from 4,000 to **400,000**. The maximum tender and change refresh limit
+rose to 10,000 credits. Fixed-price calls and metered text kept their rates.
+
+The finer scale makes small usage differences visible in whole credits.
+At these rates, 10 more input tokens add one credit to an otherwise
+identical call. Output carries four times the weight. Each call rounds
+up once after combining both components. Multiplying an earlier rounded
+bill by 100 would also multiply its rounding error.
+
+### Reconstructing the allowance
+
+| Stage | Credits charged | Available after stage |
+| --- | ---: | ---: |
+| Fresh allowance | 0 | 10,000 |
+| Repair gameplay in eight settled turns | 4,559 | 5,441 |
+| HTTP 502, same-request recovery attempt and verified cancellation | 0 | 5,441 |
+| Add the personal-best display, storage reader and animation | 3,577 | 1,864 |
+| Next turn stopped locally before payment | 0 | 1,864 |
+| Fresh, tool-free request for the remaining scoring logic | 207 | 1,657 |
+| **Total** | **8,343** | **1,657** |
+
+The last column shows spendable balances after reconciliation. During
+the 502 incident Goose reserved the entire 5,441-credit token until
+cancellation was verified. The original failure cause remains unknown.
+The later context refusal created no reservation and required no recovery.
+
+### Why a smaller request fit
+
+The configured per-turn ceiling was 3,000 credits. Goose takes the lower
+of that ceiling and the available balance. With 1,864 credits left, the
+next request had to fit within 1,864. The pilot estimates input using
+the compact request size in UTF-8 bytes plus 256. At the experimental
+rates, the bound plus four units per allowed output token must fit within
+18,640 units. The accumulated history and tool definitions left no room
+for output. This check cannot tell us what the rejected call would have cost.
+
+The saved file already contained most of the feature. A fresh request
+described the existing functions, the score format and the tiebreaker.
+It asked only for the missing JavaScript, with no tools and a **600-credit
+ceiling**. Goose received a snippet using 813 input and 313 output tokens.
+
+```text
+charge = ceil((813 × 100,000 + 313 × 400,000) / 1,000,000)
+       = ceil(206.5) = 207 credits
+change = 1,864 − 207 = 1,657 credits
+```
+
+We applied the snippet locally, connected the score display on startup,
+handled unavailable storage and fixed a stale card selection after a
+mismatch. Six simulated games passed. The **personal-best feature cost
+3,784 credits** across both stages. The 207-credit call covered only the
+last model response. Local integration and testing consumed no further
+Clear402 credits. The browser animation was not visually verified.
+
+### What this means for funded agents
+
+The last successful turn before the context refusal used 5,042 input
+tokens and 237 output tokens, costing 599 credits. The fresh turn produced
+more output for 207 credits. The requests did different work, so this
+comparison illustrates the effect of input size without establishing
+a savings percentage.
+
+- **Budget for the next turn.** Tool descriptions, file contents and prior
+  results can be billed again each time the harness sends them. Estimate
+  the next request before adding another large tool result.
+- **Keep progress outside the conversation.** Save edits and a short
+  handoff with the remaining task, constraints and relevant function
+  names. Start fresh only after reconciling any reserved payment.
+- **Measure completed work.** Track total settled credits, failed turns,
+  local effort and remaining allowance per assignment. The 100× scale
+  improves pricing resolution. Establishing a sustainable rate still
+  requires upstream costs and a value per credit.
 
 ## Goose fixed a scoring bug for four credits
 
 On 27 December 2026 UTC, the [Goose fork](https://github.com/trbouma/goose/commit/782804aacfa5e941cf68a67dc1504ca30526c525)
-started with **7 Inference Credits** left from [Memory Match](018-funded-software-development.md).
+used the original rates and started with **7 Inference Credits** left from [Memory Match](018-funded-software-development.md).
 It selected `metered-numes-deepseek-1017-coding` on Clear402 for
 `numes-btc://deepseek/deepseek-v4.1-flash-1017`. Numes billed the gateway
 operator in BTC. Goose paid in Clear Brazil Inference Credits.
@@ -143,7 +227,7 @@ change = tender - charge
 ```
 
 A successful call with positive usage costs at least one credit. For example,
-500 input and 125 output tokens cost exactly one credit together. Rounding
+at the original rates, 500 input and 125 output tokens cost exactly one credit together. Rounding
 the components separately would double that bill. Disclose this granularity
 when comparing rates for short calls.
 
@@ -159,7 +243,7 @@ change or remainder carries into the next turn.
 
 ### Repricing the Goose receipts
 
-The bold row shows the live trial. The other rows apply hypothetical rates
+The bold row shows the original scoring trial. The other rows apply alternative rates
 to the same recorded usage, without calling the model again.
 
 | Input rate per million tokens | Output rate per million tokens | Edit | Confirmation | Total credits |
@@ -168,8 +252,13 @@ to the same recorded usage, without calling the model again.
 | 750 | 3,000 | 1 | 1 | 2 |
 | **1,000** | **4,000** | **2** | **2** | **4** |
 | 2,000 | 8,000 | 3 | 3 | 6 |
+| 100,000 | 400,000 | 106 | 109 | 215 |
 
-Two different rate sheets produce the same two-credit bill. At the trial
+At the 100× rates, the original scoring fix would have cost **215 credits**
+for the same usage. Multiplying the rounded four-credit bill by 100 would
+give 400. The difference shows how much rounding matters on small calls.
+
+The first two rate sheets produce the same two-credit bill. At the trial
 rates, both responses just crossed the one-credit threshold. These two
 receipts show where rounding matters, but cannot establish a sustainable
 price. The comparison holds usage constant. A higher rate can also make

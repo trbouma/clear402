@@ -26,11 +26,10 @@ without provisioning API keys for 1,000 devices.
 
 ## 019 · Metered Inference and Usage-Based Settlement
 
-[Goose fixed a scoring bug for four Inference Credits.](milestone-019.md)
-Follow two DeepSeek calls through Numes BTC and see why a smaller tool
-set helped Goose finish with three credits left. A separate
-[OakGate trial](milestone-019.md#oakgate-sent-ten-credits-and-received-eight-back)
-shows how a buyer received eight credits back.
+[Why did Goose stop with 1,864 credits left?](milestone-019.md)
+Follow a 10,000-credit allowance through the Memory Match repairs and
+a new personal-best feature. See how a fresh conversation helped finish
+the job for another 207 credits at the experimental 100× coding rates.
 
 ## 018 · Funded Software Development
 

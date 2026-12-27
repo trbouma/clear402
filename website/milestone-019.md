@@ -1,9 +1,62 @@
 # 019 — Metered Inference and Usage-Based Settlement
 
+## When the conversation costs more than the answer
+
+Goose had **1,864 Inference Credits left** and one small job to finish.
+It had already added a personal-best display to Memory Match. It still
+needed to save a win and break ties by time. Why did Goose stop when
+there was money left?
+
+Every time an agent asks a model for help, it can send the instructions,
+earlier exchanges, code and descriptions of its tools again. The model
+charges for reading that material as well as writing the answer. Goose
+estimated that the conversation had grown too large for the remaining
+allowance. **It stopped before sending payment.**
+
+We started a fresh conversation with DeepSeek V4.1 Flash 1017 through
+Numes BTC. We described the functions already in the game and asked for
+just the missing scoring logic. No tools or old conversation were needed.
+We set a limit of 600 credits. **The answer cost 207.**
+
+| What the 10,000-credit allowance bought | Spent | Left |
+| --- | ---: | ---: |
+| Repair the game so players could reveal cards, match pairs and restart | 4,559 | 5,441 |
+| Build the personal-best display and most of the feature | 3,577 | 1,864 |
+| Get the remaining scoring logic in a fresh conversation | 207 | **1,657** |
+
+We applied the code locally, connected the display and fixed a problem
+with selecting a card again after a mismatch. Six simulated games passed.
+The personal-best feature used **3,784 credits** in total. The full
+exercise used **8,343 credits**.
+
+### What did changing the rates reveal?
+
+We multiplied the coding rates by 100 to make small differences in usage
+visible while keeping every payment in whole credits. At the experimental
+rates, 1,000 input tokens cost 100 credits and 1,000 output tokens cost
+400 credits. A model token is a small piece of text the model processes.
+
+| DeepSeek turn | Input tokens | Output tokens | Credits charged |
+| --- | ---: | ---: | ---: |
+| Last successful turn in the long conversation | 5,042 | 237 | 599 |
+| Focused request in a fresh conversation | 813 | 313 | 207 |
+
+The second answer was longer and cost less. The two requests did different
+jobs, so we cannot put an exact price on the savings from starting fresh.
+The practical lesson is simple. **Save the work and carry forward only
+what the next step needs.**
+
+An earlier service error during the repairs required a different response.
+Goose kept the payment reserved until verified cancellation released all
+5,441 remaining credits. If a payment is pending, resolve it before
+starting a new conversation.
+
+[See the experiment settings](deployment.md#whole-credit-coding-experiment)
+
 ## Goose fixed a scoring bug for four credits
 
 [Goose had seven credits left after building Memory Match](milestone-018.md).
-Could it use that change to fix a bug in a separate coding exercise?
+In this earlier test at the original rates, could it use that change to fix a bug in a separate coding exercise?
 
 The scoring function gave players two extra points for every miss.
 Three matched pairs and two misses earned **34 points instead of 26**.
@@ -41,7 +94,7 @@ A buyer can count whole credits when funding an agent and when checking
 the change. Providers can adjust how much reading and writing each credit
 buys by changing the rates for input and output tokens.
 
-Here is what the same two Goose responses would cost at different rates.
+Here is what the two scoring-bug responses would cost at different rates.
 The **bold row** is the actual bill. The other rows are estimates using
 the recorded token counts.
 
@@ -51,6 +104,11 @@ the recorded token counts.
 | 750 | 3,000 | 1 | 1 | 2 |
 | **1,000** | **4,000** | **2** | **2** | **4** |
 | 2,000 | 8,000 | 3 | 3 | 6 |
+| 100,000 | 400,000 | 106 | 109 | 215 |
+
+At the 100× rates, the original scoring fix would have cost **215 credits**
+for the same usage. Multiplying the rounded four-credit bill by 100 would
+give 400. The difference shows how much rounding matters on small calls.
 
 The two lowest rates give the same bill for this small fix. A longer
 assignment could show a difference. To find a useful price, a provider
