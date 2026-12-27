@@ -5,7 +5,7 @@ It accepts Lightning and Clear Mint Notes through a dedicated Safebox-Acorn
 receiving wallet. The Chat Completions API also supports opt-in
 [Cashu sat payments with change](website/api.md#cashu-sats-with-change). The gateway needs no mint secrets or treasury credentials.
 
-[019 · Metered Inference and Usage-Based Settlement](docs/019-metered-inference-and-usage-based-settlement.md) — [Follow 10 Inference Credits from OakGate and 8 back](website/milestone-019.md). Clear402 settled a live DeepSeek V4.1 Flash 1017 request through Numes BTC for 2 credits under a 4-credit ceiling.
+[019 · Metered Inference and Usage-Based Settlement](docs/019-metered-inference-and-usage-based-settlement.md) — [Goose fixed a scoring bug for 4 of its 7 Inference Credits](website/milestone-019.md) using DeepSeek V4.1 Flash 1017 through Numes BTC. A separate OakGate purchase cost 2 credits and returned 8 in change.
 
 [018 · Funded Software Development](docs/018-funded-software-development.md) — [Goose built Memory Match for three Inference Credits](website/milestone-018.md). The live CLI test reconciled three paid model calls and seven credits in change.
 

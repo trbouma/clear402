@@ -1,8 +1,41 @@
 # 019 — Metered Inference and Usage-Based Settlement
 
-**OakGate sent 10 Inference Credits. One AI answer cost 2. The same wallet received 8 back.**
+## Goose fixed a scoring bug for four credits
 
-A buyer asked DeepSeek V4.1 Flash 1017 to explain one advantage of giving
+[Goose had seven credits left after building Memory Match](milestone-018.md).
+Could it use that change to fix a bug in a separate coding exercise?
+
+The scoring function gave players two extra points for every miss.
+Three matched pairs and two misses earned **34 points instead of 26**.
+Goose asked DeepSeek V4.1 Flash 1017 through Numes BTC to correct the
+calculation and keep scores from falling below zero.
+
+| What happened | Inference Credits spent | Credits left |
+| --- | ---: | ---: |
+| Goose started with its remaining allowance | 0 | 7 |
+| DeepSeek requested an edit and Goose applied it locally | 2 | 5 |
+| Goose sent back the result and DeepSeek confirmed the fix | 2 | 3 |
+
+**All three scoring tests passed**, including the case where penalties
+would have pushed the score below zero. Clear402 recorded two settled
+responses. Goose showed three credits ready for the next assignment.
+
+### Why the choice of tools mattered
+
+The first attempt included descriptions of the full developer toolkit.
+That made the request too large for the seven-credit allowance. Goose
+stopped before sending payment. Giving it just one tool to edit the
+scoring line let it finish the job with the same allowance.
+
+Each response cost just over one credit before rounding. Clear402 rounded
+each bill up to two credits, so the assignment cost four. The local edit
+and test run carried no extra charge.
+
+[Explore metered coding conversations](api-reference/chat-completions.md#metered-coding-conversations)
+
+## OakGate sent ten credits and received eight back
+
+In a separate trial, a buyer asked DeepSeek V4.1 Flash 1017 to explain one advantage of giving
 a developer a prepaid AI allowance. The buyer set a **four-credit limit**
 for the answer and paid with a ten-credit token from OakGate.
 
@@ -11,7 +44,7 @@ Numes BTC. It returned the answer, an itemized receipt and a new token
 worth eight Clear Brazil Inference Credits. The buyer pasted that token
 into OakGate and accepted the change.
 
-## Why did the answer cost two credits?
+### Why did the answer cost two credits?
 
 AI providers count small pieces of text called *tokens*. The model read
 the instructions, earlier conversation and question. It then generated an
@@ -31,7 +64,7 @@ in change**.
 A model token measures usage. A payment token carries value. The buyer
 needed just one payment token for the entire request.
 
-## How do we know the change arrived?
+### How do we know the change arrived?
 
 Clear402 recorded one settled purchase. Clear Brazil confirmed the change
 was available to spend. After the buyer accepted it, OakGate matched the
@@ -50,11 +83,11 @@ tokens beyond the words you see. Check the rates and set a ceiling before
 you approve a request.
 
 The same DeepSeek model remained available at one credit per successful
-fixed-price call. In this trial the metered choice cost one credit more.
+fixed-price chat call. In the OakGate example, the metered answer cost one credit more. Goose used a separate coding offer that supports tool calls.
 
 !!! note "Choosing how much to send"
     The gateway temporarily holds the whole payment token. To keep six
-    credits in your wallet, you could issue just four for this request.
+    credits in your wallet, you could issue just four for the OakGate request.
     At the same price, you would receive two back and still have eight.
 
 [Read the live test report](https://github.com/trbouma/clear402/blob/main/docs/019-metered-inference-and-usage-based-settlement.md){ .md-button .md-button--primary }

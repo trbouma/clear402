@@ -1,8 +1,57 @@
 # 019 — Metered Inference and Usage-Based Settlement
 
-**Live milestone · 27 December 2026 UTC · OakGate issued 10 Inference Credits and accepted 8 back.**
+**Live milestone · 27 December 2026 UTC · Goose spent 4 of 7 Inference Credits on a coding assignment. OakGate separately issued 10 credits and accepted 8 back.**
 
 [Visitor overview](../website/milestone-019.md) · [005 · Payment with Change](005-payment-with-change.md) · [018 · Funded Software Development](018-funded-software-development.md)
+
+## Goose fixed a scoring bug for four credits
+
+On 27 December 2026 UTC, the [Goose fork](https://github.com/trbouma/goose/commit/782804aacfa5e941cf68a67dc1504ca30526c525)
+started with **7 Inference Credits** left from [Memory Match](018-funded-software-development.md).
+It selected `metered-numes-deepseek-1017-coding` on Clear402 for
+`numes-btc://deepseek/deepseek-v4.1-flash-1017`. Numes billed the gateway
+operator in BTC. Goose paid in Clear Brazil Inference Credits.
+
+The exercise used a separate JavaScript scoring function. It added two
+points for each miss. DeepSeek requested an edit, Goose ran the local tool,
+and DeepSeek received the result in the next turn. The corrected line was
+`return Math.max(0, pairs * 10 - misses * 2);`. Running `node test.js`
+locally confirmed **3 of 3 tests passed**, up from 1 of 3. The test run
+required no further inference.
+
+### Two quotes, two settlements
+
+| UTC | Response | Cap | Input bound | Input tokens | Output tokens | Unrounded credits | Charged | Balance |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 02:14:47 | Edit tool call | 7 | 3,166 | 842 | 53 | 1.054 | 2 | 5 |
+| 02:15:20 | Confirmation | 5 | 3,471 | 909 | 43 | 1.081 | 2 | 3 |
+
+At 1,000 credits per million input tokens and 4,000 per million output
+tokens, Clear402 rounded up **once per response**. The two receipts
+account for 1,751 input and 96 output tokens. The charges total **4 credits**.
+Rounding the combined 2.135 credits just once would yield 3, but the
+gateway settled each turn independently. The local edit itself carried no
+separate fee.
+
+Goose used the first turn’s change to fund the second. Both Clear402
+records showed a saved result with no pending answer. The Goose journal
+reported **3 credits available** and the second receipt’s usage and charge.
+
+### Tool selection affects affordability
+
+The full developer toolkit exceeded the seven-credit ceiling before Goose
+submitted a token. The balance stayed at seven. Restricting the session to
+one tool that could edit the scoring line reduced the request enough to fit.
+The first quote included the tool schema. The second also included the
+tool call and result.
+
+The coding pilot used `CLEAR402_METERED_CODING_OVERHEAD=256` in addition
+to the byte length of the compact UTF-8 coding payload excluding
+`max_charge`. Twelve synthetic coding probes preceded activation. The
+largest observed excess of input tokens over payload bytes was 34. This
+sample supports the pilot setting and should be repeated when the model
+or tool format changes. The bound determines whether a turn fits the
+allowance. Reported usage determines the charge.
 
 ## From OakGate to Clear402 and back
 
@@ -61,9 +110,9 @@ rates independently.
 
 | Pricing choice | What the buyer approves | Example |
 | --- | --- | --- |
-| Fixed per call | A known price for one completion | The three purchases in the Goose trial |
+| Fixed per call | A known price for one completion | The three Memory Match purchases in 018 |
 | Fixed per service | A known price for a finished product | A World Brief |
-| Metered pilot | Input and output rates plus a maximum charge for this call | The OakGate round trip above |
+| Metered pilot | Input and output rates plus a maximum charge for this call | The Goose coding assignment and OakGate round trip |
 
 The pilot accepts one Clear bearer token with zero mint fees for a
 non-streaming text completion. Existing Lightning, Cashu sat, QR, prepaid
@@ -80,7 +129,7 @@ A direct Numes BTC check with synthetic data returned a DeepSeek tool call
 (320 input and 97 output tokens), then a final answer after a simulated
 tool result (379 input and 49 output). Combined upstream cost was about
 0.705 sats. Local tests exercised settlement and recovery with simulated
-credits. A funded Goose session on this route remains a separate trial.
+credits. The live Goose assignment above used a real local edit tool.
 
 ## Calculating a charge
 
@@ -168,7 +217,7 @@ the UTF-8 content byte count, with at least 96 tokens of headroom before
 the additional 256-token allowance. Repeat these checks when the model,
 provider template or history limits change.
 
-The live purchase completed without interruption. Offline tests separately
+The OakGate purchase completed without interruption. Offline tests separately
 exercised exact payment, change, malformed usage, cancellation races and
 recovery under changed rates. The earlier 100-credit example with 8 charged
 and 92 returned was a simulated purchase.

@@ -26,9 +26,11 @@ without provisioning API keys for 1,000 devices.
 
 ## 019 · Metered Inference and Usage-Based Settlement
 
-[OakGate sent 10 Inference Credits and received 8 back.](milestone-019.md)
-See how Clear402 priced a live DeepSeek V4.1 Flash 1017 answer through
-Numes BTC and settled the two-credit bill under a four-credit limit.
+[Goose fixed a scoring bug for four Inference Credits.](milestone-019.md)
+Follow two DeepSeek calls through Numes BTC and see why a smaller tool
+set helped Goose finish with three credits left. A separate
+[OakGate trial](milestone-019.md#oakgate-sent-ten-credits-and-received-eight-back)
+shows how a buyer received eight credits back.
 
 ## 018 · Funded Software Development
 
