@@ -394,7 +394,7 @@ code that ignores them can permit old retries.
 
 ## Pass-through coding
 
-For `metered-numes-deepseek-1017-coding` only, send the following header
+For an enabled DeepSeek or Qwen coding pilot, send the following header
 on both the unpaid quote and the paid request, including retries.
 
 ```http
@@ -408,7 +408,7 @@ different mode means the client must stop before sending a token.
 
 Clear402 skips the input cost estimate. The output allowance is the
 lower of the client’s requested limit and the advertised coding limit.
-This dedicated DeepSeek route accepts either output parameter up to 16,384.
+Each dedicated coding route accepts either output parameter up to 16,384.
 At the one-credit rate, 16,384 output tokens alone exceed the 10,000-credit
 per-call ceiling. Only pass-through can quote the full output in that case.
 The operator covers any excess. The separate 65,536-character validation
@@ -422,6 +422,17 @@ With a ceiling of 10,000 credits and a rate of one credit per token,
 9,800 input and 2,000 output tokens cost the buyer 10,000 credits.
 An 80,000-credit tender returns 70,000. A lower ceiling remains binding.
 A failed request still requires recovery or verified cancellation.
+
+### Qwen3 Coder 480B
+
+Select `openrouter://qwen/qwen3-coder` from the metered coding catalog.
+Use `route=metered-openrouter-qwen3-coder` on both
+`/v1/chat/completions` and `/v1/payments/cancel`. Preserve that route,
+the exact request, mode, original quote and retry key for recovery.
+The rate is one Inference Credit per reported input or output token,
+including cached input. The gateway accepts up to 262,144 compact request
+characters within 384 KiB. Omit DeepSeek's `clear402_context` field.
+Check the unpaid quote before sending funds. Pass-through is optional.
 
 ### Optional DeepSeek tool continuity
 
@@ -439,7 +450,7 @@ inference. Clients cannot supply raw reasoning. A completed text answer,
 missing reasoning or more than 96 KiB of reasoning yields no continuation.
 The 65,536-character response limit applies before encrypted metadata.
 
-On failed DeepSeek coding turns, inspect `X-Clear402-Failure` and the
+On failed DeepSeek or Qwen coding turns, inspect `X-Clear402-Failure` and the
 optional headers `X-Clear402-Coding-Limit`, `X-Clear402-Coding-Input`,
 `X-Clear402-Coding-Output` and `X-Clear402-Coding-Finish`. The limit is
 the effective output allowance. Token counts come from the provider when

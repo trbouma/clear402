@@ -77,7 +77,13 @@ def case(tmp_path, monkeypatch):
     monkeypatch.setattr(hosted, "metered_btc", infer)
 
     def start(
-        rates=RATES, policy=POLICY, limit=1000, *, coding_overhead="", coding_rates=""
+        rates=RATES,
+        policy=POLICY,
+        limit=1000,
+        *,
+        coding_overhead="",
+        coding_rates="",
+        metered_sheet=(),
     ):
         return TestClient(
             TestServer(
@@ -91,6 +97,7 @@ def case(tmp_path, monkeypatch):
                     change_secret="test",
                     change_limits=f"{m.SOURCE}={limit}",
                     metered_rates=rates,
+                    metered_sheet=metered_sheet,
                     metered_coding_overhead=coding_overhead,
                     metered_coding_rates=coding_rates,
                 )

@@ -157,7 +157,7 @@ metered:
 
 For **Inference Credits** instead, use `source: inference-mistral` if
 that named Mistral route is configured with change. Give each additional
-offer a unique route ID. The source determines the model, provider, mint,
+offer a unique route ID. For ordinary rows the source determines the model, provider, mint,
 unit and full keyset. Changing the metered rate leaves the source's
 fixed price and existing QR, prepaid, Lightning and packaged services intact.
 
@@ -196,6 +196,44 @@ fixed price and existing QR, prepaid, Lightning and packaged services intact.
   while allowing saved receipts, interrupted settlement and cancellation.
   Keep the original route ID, model, operation, credit identity, receiver
   and change configuration available throughout recovery.
+
+## Qwen3 Coder 480B through OpenRouter
+
+This optional coding profile uses Clear Brazil Inference Credits. Append this
+entry to the existing `metered` list. Omit it to leave the pilot off.
+Use a named change-enabled Inference Credit source already on your server.
+
+```yaml
+metered:
+  - source: inference-mistral
+    route_id: metered-openrouter-qwen3-coder
+    model: openrouter://qwen/qwen3-coder
+    operation: coding
+    input_per_token: 1
+    output_per_token: 1
+    prompt_overhead: 256
+    output_limit: 16384
+    max_tender: 100000
+    pass_through: false
+```
+
+This profile is an exception to the ordinary row limits. The source supplies
+the mint, unit, keyset and change journal. Qwen has a separate coding offer
+and uses the server's `CLEAR402_OPENROUTER_API_KEY`. The source keeps its
+existing model, pricing and tender limit. Qwen has no fixed-price fallback.
+
+Keep Inference Credit refresh available up to 100,000 credits. Allow 384 KiB
+on the chat endpoint and include the Qwen route in any coding timeout map.
+Check the unpaid offer and validate the 256-token overhead and provider
+usage before accepting live payments. A turn with 3,578 input and 4,256
+output tokens costs 7,834 credits. A 62,294-credit tender returns 54,460.
+
+The operator can enable `pass_through: true` to allow callers to request
+a full 16,384-token reply even when their ceiling is lower. The operator
+covers any excess, including for callers who choose very small ceilings.
+The maximum charge stays at 10,000 credits per call. To stop new purchases
+while retaining replay and cancellation, leave the row in place with
+`paused: true` and retain the journal, credentials and settlement secret.
 
 ## Metered DeepSeek pilot
 

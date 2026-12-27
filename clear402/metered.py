@@ -20,6 +20,8 @@ from .settlement import fingerprint
 SOURCE = "inference-numes-deepseek-1017"
 ROUTE = "metered-numes-deepseek-1017"
 CODING_ROUTE = ROUTE + "-coding"
+QWEN_ROUTE = "metered-openrouter-qwen3-coder"
+QWEN_MODEL = "openrouter://qwen/qwen3-coder"
 MODEL = "numes-btc://deepseek/deepseek-v4.1-flash-1017"
 UNIT = "cmu-008057f10479383f"
 MINT = "https://brazil-mint.safebox.dev"
@@ -248,6 +250,15 @@ def configure(
         "output_limit",
     }
     for row in rows:
+        # The Qwen coding offer borrows only the source credit and change
+        # journal. It does not publish a fixed-price chat route.
+        qwen = isinstance(row, dict) and row.get("model") == QWEN_MODEL
+        if qwen:
+            row = row.copy()
+            row.pop("model")
+            passthrough = row.pop("pass_through", False)
+            if type(passthrough) is not bool:
+                raise ValueError("Expected a boolean Qwen pass-through flag")
         # Normalize whole-credit shorthand before hashing or saving the offer.
         per_token = {"input_per_token", "output_per_token"}
         if isinstance(row, dict) and per_token.intersection(row):
@@ -287,6 +298,20 @@ def configure(
         if row["operation"] not in ("chat", "coding"):
             raise ValueError("Expected chat or coding metered operation")
         model = routes[p]
+        if qwen:
+            if (
+                route != QWEN_ROUTE
+                or row["operation"] != "coding"
+                or (p.mint, p.unit, p.keyset) != (MINT, UNIT, KEYSET)
+                or row["input_per_million"] != SCALE
+                or row["output_per_million"] != SCALE
+                or row["prompt_overhead"] != 256
+                or row["output_limit"] != 16384
+                or row.get("max_tender") != MAX_INFERENCE_TENDER
+                or "response_model" in row
+            ):
+                raise ValueError("Invalid Qwen Inference Credit coding profile")
+            model = QWEN_MODEL
         provider = hosted.provider_for(model)
         response_model = row.get("response_model")
         if "response_model" in row and (
@@ -298,7 +323,7 @@ def configure(
         if type(paused) is not bool:
             raise ValueError("Expected a boolean metered pause flag")
         structured = row["operation"] == "coding"
-        maximum = 8192
+        maximum = 16384 if qwen else 8192
         if provider != "ollama":
             provider_limit = hosted.settings(provider)[1]
             if not structured or provider != "openrouter":
@@ -309,14 +334,23 @@ def configure(
             ("output_per_million", row["output_per_million"], 999_999_999),
             ("prompt_overhead", row["prompt_overhead"], 999_999),
             ("output_limit", row["output_limit"], maximum),
-            ("max_tender", tender, min(changes[p].limit, 10_000)),
+            (
+                "max_tender",
+                tender,
+                MAX_INFERENCE_TENDER if qwen else min(changes[p].limit, 10_000),
+            ),
         ]:
             if type(value) is not int or not 1 <= value <= upper:
                 raise ValueError(f"Invalid metered {name} for {route}")
         pilots[route] = Pilot(
             route=route,
             policy=p,
-            offer=changes[p],
+            offer=change.Offer.build(p, model, tender, changes[p].journal)
+            if qwen
+            else changes[p],
+            qwen=qwen,
+            extended=qwen,
+            allow_passthrough=passthrough if qwen else False,
             database=database,
             key=secret.encode(),
             friendly_name=names.get(p) or p.unit,
@@ -358,10 +392,15 @@ class Pilot:
     paused: bool = False
     allow_passthrough: bool = False
     extended: bool = False
+    qwen: bool = False
+
+    @property
+    def dedicated_coding(self):
+        return self.route == CODING_ROUTE or self.qwen
 
     @property
     def context_bytes(self):
-        return coding.EXTENDED_BYTES if self.route == CODING_ROUTE else None
+        return coding.EXTENDED_BYTES if self.dedicated_coding else None
 
     @property
     def model(self):
@@ -387,7 +426,7 @@ class Pilot:
             "output_limit": self.limit,
         }
         # Preserve signed terms for existing offers and saved purchases.
-        if self.route == CODING_ROUTE and self.tender_limit > MAX_CODING_CHARGE:
+        if self.dedicated_coding and self.tender_limit > MAX_CODING_CHARGE:
             terms["max_charge_limit"] = MAX_CODING_CHARGE
         if self.structured:
             terms["coding"] = coding.capabilities(self.limit)
@@ -395,7 +434,7 @@ class Pilot:
                 terms["coding"].update(
                     max_chars=coding.EXTENDED_CHARS,
                     max_bytes=coding.EXTENDED_BYTES,
-                    sealed_tool_context=True,
+                    sealed_tool_context=not self.qwen,
                 )
         if self.response_model:
             terms["response_model"] = self.response_model
@@ -428,9 +467,7 @@ class Pilot:
                     raise ValueError
                 continuation.restore(messages, self.key)
         if passthrough:
-            if not (
-                self.allow_passthrough and self.route == CODING_ROUTE and structured
-            ):
+            if not (self.allow_passthrough and self.dedicated_coding and structured):
                 raise ValueError("Pass-through unavailable")
             return dict(terms, metering_mode=PASS, max_tokens=limit)
         if structured:
@@ -488,7 +525,7 @@ class Pilot:
         ):
             return error(400, "invalid_metered_request")
         modes = request.headers.getall(MODE_HEADER, [])
-        if modes and (modes != [PASS] or route != CODING_ROUTE):
+        if modes and (modes != [PASS] or not self.dedicated_coding):
             return error(400, "unsupported_metering_mode")
         passthrough = bool(modes)
         cap = data.pop("max_charge", None)
@@ -497,15 +534,17 @@ class Pilot:
                 # Accept saved requests even after a rollback to a smaller offer.
                 request_limit = (
                     max(coding.DEEPSEEK_OUTPUT_LIMITS)
-                    if route == CODING_ROUTE
+                    if self.dedicated_coding
                     else 8192
                 )
                 model, canonical, _ = coding.parse(
                     data,
                     request_limit=request_limit,
-                    extended=route == CODING_ROUTE
+                    extended=self.dedicated_coding
                     and (self.extended or QUOTE in request.headers),
                 )
+                if self.qwen and "clear402_context" in data:
+                    raise ValueError
                 messages = json.loads(canonical)
             else:
                 model, message, history = completions.parse_chat(data, history_turns)
@@ -660,9 +699,7 @@ class Pilot:
             limit = terms["max_tokens"]
 
             def failure_response(status, code):
-                details = (
-                    diagnostic(body, limit) if self.route == CODING_ROUTE else None
-                )
+                details = diagnostic(body, limit) if self.dedicated_coding else None
                 return error(status, code, details)
 
             try:
