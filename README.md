@@ -7,6 +7,8 @@ receiving wallet. The Chat Completions API also supports opt-in
 
 **Prepaid intelligence in Goose.** The Clear402 provider holds a Cashu bearer token in place of a provider API key. It pays for each answer, verifies settlement and saves any change for the next turn. Goose keeps its usual planning and tool loop. The same payment pattern works for [fixed and metered offers](website/deployment.md#metered-rate-sheet).
 
+[021 · Clear402 as a Reference Implementation for Inference Providers](docs/021-clear402-as-a-reference-implementation-for-inference-providers.md) — [How the pilot sells prepaid intelligence](website/milestone-021.md) using local models, dollar-funded inference and bitcoin-funded inference.
+
 [020 · Economic Awareness in Funded Agent Harnesses](docs/020-economic-awareness-in-funded-agent-harnesses.md) — [What can an agent afford, and what should it do next?](website/milestone-020.md) Give the agent a token. Let it do its work. Give it back the change. The API-first goal is the simplicity of an API key with immediate economic feedback. Economic awareness is optional. In standard mode, Goose used Mistral Small through OpenRouter to generate a Bitcoin savings calculator for one Inference Credit.
 
 [019 · Metered Inference and Usage-Based Settlement](docs/019-metered-inference-and-usage-based-settlement.md) — [Goose fixed a scoring bug for 4 of its 7 Inference Credits](website/milestone-019.md) using DeepSeek V4.1 Flash 1017 through Numes BTC. A separate OakGate purchase cost 2 credits and returned 8 in change.

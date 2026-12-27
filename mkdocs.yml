@@ -47,6 +47,7 @@ nav:
       - HTTP API and retries: api.md
   - Policy briefs:
       - From one account to none: policy-briefs/accountless-inference.md
+  - "021 · Clear402 as a Reference Implementation for Inference Providers": milestone-021.md
   - "020 · Economic Awareness in Funded Agent Harnesses": milestone-020.md
   - "019 · Metered Inference and Usage-Based Settlement": milestone-019.md
   - "018 · Funded Software Development": milestone-018.md

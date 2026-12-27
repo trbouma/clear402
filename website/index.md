@@ -24,6 +24,17 @@ title: Clear402
 See how a neocloud could pre-sell 10,000 credits to one manufacturer
 without provisioning API keys for 1,000 devices.
 
+## 021 · Clear402 as a Reference Implementation for Inference Providers
+
+[What does it take to sell one answer?](milestone-021.md) See how we
+supply SmartThing, Taskwell and Goose using local hardware, OpenRouter
+and Numes, and why the credits a customer spends differ from the cost
+of supplying the answer.
+
+[See how Goose built a Bitcoin Savings Dashboard](milestone-021.md#three-calls-to-build-a-bitcoin-savings-dashboard)
+with Qwen3 Coder through OpenRouter for **16,361 Inference Credits** across
+three calls.
+
 ## 020 · Economic Awareness in Funded Agent Harnesses
 
 **Give the agent a token. Let it do its work. Give it back the change.**

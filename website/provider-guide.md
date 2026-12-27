@@ -20,6 +20,8 @@ without creating 1,000 accounts or putting a reusable API key in firmware.
 
 [Read the provider integration plan](https://github.com/trbouma/clear402/blob/main/docs/014-provider-integration.md){ .md-button .md-button--primary }
 
+[Inside the working Clear402 pilot](milestone-021.md) · Follow a real purchase from allowance to change.
+
 ## What do you gain over provisioning API keys?
 
 An API account can already be prepaid. The extra benefit is that your
