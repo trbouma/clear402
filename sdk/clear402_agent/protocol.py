@@ -240,11 +240,10 @@ def preflight(policy, body, amount, *, proof_count=0):
             terms.get("operation") == "decisions"
             and terms["version"] == 1
             and terms["backend"]
-            == (
-                "numes-structured"
-                if policy.model == "numes://deepseek/deepseek-v4.1-flash:free"
-                else "ollama-structured"
-            )
+            == {
+                "numes://deepseek/deepseek-v4.1-flash:free": "numes-structured",
+                "openrouter://mistralai/mistral-small-3.2-24b-instruct": "openrouter-structured",
+            }.get(policy.model, "ollama-structured")
             and terms["calibrated"] is False
             and terms["question_types"] == ["noul"]
             and terms["early_reply"] is False

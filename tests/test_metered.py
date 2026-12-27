@@ -84,14 +84,19 @@ def case(tmp_path, monkeypatch):
         coding_overhead="",
         coding_rates="",
         metered_sheet=(),
+        active_default=False,
     ):
+        default = replace(policy, route_id="active") if active_default else policy
+        routes = {policy: m.MODEL}
+        if active_default:
+            routes[default] = "gemma3:1b"
         return TestClient(
             TestServer(
                 create_app(
-                    policy,
+                    default,
                     w,
                     db,
-                    routes={policy: m.MODEL},
+                    routes=routes,
                     cipher=receiver_cipher("test"),
                     early=True,
                     change_secret="test",
@@ -369,3 +374,48 @@ async def test_round_once_and_refuse_over_cap(case):
     case.response["choices"][0]["finish_reason"] = "length"
     with pytest.raises(ValueError):
         m.measure(case.response, dict(terms, max_charge=2))
+
+
+async def test_retire_deepseek_preserves_saved_payment(case, monkeypatch):
+    async with case.start(active_default=True) as c:
+        h, _ = await tender(c)
+        case.split.side_effect = TimeoutError
+        assert (await c.post(PATH, json=BODY, headers=h)).status == 503
+    case.split.side_effect = None
+    monkeypatch.setenv("CLEAR402_RETIRE_DEEPSEEK", "1")
+    async with case.start(active_default=True, coding_overhead="256") as c:
+        for path in ("/v1/models", "/info", "/api/terms", "/rates",
+                     "/v1/models?operation=metered", "/v1/models?operation=metered-coding"):
+            r = await c.get(path)
+            assert r.status == 200 and "deepseek" not in (await r.text()).lower()
+        assert (await c.post(PATH, json=BODY)).status == 400
+        assert (await c.get("/api/terms?route=" + m.SOURCE)).status == 410
+        fixed = {k: v for k, v in BODY.items() if k != "max_charge"}
+        url = "/v1/chat/completions?route=" + m.SOURCE
+        assert (await c.post(url, json=fixed)).status == 410
+        assert (await c.post(url, json=fixed, headers={
+            "X-Cashu": token(1, "unused"), KEY: "b" * 64})).status == 410
+        recovered = await c.post(PATH, json=BODY, headers=h)
+        assert recovered.status == 200
+        assert (await recovered.json())["payment"]["change"] == 92
+
+
+async def test_retired_grant_can_finish_without_new_prepayment(case, monkeypatch):
+    from clear402 import prepaid
+
+    monkeypatch.setenv("CLEAR402_RETIRE_DEEPSEEK", "1")
+    suffix = "?route=" + m.SOURCE
+    owner = {"X-Clear402-Pass": "e"*32}
+    async with case.start(active_default=True) as c:
+        with closing(sqlite3.connect(case.db)) as db, db:
+            prepaid.grant(db, "original", dict(
+                account=prepaid.digest(["e"*32, POLICY.terms(), m.MODEL]), requests=2))
+        terms = await (await c.get("/api/terms"+suffix, headers=owner)).json()
+        assert terms["retired"] and terms["challenge"] is None
+        assert (await c.get("/api/terms"+suffix, headers={"X-Clear402-Pass": "d"*32})).status == 410
+        pack = dict(requests=2, model=m.MODEL, keyset=m.KEYSET, price=2)
+        assert (await c.post("/api/prepay"+suffix, headers=owner, json=pack)).status == 410
+        monkeypatch.setattr("clear402.prepaid.conversation.respond", AsyncMock(return_value="ok"))
+        r = await c.post("/api/prepay/chat"+suffix, headers={**owner, KEY:"a"*32},
+                         json=dict(model=m.MODEL, message="test"))
+        assert (await r.json())["remaining"] == 1

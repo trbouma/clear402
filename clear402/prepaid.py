@@ -72,11 +72,12 @@ def balance(db, owner):
 
 class Prepaid:
     def __init__(
-        self, database, cipher, models, infer, select, settle, lock, history_turns
+        self, database, cipher, models, infer, select, settle, lock, history_turns, *, retired=()
     ):
         self.database = database
         self.cipher = cipher
         self.models = models
+        self.retired = retired
         self.infer = infer
         self.select = select
         self.settle = settle
@@ -121,6 +122,8 @@ class Prepaid:
             }:
                 raise web.HTTPConflict()
             tokens = request.headers.getall("X-Cashu", [])
+            if not tokens and model in self.retired:
+                raise web.HTTPGone()
             if not tokens:
                 return web.json_response(
                     {"detail": "Payment required"},
@@ -136,7 +139,8 @@ class Prepaid:
         async with self.lock:
             try:
                 result = await self.settle(
-                    operation, tokens[0], None, priced, proofs, [], pack
+                    operation, tokens[0], None, priced, proofs, [], pack,
+                    retired_purchase=model in self.retired,
                 )
             except sqlite3.IntegrityError:
                 raise web.HTTPConflict() from None

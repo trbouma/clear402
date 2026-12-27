@@ -340,19 +340,22 @@ async def test_inconsistent_sdk_decision_requires_review(tmp_path, monkeypatch):
     assert client.remaining_amount == 0 and calls == [PATH]
 
 
-async def test_numes_decision_uses_separate_model_and_clear_change(
-    pilot, monkeypatch, tmp_path
+@pytest.mark.parametrize("provider", ["numes", "openrouter"])
+async def test_hosted_decision_uses_separate_model_and_clear_change(
+    pilot, monkeypatch, tmp_path, provider
 ):
     from clear402 import decisions, hosted
 
     w, chat, start = pilot
-    model = decisions.NUMES_MODEL
-    monkeypatch.delenv("CLEAR402_NUMES_API_KEY", raising=False)
+    model = decisions.NUMES_MODEL if provider == "numes" else decisions.MISTRAL_MODEL
+    route = "decision-deepseek" if provider == "numes" else "decision-mistral"
+    key = f"CLEAR402_{provider.upper()}_API_KEY"
+    monkeypatch.delenv(key, raising=False)
     with pytest.raises(ValueError):
         start(override=model)
-    monkeypatch.setenv("CLEAR402_NUMES_API_KEY", "test")
+    monkeypatch.setenv(key, "test")
     with pytest.raises(ValueError):
-        start(override=model.removesuffix(":free"))
+        start(override=model + "-unsupported")
     modes = ["wrong", "length", "stop"]
 
     async def handle(request):
@@ -381,14 +384,14 @@ async def test_numes_decision_uses_separate_model_and_clear_change(
     app.router.add_post("/chat/completions", handle)
     async with TestServer(app) as upstream:
         monkeypatch.setitem(
-            hosted.APIS, "numes", str(upstream.make_url("/")).rstrip("/")
+            hosted.APIS, provider, str(upstream.make_url("/")).rstrip("/")
         )
         async with TestClient(start(override=model)) as c:
             assert (await (await c.get("/v1/models")).json())["data"][0]["id"] == MODEL
             for _ in range(2):
                 assert (
                     await c.post(
-                        "/v1/decisions?route=decision-deepseek",
+                        "/v1/decisions?route=" + route,
                         json=dict(BODY, model=model),
                         headers=headers(),
                     )
@@ -404,7 +407,7 @@ async def test_numes_decision_uses_separate_model_and_clear_change(
             store = EncryptedStore.create(tmp_path / "budget", Fernet.generate_key())
             client = FundedClient(
                 policy=replace(
-                    P, model=model, route="decision-deepseek", change="direct"
+                    P, model=model, route=route, change="direct"
                 ),
                 store=store,
             )
@@ -414,7 +417,7 @@ async def test_numes_decision_uses_separate_model_and_clear_change(
                 state=BODY["state"],
                 question_id="urgent",
                 instructions=QUESTION["instructions"],
-                purchase_id="numes",
+                purchase_id=provider,
             )
             assert result.model == model and result.estimate == 0.95
             assert client.remaining_amount == result.charged == 1
@@ -462,3 +465,29 @@ async def test_decision_with_two_clear_tokens(pilot, monkeypatch):
             assert len(calls) == 1
             w.accept_clear_payment_with_change.assert_awaited_once()
             chat.assert_not_called()
+
+
+async def test_retired_decision_recovers_without_new_dispatch(pilot, monkeypatch):
+    from clear402 import decisions
+
+    _, _, start = pilot
+    for provider in ("NUMES", "OPENROUTER"):
+        monkeypatch.setenv(f"CLEAR402_{provider}_API_KEY", "test")
+    infer = AsyncMock(return_value=('{"answer":"yes","confidence":0.9}', 5, 8))
+    monkeypatch.setattr(decisions, "hosted_result", infer)
+    old = "/v1/decisions?route=decision-deepseek"
+    body = dict(BODY, model=decisions.NUMES_MODEL)
+    h = headers()
+    async with TestClient(start(override=decisions.NUMES_MODEL)) as c:
+        response = await c.post(old, json=body, headers=h)
+        assert response.status == 200
+        saved = await response.json()
+    monkeypatch.setenv("CLEAR402_RETIRE_DEEPSEEK", "1")
+    async with TestClient(start(override=decisions.MISTRAL_MODEL)) as c:
+        assert (await c.post(old, json=body)).status == 410
+        assert await (await c.post(old, json=body, headers=h)).json() == saved
+        infer.assert_awaited_once()
+        rows = await (await c.get("/v1/models?operation=decisions")).json()
+        assert [r["id"] for r in rows["data"]] == [decisions.MISTRAL_MODEL]
+        assert (await c.post("/v1/decisions?route=decision-mistral",
+                             json=dict(BODY, model=decisions.MISTRAL_MODEL))).status == 402

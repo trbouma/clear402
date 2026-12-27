@@ -233,6 +233,13 @@ async function checkBalance(){
  displayBalance();
 }
 async function setupPass(){
+ if(price.retired){
+  passKey=sessionStorage.getItem(passSlot);
+  await checkBalance();
+  $('passes').hidden=false;$('addpass').hidden=true;
+  $('status').textContent='This model has retired. You can finish your prepaid requests in this tab.';
+  return;
+ }
  if(!price.prepay_max||demo)return;
  try{
   passKey=sessionStorage.getItem(passSlot);
@@ -315,7 +322,11 @@ function refresh(){
  $('balance').textContent=remaining?'Prepaid':price?.preview?'Preview · No charges':price?.paid_stub?'Real payments · Test mode':demo?notes.length*price.price+' CMU left':'Pay per message';
  $('spent').textContent=price?.preview?'Simulated payments only':total+' CMU'+(sats?' · '+sats+' sats':'')+' spent in this chat';
  lockChoice(!!pending);
- $('send').disabled=!!pending||!price; box.disabled=!!pending;
+ $('send').disabled=!!pending||!price||!!(price?.retired&&!remaining); box.disabled=!!pending;
+ if(price?.retired&&!remaining){
+  $('left').textContent=$('balance').textContent='No prepaid requests left';
+  box.disabled=true;
+ }
  const qr=!!pending?.checkout;
  const ln=lightningSelected();
  if(!qr&&pending&&ln){
@@ -335,7 +346,13 @@ function bubble(kind,text){let el=document.createElement('div');el.className=kin
 async function init(){
  const health=await fetch('health');
  $('health').textContent=health.ok?'Gateway online':'Gateway unavailable';
- let response=await fetch('api/terms'+suffix);if(!response.ok)throw Error();price=await response.json();$('model').textContent=modelName(price);
+ let response=await fetch('api/terms'+suffix);
+ if(response.status===410){
+  const key=sessionStorage.getItem(passSlot);
+  if(key)response=await fetch('api/terms'+suffix,{headers:{'X-Clear402-Pass':key},redirect:'error',cache:'no-store'});
+  if(!response.ok){$('status').textContent='This model has retired. Choose another model from Rates.';return}
+ }
+ if(!response.ok)throw Error();price=await response.json();$('model').textContent=modelName(price);
  if(location.hash.startsWith('#demo=')){
   const key=location.hash.slice(6); history.replaceState(null,'',location.pathname);
   const res=await fetch('demo-notes',{method:'POST',headers:{'X-Demo':key}});
@@ -563,7 +580,7 @@ async function trackPayment(answer, label, id){
 }
 function post(extra){return fetch('api/chat'+suffix,{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',...(/^[ -~]+$/.test(price.model)?{'X-Clear402-Model':price.model}:{}),...extra},body:JSON.stringify({message:pending.message,...(extra['X-Cashu']?contextBody(pending):{})})})}
 form.onsubmit=async e=>{
- e.preventDefault();if(pending||!price||!box.value.trim())return;
+ e.preventDefault();if(pending||!price||!box.value.trim()||(price.retired&&!remaining))return;
  lockChoice(true);pending={message:box.value.trim(),history:exchanges,id:crypto.randomUUID()};$('newchat').disabled=true;$('send').disabled=box.disabled=true;
  if(remaining){
   const order={message:pending.message,history:exchanges,id:uniqueId()};

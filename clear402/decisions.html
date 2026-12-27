@@ -139,15 +139,18 @@ async function init() {
   if (!matches({...route,challenge:offer.challenge}) || !offer.challenge ||
       !Number.isSafeInteger(offer.price) || offer.price < 1 ||
       offer.calibrated !== false || !offer.question_types.includes('noul')) throw Error();
-  const hosted = offer.backend === 'numes-structured';
-  const provider = hosted ? 'Numes' : 'Ollama';
-  const model = hosted ? 'DeepSeek V4.1 Flash' : offer.model;
+  const provider = {'numes-structured':'Numes', 'openrouter-structured':'OpenRouter',
+    'ollama-structured':'Ollama'}[offer.backend];
+  if (!provider) throw Error();
+  const hosted = provider !== 'Ollama';
+  const model = provider === 'OpenRouter' ? 'Mistral Small 3.2' :
+    provider === 'Numes' ? 'DeepSeek V4.1 Flash' : offer.model;
   $('model').textContent = model + ' · ' + provider;
   $('price').textContent = credits(offer.price);
   $('mint').textContent = (offer.friendly_name || offer.unit) + ' · ' + new URL(offer.mint).host;
   $('asset').textContent = [offer.mint,offer.unit,offer.keyset,offer.model].join(' · ');
   $('privacy').textContent = 'Your situation and question go to ' +
-    (hosted ? 'Numes and its model provider' : 'the configured Ollama server') +
+    (hosted ? provider + ' and its model provider' : 'the configured Ollama server') +
     '. Keep payment tokens and sensitive details out of both fields.';
   $('cost').textContent = credits(offer.price) + ' · ' + $('mint').textContent;
   $('tender').add(new Option('Exact payment · ' + credits(offer.price),'exact'));

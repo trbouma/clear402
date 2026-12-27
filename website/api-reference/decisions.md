@@ -41,6 +41,21 @@ use the following setting and recreate the gateway.
 CLEAR402_DECISION_SOURCE=gemma-local
 ```
 
+### Mistral Small through OpenRouter
+
+Configure `CLEAR402_OPENROUTER_API_KEY` privately and recreate the gateway
+with the following settings for a one-credit Inference Credit source.
+
+```dotenv
+CLEAR402_DECISION_SOURCE=inference-mistral
+CLEAR402_DECISION_MODEL=openrouter://mistralai/mistral-small-3.2-24b-instruct
+```
+
+Select `POST /v1/decisions?route=decision-mistral` with the exact model ID.
+OpenRouter and its model provider receive the state and question. Clear402
+validates the structured answer before settlement. Discover the current
+offer before paying. Saved purchases stay bound to their original route.
+
 ### Hosted DeepSeek
 
 To charge one Inference Credit from Clear Brazil, use an existing one-credit
@@ -62,7 +77,7 @@ There is no automatic fallback to a paid model.
 
 The [live OakGate test](../milestone-011.md) used this route with two
 Inference Credits from Clear Brazil. Check the [current decision offer](https://compute.safebox.dev/v1/models?operation=decisions)
-and [payment terms](https://compute.safebox.dev/api/terms?route=decision-deepseek)
+and [Mistral payment terms](https://compute.safebox.dev/api/terms?route=decision-mistral)
 before funding a new request.
 
 ### Payment settings

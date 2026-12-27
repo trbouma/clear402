@@ -197,6 +197,21 @@ fixed price and existing QR, prepaid, Lightning and packaged services intact.
   Keep the original route ID, model, operation, credit identity, receiver
   and change configuration available throughout recovery.
 
+## Retiring DeepSeek
+
+Set `CLEAR402_RETIRE_DEEPSEEK=1` and recreate the gateway to stop new
+sales of Numes DeepSeek V4.1 Flash free and Numes BTC Flash 1017, including
+their metered routes. Choose an active default first. Keep the original
+rate sheet entries, change limits, provider keys, receiver, journal and
+metered settings for existing receipts and cancellation. Existing paid
+QR orders and prepaid requests can finish on their original model. Keep
+the original tab and route for any unused prepaid requests.
+
+For a migration from Numes Decisions, keep the same payment source and
+set `CLEAR402_DECISION_MODEL=openrouter://mistralai/mistral-small-3.2-24b-instruct`.
+The old decision route accepts saved payment replays. New work uses
+`decision-mistral`. Restoring the previous settings reopens sales.
+
 ## Qwen3 Coder 480B through OpenRouter
 
 This optional coding profile uses Clear Brazil Inference Credits. Append this

@@ -72,7 +72,7 @@ def parse_chat(data, history_turns):
 
 def register(
     app, routes, describe, charge, history_turns, changes,
-    pilot=None, briefing=None, coding_pilot=None, meters=None, meter=None,
+    pilot=None, briefing=None, coding_pilot=None, meters=None, meter=None, retired=(),
 ):
     offers = {}
     for policy, model in routes.items():
@@ -104,7 +104,7 @@ def register(
                         "owned_by": "clear402",
                         "clear402": [describe(p) for p in policies],
                     }
-                    for model, policies in offers.items()
+                    for model, policies in offers.items() if model not in retired
                 ],
             }
         )

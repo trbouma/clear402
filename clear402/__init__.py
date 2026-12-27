@@ -7,6 +7,7 @@ import os
 import re
 import sqlite3
 from contextlib import closing
+from dataclasses import replace
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -217,6 +218,12 @@ def create_app(
     if default not in routes:
         raise ValueError("Missing default route")
     validate_routes(routes)
+    retired = frozenset()
+    if os.getenv("CLEAR402_RETIRE_DEEPSEEK") == "1":
+        retired = frozenset((decisions.NUMES_MODEL, metered.MODEL))
+    active = {p: model for p, model in routes.items() if model not in retired}
+    if default not in active:
+        raise ValueError("Select an active default before retiring DeepSeek")
 
     def select(request):
         return select_route(routes, default, request.query)
@@ -282,13 +289,18 @@ def create_app(
         metered_sheet, api_routes, changes, database, change_secret, names or {},
         ollama_url, metered_rates, metered_coding_overhead, metered_coding_rates,
     )
+    for route, meter in meters.items():
+        if meter.model in retired:
+            meters[route] = replace(meter, paused=True)
     if coding_source and (preview or paid_stub):
         raise ValueError("Coding requires a real inference backend")
     coding_pilot = (
         coding.Pilot(coding_source, routes, coding_max_tokens) if coding_source else None
     )
-    pilot = None
+    pilot = previous_decision = None
     if decision_source:
+        if decision_model in retired:
+            raise ValueError("Change the decision model before retiring DeepSeek")
         if preview or paid_stub:
             raise ValueError("Decision inference requires a real inference backend")
         pilot = decisions.Pilot(
@@ -301,6 +313,12 @@ def create_app(
             decision_model,
         )
         pilot.friendly_name = (names or {}).get(pilot.policy)
+        if decisions.NUMES_MODEL in retired and decision_model == decisions.MISTRAL_MODEL:
+            # Same source and original quote binding for saved Decisions purchases.
+            previous_decision = decisions.Pilot(
+                decision_source, routes, default, api_routes, changes, ollama_url(),
+                decisions.NUMES_MODEL,
+            )
     briefing = None
     if briefing_source:
         if preview or paid_stub or wallet is None:
@@ -316,7 +334,7 @@ def create_app(
             briefing_source, briefing_feeds, "1", routes, api_routes, names or {}, changes, qr,
         )
     collection = daily.Daily(briefing, api_routes) if daily_mix else None
-    for service in (pilot, briefing, getattr(briefing, "wire", None), collection):
+    for service in (pilot, previous_decision, briefing, getattr(briefing, "wire", None), collection):
         if service and service.route in meters:
             raise ValueError("Metered route conflicts with packaged service")
     change_assets = {(p.mint, p.unit, p.keyset) for p in changes}
@@ -453,6 +471,7 @@ def create_app(
         split=None,
         retry=None,
         decision=None,
+        retired_purchase=False,
     ):
         deferred = not decision and early and message is not None and split is None
         payment = digest(token)
@@ -509,6 +528,9 @@ def create_app(
                     503, "Legacy receipt requires reconciliation. Keep your retry ID."
                 )
             else:
+                # Completed receipts and saved answers above must remain recoverable.
+                if retired_purchase:
+                    return reply(410, "Model retired. No new payment accepted.")
                 if queue and any(
                     db.execute(
                         "SELECT 1 FROM submitted_proofs WHERE fingerprint=?",
@@ -766,6 +788,9 @@ def create_app(
     async def charge(
         request, policy, message, history, tokens, keys, *, split=None, decision=None
     ):
+        retired_purchase = (decision.model if decision else api_routes[policy]) in retired
+        if retired_purchase and not tokens:
+            return reply(410, "Model retired.")
         if not tokens:
             return reply(
                 402,
@@ -844,6 +869,7 @@ def create_app(
                     split=split,
                     retry=digest(keys[0]) if split or re.fullmatch("[a-f0-9]{64}", keys[0]) else None,
                     decision=decision,
+                    retired_purchase=retired_purchase,
                 )
             except sqlite3.IntegrityError:
                 return reply(409, "Receipt already bound")
@@ -914,6 +940,18 @@ def create_app(
             return pilot.terms(request)
         # Never expose sat bearer offers as browser, prepaid or QR routes.
         policy = select_route(api_routes, default, request.query)
+        if api_routes.get(policy) in retired:
+            if can_prepay and "X-Clear402-Pass" in request.headers:
+                owner = prepaid.account(request, policy, routes[policy])
+                with closing(sqlite3.connect(database)) as db:
+                    if db.execute("SELECT 1 FROM prepaid_grants WHERE account=?", (owner,)).fetchone():
+                        # Restore the original tab, including a lost final response.
+                        return web.json_response({
+                            **describe(policy), "retired": True, "routes": [describe(policy)],
+                            "history_turns": history_turns, "history_chars": conversation.MAX_CHARS,
+                            "challenge": None, "preview": False, "early_reply": False,
+                        })
+            return reply(410, "Model retired.")
         if policy in cash_routes:
             return web.json_response(
                 {
@@ -937,7 +975,7 @@ def create_app(
                 **({"prepay_max": max_requests} if can_prepay else {}),
                 "history_turns": history_turns,
                 "history_chars": conversation.MAX_CHARS,
-                "routes": [describe(p) for p in routes],
+                "routes": [describe(p) for p in active],
                 "preview": preview,
                 "early_reply": early,
                 **({"qr": True} if qr else {}),
@@ -982,7 +1020,7 @@ def create_app(
                 "capabilities": ["preview"]
                 if preview
                 else ["cashuB", "chat", "exact-payment"],
-                "routes": [describe(p) for p in routes],
+                "routes": [describe(p) for p in active],
             }
         )
 
@@ -1002,7 +1040,7 @@ def create_app(
     )
     if can_prepay:
         passes = prepaid.Prepaid(
-            database, cipher, routes, infer, select, settle, lock, history_turns
+            database, cipher, routes, infer, select, settle, lock, history_turns, retired=retired
         )
         app.router.add_get("/api/prepay", passes.status, allow_head=False)
         app.router.add_post("/api/prepay", passes.buy)
@@ -1031,6 +1069,7 @@ def create_app(
             paid_stub,
             lightning_mint,
             history_turns,
+            retired=retired,
         )
 
         async def qr_create(request):
@@ -1061,7 +1100,7 @@ def create_app(
             routes, describe, wallet, wallet_lock, mode_label, early, database=database
         ),
     )
-    app.router.add_get("/rates", rates_handler(routes, describe, preview, paid_stub, briefing, meters.values()))
+    app.router.add_get("/rates", rates_handler(active, describe, preview, paid_stub, briefing, meters.values()))
     app.router.add_get("/health", health)
     app.router.add_get("/info", info)
     app.router.add_get("/logo.svg", logo)
@@ -1076,10 +1115,10 @@ def create_app(
 
         completions.register(
             app, api_routes, describe, charge, history_turns, changes, pilot, briefing, coding_pilot,
-            meters=meters, meter=metered_chat,
+            meters=meters, meter=metered_chat, retired=retired,
         )
         if pilot:
-            pilot.register(app, charge)
+            pilot.register(app, charge, previous_decision)
         if briefing:
             briefing.register(app, charge, checkout)
         if collection:

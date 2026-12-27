@@ -67,6 +67,7 @@ class Checkout:
         stub,
         lightning_mint="",
         history_turns=conversation.DEFAULT_TURNS,
+        *, retired=(),
     ):
         self.database = database
         self.history_turns = history_turns
@@ -74,6 +75,7 @@ class Checkout:
         self.lock = wallet_lock
         self.cipher = cipher
         self.routes = routes
+        self.retired = retired
         self.infer = infer
         self.stub = stub
         self.wake = asyncio.Event()
@@ -218,6 +220,8 @@ class Checkout:
                 ):
                     raise web.HTTPConflict()
                 return self.response(row, show=True)
+            if model in self.retired:
+                raise web.HTTPGone()
             if (
                 db.execute(
                     """SELECT count(*) FROM qr_orders

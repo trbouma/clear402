@@ -10,6 +10,11 @@ from aiohttp import ClientSession, ClientTimeout, web
 from . import change, completions, hosted
 
 NUMES_MODEL = "numes://deepseek/deepseek-v4.1-flash:free"
+MISTRAL_MODEL = "openrouter://mistralai/mistral-small-3.2-24b-instruct"
+HOSTED = {
+    NUMES_MODEL: ("numes", "decision-deepseek"),
+    MISTRAL_MODEL: ("openrouter", "decision-mistral"),
+}
 ROUTE = "decision-gemma"
 CAPABILITY = {
     "operation": "decisions",
@@ -109,8 +114,8 @@ async def generate(url, data):
             },
         ],
     }
-    if data["model"] == NUMES_MODEL:
-        content, inputs, outputs = await numes_result(body["messages"], schema)
+    if data["model"] in HOSTED:
+        content, inputs, outputs = await hosted_result(data["model"], body["messages"], schema)
     else:
         async with (
             ClientSession(timeout=ClientTimeout(total=90)) as client,
@@ -154,9 +159,10 @@ async def generate(url, data):
     return canonical({"version": 1, **answer})
 
 
-async def numes_result(messages, schema):
-    headers, limit = hosted.settings("numes")
-    model = NUMES_MODEL.partition("://")[2]
+async def hosted_result(selected, messages, schema):
+    provider, _ = HOSTED[selected]
+    headers, limit = hosted.settings(provider)
+    model = selected.partition("://")[2]
     body = {
         "model": model,
         "messages": messages,
@@ -170,7 +176,7 @@ async def numes_result(messages, schema):
     async with (
         ClientSession(timeout=ClientTimeout(total=90)) as client,
         client.post(
-            hosted.APIS["numes"] + "/chat/completions",
+            hosted.APIS[provider] + "/chat/completions",
             headers=headers,
             json=body,
             allow_redirects=False,
@@ -213,13 +219,13 @@ class Pilot:
         self.model = model or routes[self.policy]
         self.route = ROUTE
         self.capability = CAPABILITY
-        if model == NUMES_MODEL:
-            hosted.settings("numes")
-            self.route = "decision-deepseek"
-            self.capability = dict(CAPABILITY, backend="numes-structured")
+        if model in HOSTED:
+            provider, self.route = HOSTED[model]
+            hosted.settings(provider)
+            self.capability = dict(CAPABILITY, backend=provider + "-structured")
         elif model or self.model not in ("gemma3:1b", "gemma3:4b"):
             raise ValueError(
-                "Use local Gemma 3 or the supported free Numes decision model"
+                "Use local Gemma 3, DeepSeek via Numes or Mistral Small via OpenRouter"
             )
         if any(p.route_id == self.route for p in api_routes):
             raise ValueError("Decision route already in use")
@@ -286,9 +292,10 @@ class Pilot:
     async def infer(self, message):
         return await generate(self.url, json.loads(message))
 
-    def register(self, app, charge):
+    def register(self, app, charge, previous=None):
         async def decide(request):
-            if list(request.query.items()) != [("route", self.route)]:
+            selected = previous if previous and request.query.get("route") == previous.route else self
+            if list(request.query.items()) != [("route", selected.route)]:
                 return completions.error(
                     400, f"Select ?route={self.route}.", "invalid_route"
                 )
@@ -309,19 +316,19 @@ class Pilot:
                     "Supply bounded state and one noul question.",
                     "invalid_decision",
                 )
-            if data["model"] != self.model:
+            if data["model"] != selected.model:
                 return completions.error(
                     404, "Unknown decision model.", "model_not_found"
                 )
             return await completions.purchase(
                 request,
-                self.policy,
-                self.model,
+                selected.policy,
+                selected.model,
                 message,
                 (),
-                self.changes,
+                selected.changes,
                 charge,
-                decision=self,
+                decision=selected,
             )
 
         async def page(request):
