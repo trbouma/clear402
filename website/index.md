@@ -26,10 +26,14 @@ without provisioning API keys for 1,000 devices.
 
 ## 020 · Economic Awareness in Funded Agent Harnesses
 
-[How did Goose finish a coding task for another 219 credits?](milestone-020.md)
-See how prompt caching changes the trade-off between keeping history and starting fresh.
-Explore the SDK-first approach to prepaid AI and how an optional local
-OpenAI-compatible proxy could bring prepaid access to existing apps.
+**Give the agent a token. Let it do its work. Give it back the change.**
+
+The goal is the simplicity of an API key with immediate economic feedback.
+**Economic awareness is optional.** An agent can use the change for its next
+request or adapt its plan to the remaining allowance.
+
+[See how Goose generated a Bitcoin savings calculator for one Inference Credit](milestone-020.md)
+using Mistral Small through OpenRouter in standard mode.
 
 ## 019 · Metered Inference and Usage-Based Settlement
 

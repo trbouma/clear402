@@ -1,45 +1,99 @@
 # 020 — Economic Awareness in Funded Agent Harnesses
 
-**Architecture brief · SDK-first integration proposal informed by live Goose trials**
+**Architecture brief · API-first integration design informed by live Goose trials**
 
 [Visitor overview](../website/milestone-020.md) · [007 · Agent SDK](007-clear402-agent-sdk-and-agent-harness-integration.md) · [009 · Architectural boundary](009-funded-agent-harness-integration-and-autonomous-task-execution.md) · [019 · Metered inference](019-metered-inference-and-usage-based-settlement.md)
 
-## The decision behind the next call
+**Give the agent a token. Let it do its work. Give it back the change.**
 
-**The SDK should tell the harness what it can afford. The harness should decide what work is worth buying.**
+## Economic awareness is optional
 
-An API key usually identifies an account the provider can bill. A harness can
-track costs, enforce a budget and shorten conversations under that arrangement.
-The provider normally keeps the balance and accounts for each charge.
+Clear402 should offer the same developer experience as an API key with
+**immediate economic feedback**. At the point where the harness asks for
+a completion, the developer should be able to keep the same messages,
+tools and task loop. Each settled purchase tells the client how much it
+spent and returns any remaining value from the tender as spendable change.
 
-In a direct Clear402 purchase, the caller presents a bearer token. The returned
-change may be the only funds available for the next step. A sponsor can hand
-over a finite allowance without giving the agent access to a larger account.
-That puts responsibility for protecting and recovering the working balance in
-the calling application. Every harness should be able to reuse that payment
-logic, regardless of how it plans work.
+A typical API key identifies an account. Providers may report usage or
+deduct prepaid funds immediately. With Clear402 the client holds the funds
+for the next call. It can show “1 credit spent · 1,571 returned” without
+querying a separate billing account. The change describes this payment,
+not the total across other tokens.
 
-## Start with the SDK
+**Default behavior.** A trusted HTTP client applies preconfigured spending
+limits, verifies settlement and saves change. The harness uses the answer
+as usual. If the request cannot fit, the app can report the budget limit
+and pause. No model reasoning about prices is required.
 
-For a new integration, embed the Clear402 Agent SDK in the trusted part
-of the harness. Fund a working balance once, then use a familiar Chat
-Completions call for each step. The harness supplies a stable purchase ID
-and a spending ceiling. The SDK should handle price checks, payment,
-change and recovery. The model never needs the bearer token.
+**Optional behavior.** A harness can use the same feedback to save credits
+for testing, shorten a conversation or choose a smaller next step.
+The Goose experiments below explore this choice.
 
-For an existing harness that can change its OpenAI-compatible endpoint
-but cannot embed the SDK, an optional local proxy could make those same
-SDK calls on its behalf. Both paths use the same payment implementation.
+API-key simplicity is a design goal for the developer requesting a
+completion. A Cashu token cannot simply replace a static key in an
+unmodified client. The payment and recovery obligations below still apply.
+
+## Live standard mode test — Bitcoin savings calculator
+
+We gave [Goose 1.65.0 with the Clear402 provider](https://github.com/trbouma/goose/commit/52d9c7da39857526b4b0f0f2b9f635d5a8bdb6bb)
+a single assignment. Generate a self-contained HTML page that converts
+daily savings in satoshis and a number of years into totals in sats and BTC.
+**Mistral Small 3.2 24B through OpenRouter returned the source in one
+paid turn for one Inference Credit.**
+
+The 1,572 credits left from the Memory Match experiment below funded this
+run. An earlier DeepSeek attempt returned a provider error. We verified
+cancellation at zero charge before selecting Mistral. We raised the
+`inference-mistral` maximum tender from 1,000 to 10,000 so the route could
+accept the existing token. Its fixed price stayed at one credit per call.
+
+| Verified step | Inference Credits |
+| --- | ---: |
+| Goose balance before the Mistral call | 1,572 |
+| Clear402 settled charge | 1 |
+| Change refreshed and available in Goose | 1,571 |
+
+We ran Goose with `GOOSE_CLEAR402_CONTEXT_POLICY=standard`, no tools and
+a single turn. Goose checked the offer, paid, verified the receipt and
+saved the refreshed change. Beelink showed a settled one-credit receipt
+for the Inference Credit unit and no pending answers.
+
+We saved the returned HTML locally, tightened input validation, adjusted
+the layout and condensed the file to 59 lines. Chrome checks at 320 and
+1,280 pixels covered live conversions and invalid inputs. These local
+steps required no further inference purchases.
+
+This run demonstrates the ordinary payment loop. The app could use the
+previous change across providers without estimating token costs or
+rewriting its conversation. The optional credit-aware policy applies
+to metered DeepSeek requests. This fixed-price run did not exercise
+automatic renewal or compare model reliability.
+
+## Start with the HTTP API
+
+A funded agent needs a way to buy its next answer. Its harness already
+knows how to choose a task, assemble context and run tools. Clear402
+should make paying for that answer possible in any language over HTTPS,
+with no required SDK, local proxy or direct mint connection.
 
 ```text
-Preferred    Harness → embedded SDK → Clear402 gateway → inference provider
-Optional     Harness → local OpenAI-compatible proxy
-                              └─ SDK → Clear402 gateway → inference provider
+Harness                                     Clear402
+  Request a quote with a spending limit  ──────→
+  Terms and affordable output limit      ←──────
+  Same request + quote + token + retry key ────→
+  Answer or tool call + receipt + change ←──────
+  Save change, then continue the work
 ```
 
-The direct HTTPS contract remains available to callers that implement
-payment themselves. The SDK packages that contract for reuse. A proxy
-would be a local client adapter, with no new hosted account or broker.
+This is the metered flow. A fixed-price service quotes a known price.
+A metered service quotes a ceiling and settles against actual usage.
+For either kind of offer with change, the next purchase starts with the
+replacement token. Keep bearer value in trusted client storage, outside
+the model's messages, tool arguments and logs.
+
+The [direct integration described in 015](015-enabling-funded-agents-in-third-party-harnesses.md)
+is the baseline. An SDK can package the HTTP exchange and local recovery.
+A proxy can adapt compatible applications. Both are optional.
 
 ## A game with stars but no rating logic
 
@@ -125,86 +179,74 @@ answer, but may lose cache reuse or force another file inspection.
 The game trial showed that a smaller request fit the allowance. We never
 sent the oversized turn, so we cannot measure what caching would have saved.
 
-Under the proposed SDK-first design, the harness can ask the SDK to assess
-two candidates locally before paying. Compare the current thread and a
-short handoff with the same output budget. Keep the evidence needed for
-verification. If only the handoff fits, use it when it preserves that evidence.
-If neither fits, pause or finish locally. Recover any pending purchase first.
+Before spending, the harness can request an unpaid quote for the current
+thread. If the answer would be too short, try a concise handoff under the
+same ceiling. Keep enough evidence to verify the result. If neither fits,
+pause or finish locally. Recover any pending purchase first.
 
-A future Clear402 offer could price cached input separately. First verify
-that upstream usage reports are reliable and check actual charges. The SDK
-should budget for a cache miss unless the quote guarantees a discount.
-Apply any agreed savings at settlement using verified usage. The harness
-should never have to reproduce a provider's billing rules.
+A future Clear402 offer could price cached input separately after checking
+provider reporting and actual charges. Budget for a cache miss unless the
+quote guarantees a discount. Apply agreed savings at settlement using
+verified usage. The harness needs the accepted Clear402 terms, not the
+upstream provider's billing rules.
 
 ## Who owns each decision?
 
-| Responsibility | Owner | Reason |
-| --- | --- | --- |
-| Approve the allowance, providers, assets and spending limits | Sponsor or user | The sponsor decides how much value to put at risk and when to replenish it. |
-| Select a model, plan steps, allocate a task budget and approve tool use | Harness | Only the application knows the goal, local permissions and success criteria. |
-| Discover and validate offers, estimate affordability and enforce approved limits | Client SDK or equivalent trusted adapter | The same price arithmetic and policy checks apply across harnesses. |
-| Choose which evidence to retain, shorten or reread | Harness | A line of source code may matter more than an entire earlier answer. |
-| Reserve funds, journal a purchase, verify the receipt and protect change | Client SDK or equivalent trusted adapter | Funds must survive interruption independently of the conversation. |
-| Quote the exact request, dispatch inference, settle and replay results | Clear402 gateway | The gateway binds the accepted terms to the purchase and reports actual usage. |
-| Validate proofs and prevent double spending | Mint | The mint determines whether the presented value is spendable. |
-
-The harness supplies the authorized ceiling for a step. The trusted client
-enforces it even if the model suggests spending more. Only the harness can
-decide to reserve some of the assignment budget for later verification.
-A per-call ceiling alone does not limit the total cost of a many-turn task.
-
-## What the SDK should expose
-
-The following is a **proposed contract**, not a set of released Python methods.
-It extends the [direct integration approach in 015](015-enabling-funded-agents-in-third-party-harnesses.md).
-
-1. **Assess a candidate request without spending.** Given the proposed
-   messages, tools, model and limits, return the available amount, pending
-   status, approved asset, rate version, effective ceiling, input bound and
-   estimated room for output. Keep the payment token private. Distinguish
-   an unaffordable request from an unsupported offer or a pending purchase.
-2. **Let the harness choose.** It may narrow the task, retain fewer tools,
-   produce a handoff, use local work, ask for funding or stop. Assess any
-   revision again. A shorter prompt is a different request.
-3. **Purchase the approved step.** The harness saves a stable step ID.
-   The SDK obtains and verifies the actual gateway challenge, checks the
-   route, mint, unit, keyset, rate, fees, tender and ceiling, and durably
-   records the request and recovery information before submitting funds.
-4. **Return a verified result.** Provide the answer or proposed tool call,
-   usage, actual charge and spendable balance once reconciled. The harness
-   decides whether to execute a tool and records its local effects.
-5. **Recover independently.** Resume an unresolved purchase using the
-   original terms, body and retry key. Return a cached result when available.
-   Release reserved funds only after verified cancellation. Replaying a
-   receipt must never automatically repeat a local file edit or shell command.
-
-An assessment is an estimate. A quote authorizes a maximum. A receipt
-records the charge. The sponsor should also understand how much is sent.
-In the final turn the gateway handled a token worth 1,791 credits even
-though the authorized charge was capped at 600. The SDK should expose
-both figures to the trusted application.
-
-### What the harness needs to handle
-
-| SDK outcome | Harness action |
+| Participant | Responsibility |
 | --- | --- |
-| Completed | Use the verified response and record any tool effects against the step. |
-| Context reduction required | Narrow the request and reassess it before sending funds. |
-| Funding required | Pause and ask the sponsor for more credits or finish with local work. |
-| Payment pending | Resume the original purchase before planning another paid step. |
-| Review required | Preserve the journal and surface the problem. Do not retry automatically. |
+| Sponsor | Fund the agent and approve providers, credits and spending limits. |
+| Harness | Choose the next step, select context, approve tools and check results. Optionally adapt the plan to remaining funds. |
+| Trusted HTTP client in the harness or an optional adapter | Enforce the sponsor's limits, protect the token, verify settlement and recover interrupted purchases. |
+| Clear402 | Quote the request, calculate affordable output, obtain inference, settle the charge and return the result and any change. |
+| Mint | Validate proofs and prevent double spending. |
 
-These are proposed outcomes for a common interface. They let the harness
-respond to budget pressure without parsing Cashu proofs, calculating mint
-fees or implementing a payment state machine.
+## Implementing the payment loop today
+
+For the [metered coding pilot](../website/api-reference/chat-completions.md),
+one purchase normally takes two HTTP requests. The trusted client can check the
+unpaid quote against configured limits before exposing a bearer token.
+
+1. **Ask for terms.** Send the conversation to the selected
+   `POST /v1/chat/completions` route with `max_charge`, without funds or
+   a retry key. Limit the ceiling to the available balance, remaining
+   assignment allowance and per-step cap. Check the HTTP 402 quote against
+   the approved model, asset, rates, expiry, tender limit and ceiling.
+   Inspect `max_tokens` to see how much room remains for an answer.
+2. **Pay once.** If the request fits, reserve the token and durably save
+   the exact request, quote, private retry key and token against a stable
+   step ID. Repeat the request with `X-Cashu`, `X-Clear402-Metered` and
+   `Idempotency-Key`. Clear402 receives the entire token. In the game
+   example, the agent sent 1,791 credits while authorizing at most 600.
+3. **Save the result.** Require settled status and matching terms.
+   Verify the charge from reported usage against the accepted rates and
+   ceiling. Check that the amount sent equals charge plus change. Validate
+   `payment.change_token` for any positive change against the expected asset and
+   amount. Record the result and replace the old token atomically. With
+   zero change, retire the spent token and leave the balance empty.
+4. **Continue or recover.** Use the answer or check the proposed tool call
+   only after settlement. Track tool effects separately so replay cannot
+   repeat a file edit. If a paid response is lost, keep funds reserved and
+   retry the original request unchanged with the same key. Release them
+   only after verified cancellation. Pause for review on conflicting evidence.
+
+The gateway already limits output to fit a metered ceiling and can return
+`unsupported_budget` before payment. An unpaid refusal leaves the token
+available. A timeout after submission does not establish that fact.
+
+## Proposed improvement to the unpaid challenge
+
+When a request will not fit, provide a suggested input budget for a useful
+answer at the approved ceiling. A harness could then shorten context or
+ask for more funding without recreating the pricing algorithm. The client
+would still verify the actual quote and receipt. Any changed conversation
+requires a fresh quote. This guidance is a proposal, not a new endpoint.
 
 ## Optional local OpenAI-compatible proxy
 
 A compatible harness could send a supported `POST /v1/chat/completions`
 request to a local endpoint. The proxy would map the selected model to an
-approved offer, call the SDK and return the completion or a structured
-error. The SDK would protect the working balance and store the change.
+approved offer, use the same HTTP contract and return the completion or
+a structured error. The proxy would protect the balance and store change.
 Tool approvals, execution and context selection stay in the harness.
 
 Changing a base URL alone is sufficient only when the client's request
@@ -220,7 +262,7 @@ conditions before enabling spending.
   balance. Keep gateway addresses and limits under trusted configuration.
   Never forward local credentials or return payment tokens in model text.
 - **Retry safety.** Persist the mapping from a stable client step ID to
-  the SDK purchase ID before spending. If a client cannot preserve that
+  the original purchase and retry key before spending. If a client cannot preserve that
   ID, disable automatic retries and pause ambiguous requests for review.
   Identical prompts can represent separate purchases.
 - **Compatibility limits.** Start with supported non-streaming requests.
@@ -230,7 +272,7 @@ conditions before enabling spending.
 
 ## What the harness should carry forward
 
-In the [Goose pilot](https://github.com/trbouma/goose/blob/feature/clear402-provider/CLEAR402.md#automatic-context-renewal),
+With the [optional credit-aware policy](https://github.com/trbouma/goose/blob/52d9c7da39857526b4b0f0f2b9f635d5a8bdb6bb/CLEAR402.md#automatic-context-renewal-credit-aware-only) enabled for metered DeepSeek,
 ordinary trimming comes first. If fewer than 512 output tokens would fit
 (or a smaller requested reply), the harness can replace older completed
 exchanges with a local handoff. It can also try this at gateway size limits.
@@ -255,10 +297,9 @@ inference purchase, but its text counts toward the next input bill.
 The [experimental Python SDK](../sdk/README.md) already supports approved
 fixed-price text and decision purchases, encrypted local storage, change
 and recovery. The Rust Goose fork implements metered coding directly.
-The proposed next step is to implement metered assessment, coding
-purchases and recovery in the SDK. Validate the contract against the
-Goose trials and Taskwell before adding a proxy for clients that need it.
-Neither the metered Python interface nor the local proxy ships today.
+The next proposed step is to test richer unpaid budget guidance with
+Goose and Taskwell using ordinary HTTP. No Rust library is required.
+The local proxy remains a compatibility proposal.
 
 Measure the cost of a **verified assignment**. Track total settled credits,
 the number of calls, repeated reads, renewal attempts, available change and

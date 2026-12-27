@@ -1,10 +1,35 @@
 # 020 — Economic Awareness in Funded Agent Harnesses
 
-**Build the payment logic once. Let each agent decide how to use its allowance.**
+**Give the agent a token. Let it do its work. Give it back the change.**
 
-Our proposed SDK-first approach gives developers a reusable way to pay
-for AI. An optional local proxy could bring the same capability to
-existing apps that already speak the OpenAI API.
+Our goal is to make Clear402 as easy to use as an API key, with
+**immediate economic feedback**. A coding assistant can keep writing
+code and running tests as usual. After each settled payment, its app
+can show what the answer cost and how much came back.
+
+> **1 Inference Credit spent · 1,571 returned in change**
+
+## A Bitcoin savings calculator for one credit
+
+We asked Goose to build a calculator that runs in a browser. Enter
+1,000 satoshis a day for five years and it shows **1,825,000 sats**
+or **0.01825000 BTC**, using 365 days per year.
+
+Goose ran in **standard mode**. In one call, Mistral Small 3.2 24B
+through OpenRouter generated the HTML, CSS and JavaScript. Clear402
+charged one Inference Credit and Goose saved the change.
+
+| Starting allowance | Cost of the answer | Available for the next task |
+| ---: | ---: | ---: |
+| 1,572 credits | 1 credit | 1,571 credits |
+
+We saved the page, refined its layout and input checks, and tested it
+in Chrome at phone and desktop widths. Those steps happened locally.
+
+**Economic awareness is optional.** Goose could use the change from
+a previous assignment without changing how it approached the calculator.
+The next example shows where adapting the plan to the budget helped.
+It also explains where those 1,572 credits came from.
 
 ## Could 1,791 credits finish the game?
 
@@ -58,59 +83,37 @@ Cut too much and the agent may have to pay to inspect the same files again.
 
 ## What changes when an agent carries its own funds?
 
-With a typical API key, a provider knows which account to bill.
-The application can still set limits and watch costs. The provider
-usually keeps the account balance.
+An API key usually tells a provider which account to bill. Some providers
+show costs immediately, while others invoice later. With Clear402, the
+app receives the money left over from the purchase in the response itself.
+It can spend that change on the next answer.
 
-A funded agent can instead arrive with a prepaid token. A parent,
-employer or customer can give it a finite allowance without sharing
-access to the rest of their account. After a purchase, the application
-must keep the change safe so it can pay for the next step.
+That makes an allowance practical. A parent or employer can give an
+assistant a prepaid token without sharing the rest of their account.
 
-That raises two different questions. **What can I afford? What should
-I do next?**
+## What happens behind the scenes
 
-## The SDK checks the budget. The harness directs the work.
+In this **API-first** design, the harness directs the work. Its payment
+code handles the quote, checks the receipt and safely replaces the spent
+token with any change. That takes more than pasting a token into an API
+key field today. Here is how the last game edit worked.
 
-A **software development kit (SDK)** gives developers reusable code for
-handling payments. An **agent harness** is the application that manages
-an assignment, chooses tools and checks the result.
-
-| The SDK should answer | The harness should decide |
+| Step | What happened |
 | --- | --- |
-| How many credits are available? | How much should I save for testing? |
-| How much room is there for an answer at this price? | Can I ask a smaller question or leave out a tool? |
-| Did the payment settle and was the change returned? | Does the answer solve the problem? |
-| Can I recover the original purchase? | Did the edit already happen on this computer? |
+| Set a limit | We allowed up to 600 credits for the missing function. |
+| Check the price | The app asked for terms without sending money. |
+| Pay | The app sent its 1,791-credit token with the approved quote. |
+| Get change | The answer cost 219 credits. The app received a new token worth 1,572. |
+| Continue | We checked the result in the game. The change was available for another task. |
 
-In the game example, the payment code could calculate whether the next
-request fit. Only the harness had the information needed to recognize
-that the stars were already on screen.
+The limit controls what Clear402 can charge. The gateway still receives
+the full token, so give the agent only the funds you intend to put at risk.
+The app keeps the token private and out of the AI conversation.
 
-## Two ways to connect
-
-### Building an agent? Start with the SDK
-
-Imagine adding prepaid AI to a coding assistant. Give it an allowance
-once. For each step, the assistant asks the SDK whether the request fits
-and how much room is left for an answer. If the price fits the approved
-budget, the SDK pays, checks the receipt and saves the change.
-
-If a request is too large, the assistant can ask a smaller question.
-If the credits run out, it can ask for a top-up. If a payment is still
-pending, it can pause while the SDK recovers the original purchase.
-
-### Already using an app? A local proxy could help
-
-Some apps let you change where they send an AI request. A **local proxy**
-is a small program on your computer that could accept a familiar
-OpenAI-compatible request and use the same SDK to pay Clear402. The app
-would get its answer without handling the prepaid token.
-
-The proxy would need to control which apps can spend the allowance and
-recognize retries so a lost reply doesn't lead to a second purchase.
-Compatibility depends on how each app sends and retries requests.
-The app still decides which files to read and whether to run a tool.
+A service can charge a fixed price or meter the work. Either way, the
+agent can use the change for its next purchase when the offer supports it.
+If the next answer won't fit the budget, the agent can shorten the request,
+finish locally or ask for a top-up.
 
 ## A shorter handoff
 
@@ -133,14 +136,19 @@ that note locally without buying another AI answer.
 ## What works today?
 
 We made the short handoff manually in the live game experiment.
-Our Goose fork now prepares handoffs automatically in metered coding
-sessions. We tested that behavior with simulated funds. A live trial
+Our Goose fork can prepare handoffs automatically when a user opts
+into credit-aware mode for metered DeepSeek coding sessions. We tested that behavior with simulated funds. A live trial
 will show how reliably the model continues on its own.
 
-The existing Python SDK handles fixed-price purchases, change and recovery.
-Our next proposed step is to bring metered coding payments and budget
-checks into the SDK. The local proxy is a possible follow-up for compatible
-apps. Both are proposals for future development.
+The [chat API](api-reference/chat-completions.md) already quotes a
+metered request before payment and limits the answer to fit the budget.
+We propose adding guidance on how much context to remove when a request
+is too large.
+
+Developers can integrate directly over HTTPS. The optional Python SDK
+helps with fixed-price purchases, change and recovery. A proposed local
+OpenAI-compatible proxy could help existing apps use the same API without
+handling the payment token themselves.
 
 [Explore the live pricing experiments](milestone-019.md) · [Meet the Python SDK](milestone-007.md)
 
