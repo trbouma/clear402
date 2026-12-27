@@ -259,8 +259,18 @@ these rates. This is a calculation using previous usage.
 
 ### One credit per token with Goose
 
-For the existing DeepSeek Flash 1017 coding pilot, keep the refresh limit
-above and set `CLEAR402_METERED_CODING_RATES=1000000,1000000,10000`.
+For the existing DeepSeek Flash 1017 coding pilot, set both limits together.
+
+```dotenv
+CLEAR402_METERED_CODING_RATES=1000000,1000000,100000
+CLEAR402_INFERENCE_REFRESH_MAX=100000
+```
+
+This dedicated pilot accepts up to 100,000 Inference Credits while enforcing
+a 10,000-credit maximum per call. Goose can set a lower ceiling with
+`GOOSE_CLEAR402_MAX_CHARGE`. With an 80,000-credit token and a 4,000-credit
+ceiling, a charge of 895 returns 79,105 credits. A pending call reserves
+the entire token. Keep refresh enabled for outstanding change.
 Use a Goose build that accepts this rate pair. At these rates 842 prompt
 tokens plus 53 completion tokens cost 895 credits. A 10,000-credit token
 returns 9,105 in change. This example was tested with synthetic credits.

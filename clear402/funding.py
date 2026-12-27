@@ -426,10 +426,10 @@ class Gateway:
         inference_refresh_max="",
     ):
         if inference_refresh_max and not re.fullmatch(
-            r"[1-9][0-9]{3}|10000", inference_refresh_max
+            r"[1-9][0-9]{3,4}|100000", inference_refresh_max
         ):
             raise ValueError(
-                "Expected Inference Credit refresh maximum from 1000 to 10000"
+                "Expected Inference Credit refresh maximum from 1000 to 100000"
             )
         self.inference_refresh_max = int(inference_refresh_max or MAX)
         if str(database) == ":memory:" or cipher is None:

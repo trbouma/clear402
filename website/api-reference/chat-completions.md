@@ -44,6 +44,9 @@ The HTTP 402 JSON body contains an opaque `quote` and `terms`. The
 Credits. Read the terms before paying. Check the asset identity, model,
 rates per million, `rate_version`, `max_tender`, `max_charge`, `input_bound`,
 `max_tokens` and `expires_at` (Unix seconds). The quote lasts five minutes.
+When a coding offer includes `max_charge_limit`, keep `max_charge` at or
+below that limit even if `max_tender` is larger. The DeepSeek coding pilot
+can take a 100,000-credit token with a maximum charge of 10,000 per call.
 The input bound includes system text, messages and history. The gateway
 reduces the output limit to fit the ceiling or refuses an unaffordable call.
 

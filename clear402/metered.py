@@ -23,6 +23,8 @@ UNIT = "cmu-008057f10479383f"
 MINT = "https://brazil-mint.safebox.dev"
 KEYSET = "01cce3f368fe30d2557424c024ad6f6d5320f7934129c7d6b914fd9e2e5e3354e7"
 SCALE = 1_000_000
+MAX_CODING_CHARGE = 10_000
+MAX_INFERENCE_TENDER = 100_000
 QUOTE = "X-Clear402-Metered"
 PRIVATE = {"Cache-Control": "no-store"}
 
@@ -173,14 +175,14 @@ def configure(
         tender = base.tender_limit
         if coding_rates:
             if not coding_overhead or not re.fullmatch(
-                r"[1-9][0-9]{0,8},[1-9][0-9]{0,8},[1-9][0-9]{0,4}", coding_rates
+                r"[1-9][0-9]{0,8},[1-9][0-9]{0,8},[1-9][0-9]{0,5}", coding_rates
             ):
                 raise ValueError(
                     "Expected coding input rate, output rate and tender limit"
                 )
             i, o, tender = map(int, coding_rates.split(","))
-            if not 2 <= tender <= 10_000:
-                raise ValueError("Coding tender limit must be between 2 and 10000")
+            if not 2 <= tender <= MAX_INFERENCE_TENDER:
+                raise ValueError("Coding tender limit must be between 2 and 100000")
         # Keep the paused route addressable for replay and cancellation.
         pilots[CODING_ROUTE] = replace(
             base,
@@ -335,6 +337,9 @@ class Pilot:
             "prompt_overhead": self.overhead,
             "output_limit": self.limit,
         }
+        # Preserve signed terms for existing offers and saved purchases.
+        if self.route == CODING_ROUTE and self.tender_limit > MAX_CODING_CHARGE:
+            terms["max_charge_limit"] = MAX_CODING_CHARGE
         if self.structured:
             terms["coding"] = coding.capabilities(self.limit)
         if self.response_model:
@@ -357,7 +362,7 @@ class Pilot:
         else:
             bound = self.overhead + sum(len(m["content"].encode()) for m in messages)
         offer = self.describe()
-        if cap > offer["max_tender"]:
+        if cap > offer.get("max_charge_limit", offer["max_tender"]):
             raise ValueError("Tender limit exceeded")
         available = (cap * SCALE - offer["input_per_million"] * bound) // offer[
             "output_per_million"

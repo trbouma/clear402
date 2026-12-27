@@ -429,28 +429,40 @@ async def test_coding_100x_recovery_and_isolation(case, monkeypatch):
         r = await c.post(PATH, json=dict(NEXT, max_charge=1000), headers=h)
         assert r.status == 200
         assert (await r.json())["payment"]["change"] == 9785
-    for bad in ("0,1,10000", "1,2,10001", "100000,400000"):
+    for bad in ("0,1,10000", "1,2,100001", "100000,400000"):
         with pytest.raises(ValueError):
             case.start(coding_overhead="256", coding_rates=bad)
 
 
-async def test_coding_one_credit_per_token_and_replay(case, monkeypatch):
+@pytest.mark.parametrize("amount", [10000, 80000, 100000])
+async def test_coding_one_credit_per_token_and_replay(case, monkeypatch, amount):
     from test_funding import token as notes
 
     body = dict(FIRST, max_charge=4000)
     generate = AsyncMock(return_value=response(i=842, o=53))
     monkeypatch.setattr(coding, "generate", generate)
-    case.split.return_value = split(10000, 895, "fresh")
-    case.split.return_value.change_token = notes(9105, "fresh")
+    case.split.return_value = split(amount, 895, "fresh")
+    case.split.return_value.change_token = notes(amount - 895, "fresh")
     async with case.start(
-        coding_overhead="256", coding_rates="1000000,1000000,10000"
+        coding_overhead="256", coding_rates=f"1000000,1000000,{amount}"
     ) as c:
-        h, terms = await quote(c, body, notes(10000, "full"))
+        h, terms = await quote(c, body, notes(amount, "full"))
+        assert terms["max_tender"] == amount and terms["max_charge"] == 4000
+        if amount > 10000:
+            assert terms["max_charge_limit"] == 10000
+        else:
+            assert "max_charge_limit" not in terms
+        assert (await c.post(PATH, json=dict(body, max_charge=10000))).status == 402
+        assert (await c.post(PATH, json=dict(body, max_charge=10001))).status == 400
+        oversized = {**h, "X-Cashu": notes(amount + 1, "over")}
+        assert (await c.post(PATH, json=body, headers=oversized)).status == 409
+        generate.assert_not_awaited()
+        case.split.assert_not_awaited()
         assert terms["input_per_million"] == terms["output_per_million"] == 1_000_000
         assert (await c.post(PATH, json=dict(body, max_charge=256))).status == 400
         result = await (await c.post(PATH, json=body, headers=h)).json()
         assert result["payment"]["charged"] == 895
-        assert result["payment"]["change"] == 9105
+        assert result["payment"]["change"] == amount - 895
     async with case.start(coding_overhead="256") as c:
         assert await (await c.post(PATH, json=body, headers=h)).json() == result
     generate.assert_awaited_once()
