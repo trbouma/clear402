@@ -24,6 +24,12 @@ title: Clear402
 See how a neocloud could pre-sell 10,000 credits to one manufacturer
 without provisioning API keys for 1,000 devices.
 
+## 022 · Funded Subagents and the Distribution of Purchasing Power
+
+[How would you give an AI team a budget?](milestone-022.md) Follow a
+proposed project from three prepaid allowances to 24,000 credits in
+returned change, then see what Goose has already demonstrated.
+
 ## 021 · Clear402 as a Reference Implementation for Inference Providers
 
 [What does it take to sell one answer?](milestone-021.md) See how we
