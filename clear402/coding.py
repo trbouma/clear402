@@ -169,20 +169,28 @@ def parse(data):
     return data["model"], canonical(data), []
 
 
-async def generate(model, payload, limit):
+async def generate(model, payload, limit, *, ollama_base=None):
     provider = hosted.provider_for(model)
-    require(provider in ("openrouter", "numes-btc"))
-    headers, provider_limit = hosted.settings(provider)
-    if provider == "numes-btc":
-        require(1 <= limit <= provider_limit)
-        await hosted.verify_btc_key(headers)
-    body = dict(payload, model=model.partition("://")[2], stream=False)
+    if provider == "ollama":
+        require(bool(ollama_base))
+        endpoint = ollama_base + "/v1"
+        headers = {}
+        upstream = model
+    else:
+        headers, provider_limit = hosted.settings(provider)
+        if provider in ("numes", "numes-btc"):
+            require(1 <= limit <= provider_limit)
+        if provider == "numes-btc":
+            await hosted.verify_btc_key(headers)
+        endpoint = hosted.APIS[provider]
+        upstream = model.partition("://")[2]
+    body = dict(payload, model=upstream, stream=False)
     requested_limit = body.pop("max_completion_tokens", body.get("max_tokens", limit))
     body["max_tokens"] = min(limit, requested_limit)
     async with (
         ClientSession(timeout=ClientTimeout(total=CODING_TIMEOUT_SECONDS)) as client,
         client.post(
-            hosted.APIS[provider] + "/chat/completions",
+            endpoint + "/chat/completions",
             headers=headers,
             json=body,
             allow_redirects=False,

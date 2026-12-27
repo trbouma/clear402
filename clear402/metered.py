@@ -1,4 +1,4 @@
-"""Opt-in, single-token DeepSeek chat. Never infer a second time to settle a saved answer."""
+"""Opt-in, single-token metered inference. Never infer a second time to settle a saved answer."""
 
 import hashlib
 import hmac
@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 from aiohttp import ClientConnectionError, web
 
 from . import change, coding, completions, conversation, hosted
+from .routes import Policy
 from .settlement import fingerprint
 
 SOURCE = "inference-numes-deepseek-1017"
@@ -29,8 +30,11 @@ PRIVATE = {"Cache-Control": "no-store"}
 def error(status, code):
     headers = PRIVATE.copy()
     if code in {
-        "coding_timeout", "coding_output_limit", "coding_invalid_response",
-        "provider_unavailable", "purchase_cancelled",
+        "coding_timeout",
+        "coding_output_limit",
+        "coding_invalid_response",
+        "provider_unavailable",
+        "purchase_cancelled",
     }:
         headers["X-Clear402-Failure"] = code
     return completions.error(status, code.replace("_", " "), code, **headers)
@@ -41,7 +45,8 @@ def measure(body, terms, payload=None):
     choices = body["choices"]
     if (
         body.get("error")
-        or body["model"] != MODEL.split("://")[1]
+        or body["model"]
+        != terms.get("response_model", terms.get("model", MODEL).split("://")[-1])
         or not isinstance(choices, list)
         or len(choices) != 1
     ):
@@ -109,92 +114,231 @@ class Purchase:
         return hashlib.sha256(self.token.encode()).hexdigest()
 
 
-class Pilot:
-    model = MODEL
-    route = ROUTE
-    coding_route = CODING_ROUTE
+def configure(
+    rows,
+    routes,
+    changes,
+    database,
+    secret,
+    names,
+    ollama_url,
+    config="",
+    coding_overhead="",
+    coding_rates="",
+):
+    """Build independent offers sharing the existing settlement and recovery store."""
+    pilots = {}
+    used = {p.route_id for p in routes}
+    sources = {}
+    for policy in routes:
+        selector = policy.route_id or f"default:{policy.unit}"
+        sources.setdefault(selector, []).append(policy)
 
-    def __init__(
-        self,
-        config,
-        routes,
-        changes,
-        database,
-        secret,
-        coding_overhead="",
-        coding_rates="",
-    ):
-        if coding_overhead and not re.fullmatch(r"[1-9][0-9]{0,5}", coding_overhead):
-            raise ValueError("Expected positive verified metered coding overhead")
-        self.coding_overhead = int(coding_overhead or 0)
+    if (coding_overhead or coding_rates) and not config:
+        raise ValueError("Metered coding requires CLEAR402_METERED_RATES")
+    if config:
+        # Reconstruct the original two offers without changing signed terms.
         if not re.fullmatch(r"[1-9][0-9]{0,8},[1-9][0-9]{0,8},[1-9][0-9]{0,5}", config):
             raise ValueError(
                 "Expected metered input rate,output rate,verified prompt overhead"
             )
-        self.input_rate, self.output_rate, self.overhead = map(int, config.split(","))
-        self.policy = next((p for p in routes if p.route_id == SOURCE), None)
-        p = self.policy
+        i, o, overhead = map(int, config.split(","))
+        p = next((p for p in routes if p.route_id == SOURCE), None)
         if (
-            not p
-            or p not in changes
+            p not in changes
             or routes[p] != MODEL
             or (p.mint, p.unit, p.keyset) != (MINT, UNIT, KEYSET)
-            or any(r.route_id in (ROUTE, CODING_ROUTE) for r in routes)
+            or used.intersection((ROUTE, CODING_ROUTE))
         ):
             raise ValueError(
                 "Metering requires the DeepSeek 1017 Inference Credit change route"
             )
-        self.offer = changes[p]
-        self.coding_rates = (self.input_rate, self.output_rate, self.offer.limit)
+        if coding_overhead and not re.fullmatch(r"[1-9][0-9]{0,5}", coding_overhead):
+            raise ValueError("Expected positive verified metered coding overhead")
+        limit = hosted.settings("numes-btc")[1]
+        base = Pilot(
+            route=ROUTE,
+            policy=p,
+            offer=changes[p],
+            database=database,
+            key=secret.encode(),
+            friendly_name="Inference Credits",
+            input_rate=i,
+            output_rate=o,
+            overhead=overhead,
+            limit=limit,
+            tender_limit=changes[p].limit,
+        )
+        pilots[ROUTE] = base
+        tender = base.tender_limit
         if coding_rates:
-            if not self.coding_overhead or not re.fullmatch(
+            if not coding_overhead or not re.fullmatch(
                 r"[1-9][0-9]{0,8},[1-9][0-9]{0,8},[1-9][0-9]{0,4}", coding_rates
             ):
                 raise ValueError(
                     "Expected coding input rate, output rate and tender limit"
                 )
-            self.coding_rates = tuple(map(int, coding_rates.split(",")))
-            if not 2 <= self.coding_rates[2] <= 10_000:
+            i, o, tender = map(int, coding_rates.split(","))
+            if not 2 <= tender <= 10_000:
                 raise ValueError("Coding tender limit must be between 2 and 10000")
-        self.key = secret.encode()
-        self.database = database
-        _, self.limit = hosted.settings("numes-btc")
+        # Keep the paused route addressable for replay and cancellation.
+        pilots[CODING_ROUTE] = replace(
+            base,
+            route=CODING_ROUTE,
+            structured=True,
+            overhead=int(coding_overhead or 0),
+            paused=not coding_overhead,
+            input_rate=i,
+            output_rate=o,
+            tender_limit=tender,
+        )
+
+    required = {
+        "source",
+        "route_id",
+        "operation",
+        "input_per_million",
+        "output_per_million",
+        "prompt_overhead",
+        "output_limit",
+    }
+    for row in rows:
+        # Normalize whole-credit shorthand before hashing or saving the offer.
+        per_token = {"input_per_token", "output_per_token"}
+        if isinstance(row, dict) and per_token.intersection(row):
+            if (
+                not per_token.issubset(row)
+                or {"input_per_million", "output_per_million"}.intersection(row)
+                or any(type(row[k]) is not int for k in per_token)
+            ):
+                raise ValueError("Use one complete pair of integer metered rates")
+            row = row.copy()
+            for direction in ("input", "output"):
+                row[f"{direction}_per_million"] = (
+                    row.pop(f"{direction}_per_token") * 1_000_000
+                )
+        if (
+            not isinstance(row, dict)
+            or set(row) - {"max_tender", "response_model", "paused"} != required
+        ):
+            raise ValueError("Invalid metered rate fields")
+        route = row["route_id"]
+        if (
+            not isinstance(route, str)
+            or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", route)
+            or route in pilots
+            or route in used
+            or route in (ROUTE, CODING_ROUTE)
+        ):
+            raise ValueError("Invalid or conflicting metered route ID")
+        source = row["source"]
+        if not isinstance(source, str) or len(sources.get(source, [])) != 1:
+            raise ValueError("Expected one metered source route")
+        p = sources[source][0]
+        if p not in changes or changes[p].cash:
+            raise ValueError(
+                "Metered source requires a Clear route with change enabled"
+            )
+        if row["operation"] not in ("chat", "coding"):
+            raise ValueError("Expected chat or coding metered operation")
+        model = routes[p]
+        provider = hosted.provider_for(model)
+        response_model = row.get("response_model")
+        if "response_model" in row and (
+            not isinstance(response_model, str)
+            or not re.fullmatch(r"[a-zA-Z0-9_./:-]{1,256}", response_model)
+        ):
+            raise ValueError("Invalid metered response model")
+        paused = row.get("paused", False)
+        if type(paused) is not bool:
+            raise ValueError("Expected a boolean metered pause flag")
+        structured = row["operation"] == "coding"
+        maximum = 8192
+        if provider != "ollama":
+            provider_limit = hosted.settings(provider)[1]
+            if not structured or provider != "openrouter":
+                maximum = provider_limit
+        tender = row.get("max_tender", changes[p].limit)
+        for name, value, upper in [
+            ("input_per_million", row["input_per_million"], 999_999_999),
+            ("output_per_million", row["output_per_million"], 999_999_999),
+            ("prompt_overhead", row["prompt_overhead"], 999_999),
+            ("output_limit", row["output_limit"], maximum),
+            ("max_tender", tender, min(changes[p].limit, 10_000)),
+        ]:
+            if type(value) is not int or not 1 <= value <= upper:
+                raise ValueError(f"Invalid metered {name} for {route}")
+        pilots[route] = Pilot(
+            route=route,
+            policy=p,
+            offer=changes[p],
+            database=database,
+            key=secret.encode(),
+            friendly_name=names.get(p) or p.unit,
+            input_rate=row["input_per_million"],
+            output_rate=row["output_per_million"],
+            overhead=row["prompt_overhead"],
+            limit=row["output_limit"],
+            tender_limit=tender,
+            structured=structured,
+            ollama_base=ollama_url() if provider == "ollama" else None,
+            response_model=response_model,
+            paused=paused,
+        )
+    if pilots:
         with closing(sqlite3.connect(database)) as db, db:
             db.execute("""CREATE TABLE IF NOT EXISTS metered_receipts (
                 retry TEXT PRIMARY KEY, operation TEXT UNIQUE NOT NULL,
                 terms TEXT NOT NULL, usage TEXT NOT NULL, charged INTEGER NOT NULL,
                 created INTEGER NOT NULL)""")
+    return pilots
 
-    def describe(self, *, structured=False):
+
+@dataclass(frozen=True, repr=False, kw_only=True)
+class Pilot:
+    route: str
+    policy: Policy
+    offer: change.Offer
+    database: str
+    key: bytes
+    friendly_name: str
+    input_rate: int
+    output_rate: int
+    overhead: int
+    limit: int
+    tender_limit: int
+    structured: bool = False
+    ollama_base: str | None = None
+    response_model: str | None = None
+    paused: bool = False
+
+    @property
+    def model(self):
+        return self.offer.model
+
+    def describe(self):
         terms = {
-            "route_id": ROUTE,
-            "model": MODEL,
-            "provider": "numes-btc",
-            "mint": MINT,
-            "unit": UNIT,
-            "keyset": KEYSET,
-            "friendly_name": "Inference Credits",
+            "route_id": self.route,
+            "model": self.model,
+            "provider": hosted.provider_for(self.model),
+            "mint": self.policy.mint,
+            "unit": self.policy.unit,
+            "keyset": self.policy.keyset,
+            "friendly_name": self.friendly_name,
             "pricing": "metered-v1",
             "input_per_million": self.input_rate,
             "output_per_million": self.output_rate,
             "denominator": SCALE,
             "rounding": "ceil_total",
-            "max_tender": self.offer.limit,
+            "max_tender": self.tender_limit,
             "usage_fields": ["prompt_tokens", "completion_tokens"],
             "prompt_overhead": self.overhead,
             "output_limit": self.limit,
         }
-        if structured:
-            if not self.coding_overhead:
-                raise ValueError("Metered coding disabled")
-            terms.update(
-                route_id=CODING_ROUTE,
-                input_per_million=self.coding_rates[0],
-                output_per_million=self.coding_rates[1],
-                max_tender=self.coding_rates[2],
-                coding=coding.capabilities(self.limit),
-                prompt_overhead=self.coding_overhead,
-            )
+        if self.structured:
+            terms["coding"] = coding.capabilities(self.limit)
+        if self.response_model:
+            terms["response_model"] = self.response_model
         return dict(terms, rate_version=change.digest(terms))
 
     def terms(self, messages, cap, expiry):
@@ -203,7 +347,7 @@ class Pilot:
         limit = self.limit
         if structured:
             # Include every tool schema, option, call ID, argument and tool result.
-            bound = self.coding_overhead + len(coding.canonical(messages).encode())
+            bound = self.overhead + len(coding.canonical(messages).encode())
             limit = min(
                 limit,
                 messages.get(
@@ -212,7 +356,7 @@ class Pilot:
             )
         else:
             bound = self.overhead + sum(len(m["content"].encode()) for m in messages)
-        offer = self.describe(structured=structured)
+        offer = self.describe()
         if cap > offer["max_tender"]:
             raise ValueError("Tender limit exceeded")
         available = (cap * SCALE - offer["input_per_million"] * bound) // offer[
@@ -258,8 +402,8 @@ class Pilot:
         check_notes,
         accept,
     ):
-        structured = request.query.get("route") == CODING_ROUTE
-        route = CODING_ROUTE if structured else ROUTE
+        structured = self.structured
+        route = self.route
         if (
             list(request.query.items()) != [("route", route)]
             or not isinstance(data, dict)
@@ -275,7 +419,7 @@ class Pilot:
             else:
                 model, message, history = completions.parse_chat(data, history_turns)
                 messages = conversation.messages(message, history)
-            if model != MODEL or type(cap) is not int or not 1 <= cap <= 2**53 - 1:
+            if model != self.model or type(cap) is not int or not 1 <= cap <= 2**53 - 1:
                 raise ValueError
         except (ValueError, RecursionError, TypeError):
             return error(400, "invalid_metered_request")
@@ -283,8 +427,10 @@ class Pilot:
         keys = request.headers.getall("Idempotency-Key", [])
         quotes = request.headers.getall(QUOTE, [])
         if not tokens and not quotes and not keys:
-            if structured and not self.coding_overhead:
-                return error(400, "unsupported_coding")
+            if self.paused:
+                return error(
+                    400, "unsupported_coding" if structured else "metered_paused"
+                )
             try:
                 terms = self.terms(messages, cap, int(time.time()) + 300)
             except ValueError:
@@ -334,8 +480,13 @@ class Pilot:
                         return error(409, "request_already_bound")
                     if not prior:
                         # A paused pilot can still settle or replay a saved choice.
-                        if structured and not self.coding_overhead:
-                            return error(409, "unsupported_coding")
+                        if self.paused:
+                            return error(
+                                409,
+                                "unsupported_coding"
+                                if structured
+                                else "metered_paused",
+                            )
                         failure = await self.prepare(
                             db, purchase, messages, cap, check_notes
                         )
@@ -347,6 +498,18 @@ class Pilot:
                 return error(409, "payment_already_bound")
             except Exception:  # noqa: BLE001 - wallet failures require reconciliation
                 return error(503, "pending_reconciliation")
+
+    async def generate(self, messages, limit):
+        if self.ollama_base:
+            payload = messages if self.structured else {"messages": messages}
+            return await coding.generate(
+                self.model, payload, limit, ollama_base=self.ollama_base
+            )
+        if self.structured:
+            return await coding.generate(self.model, messages, limit)
+        if hosted.provider_for(self.model) == "numes-btc":
+            return await hosted.metered_btc(self.model, messages, limit)
+        return await hosted.metered_chat(self.model, messages, limit)
 
     async def prepare(self, db, purchase, messages, cap, check_notes):
         """Only the first attempt may dispatch. Save the outcome before settlement."""
@@ -364,7 +527,7 @@ class Pilot:
             or any(
                 db.execute(
                     "SELECT 1 FROM submitted_proofs WHERE fingerprint=?",
-                    (fingerprint(MINT, p.secret),),
+                    (fingerprint(self.policy.mint, p.secret),),
                 ).fetchone()
                 for p in proofs
             )
@@ -386,9 +549,9 @@ class Pilot:
             return failure
         if not await change.eligible(self.policy):
             return error(503, "mint_unavailable")
-        if terms["route_id"] == CODING_ROUTE:
+        if self.structured:
             try:
-                body = await coding.generate(MODEL, messages, terms["max_tokens"])
+                body = await self.generate(messages, terms["max_tokens"])
                 answer, usage, price = measure(body, terms, messages)
             except TimeoutError:
                 return error(504, "coding_timeout")
@@ -400,7 +563,7 @@ class Pilot:
                 return error(502, "coding_invalid_response")
         else:
             try:
-                body = await hosted.metered_btc(MODEL, messages, terms["max_tokens"])
+                body = await self.generate(messages, terms["max_tokens"])
                 answer, usage, price = measure(body, terms)
             except Exception:  # noqa: BLE001 - never forward provider details
                 return error(502, "unconfirmed_metered_response")
@@ -434,7 +597,14 @@ class Pilot:
             if amount > price:
                 db.execute(
                     "INSERT INTO split_keys VALUES (?,?,?,?,?,?)",
-                    (retry, op, MINT, UNIT, KEYSET, price),
+                    (
+                        retry,
+                        op,
+                        self.policy.mint,
+                        self.policy.unit,
+                        self.policy.keyset,
+                        price,
+                    ),
                 )
 
     async def finish(self, db, wallet, accept, purchase):
@@ -450,6 +620,14 @@ class Pilot:
             (op,),
         ).fetchone()
         terms, usage = json.loads(rates), json.loads(counts)
+        if (
+            terms["route_id"] != self.route
+            or terms["model"] != self.model
+            or (terms["mint"], terms["unit"], terms["keyset"])
+            != (self.policy.mint, self.policy.unit, self.policy.keyset)
+            or ("coding" in terms) != self.structured
+        ):
+            return error(409, "request_already_bound")
         if not hmac.compare_digest(purchase.quote, self.quote(terms)):
             return error(503, "pending_reconciliation")
         policy = replace(self.policy, price=price)
@@ -482,14 +660,14 @@ class Pilot:
                     answer=answer,
                     saved=pending,
                     pack=None,
-                    dispatch_model=MODEL,
+                    dispatch_model=self.model,
                 )
                 if response.status != 200:
                     return error(503, "pending_reconciliation")
             payment = {
-                "mint": MINT,
-                "unit": UNIT,
-                "keyset": KEYSET,
+                "mint": self.policy.mint,
+                "unit": self.policy.unit,
+                "keyset": self.policy.keyset,
                 "received": amount,
                 "charged": price,
                 "change": 0,
@@ -499,9 +677,9 @@ class Pilot:
                 "id": "chatcmpl-" + op[:32],
                 "object": "chat.completion",
                 "created": created,
-                "model": MODEL,
+                "model": self.model,
                 "choices": [json.loads(answer)]
-                if terms["route_id"] == CODING_ROUTE
+                if self.structured
                 else [
                     {
                         "index": 0,

@@ -8,6 +8,17 @@ Discover the models available through this gateway and the payment options for e
 curl -sS https://compute.safebox.dev/v1/models
 ```
 
+## Metered offers
+
+Query `GET /v1/models?operation=metered` for text or
+`GET /v1/models?operation=metered-coding` for tool conversations.
+Each result is an offer. The same model may have multiple credit types
+and rates. Match the route, model, mint, unit and keyset. Check
+`input_per_million`, `output_per_million`, `rate_version`, `max_tender`
+and `output_limit` before [requesting a quote](chat-completions.md#metered-inference).
+An empty list means that operation has no active metered offers.
+[Configure the rate sheet](../deployment.md#metered-rate-sheet).
+
 ## Coding support
 
 Look for `data[].clear402[].coding.version` equal to `1` and `coding.tools` equal to `true` on the **selected offer** before sending a [coding conversation](chat-completions.md#coding-conversations). Another offer for the same model may support only ordinary chat. The optional object also gives the gateway limits. It does not guarantee the upstream model has room for every input.

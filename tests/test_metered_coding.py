@@ -432,3 +432,27 @@ async def test_coding_100x_recovery_and_isolation(case, monkeypatch):
     for bad in ("0,1,10000", "1,2,10001", "100000,400000"):
         with pytest.raises(ValueError):
             case.start(coding_overhead="256", coding_rates=bad)
+
+
+async def test_coding_one_credit_per_token_and_replay(case, monkeypatch):
+    from test_funding import token as notes
+
+    body = dict(FIRST, max_charge=4000)
+    generate = AsyncMock(return_value=response(i=842, o=53))
+    monkeypatch.setattr(coding, "generate", generate)
+    case.split.return_value = split(10000, 895, "fresh")
+    case.split.return_value.change_token = notes(9105, "fresh")
+    async with case.start(
+        coding_overhead="256", coding_rates="1000000,1000000,10000"
+    ) as c:
+        h, terms = await quote(c, body, notes(10000, "full"))
+        assert terms["input_per_million"] == terms["output_per_million"] == 1_000_000
+        assert (await c.post(PATH, json=dict(body, max_charge=256))).status == 400
+        result = await (await c.post(PATH, json=body, headers=h)).json()
+        assert result["payment"]["charged"] == 895
+        assert result["payment"]["change"] == 9105
+    async with case.start(coding_overhead="256") as c:
+        assert await (await c.post(PATH, json=body, headers=h)).json() == result
+    generate.assert_awaited_once()
+    # Replaying a receipt reopens the same idempotent wallet operation.
+    assert len({call.args[1] for call in case.split.await_args_list}) == 1

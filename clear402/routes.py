@@ -220,12 +220,22 @@ def expand_rates(config):
 
 
 def load_routes():
+    return load_sheet()[0]
+
+
+def load_sheet():
+    metered = []
+
     path = Path(os.getenv("CLEAR402_ROUTES", "routes.yaml"))
     if "CLEAR402_ROUTES" in os.environ or path.exists():
         try:
             config = yaml.load(path.read_text(encoding="utf-8"), Loader=RouteLoader)
         except yaml.YAMLError:
             raise ValueError(f"Invalid YAML in {path}") from None
+        if isinstance(config, dict) and "metered" in config:
+            metered = config.pop("metered")
+            if not isinstance(metered, list):
+                raise ValueError("Expected a metered rate list")
         if isinstance(config, dict) and set(config) == {"credits", "rates"}:
             entries = expand_rates(config)
         elif isinstance(config, dict) and set(config) == {"routes"}:
@@ -280,4 +290,4 @@ def load_routes():
             raise ValueError(f"Duplicate route {index}")
         routes[policy] = route_model(entry.get("provider", "ollama"), model)
     validate_routes(routes)
-    return routes
+    return routes, metered

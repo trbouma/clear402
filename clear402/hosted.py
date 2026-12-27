@@ -83,7 +83,7 @@ async def _completion(model, messages, *, max_tokens=None):
     api = APIS[provider]
     headers, limit = settings(provider)
     if max_tokens is not None:
-        if provider != "numes-btc" or not 1 <= max_tokens <= limit:
+        if type(max_tokens) is not int or not 1 <= max_tokens <= limit:
             raise ValueError("Invalid metered output limit")
         limit = max_tokens
     if provider == "numes-btc":
@@ -110,6 +110,12 @@ async def _completion(model, messages, *, max_tokens=None):
 
 
 async def metered_btc(model, messages, max_tokens):
+    if provider_for(model) != "numes-btc":
+        raise ValueError("Expected Numes BTC model")
+    return await metered_chat(model, messages, max_tokens)
+
+
+async def metered_chat(model, messages, max_tokens):
     return await _completion(model, messages, max_tokens=max_tokens)
 
 

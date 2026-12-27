@@ -29,8 +29,9 @@ from . import (
 from .admin import admin_handler
 from .lightning import MINT
 from .rates import rates_handler
-from .routes import MAX_SATS, load_routes, select_route, validate_routes
+from .routes import MAX_SATS, load_sheet, select_route, validate_routes
 from .routes import Policy as Policy
+from .routes import load_routes as load_routes
 from .settlement import SettlementQueue, fingerprint, matches, receiver_cipher
 from .states import unspent
 
@@ -187,6 +188,7 @@ def create_app(
     funding_tokens=False,
     cashu_sats="",
     change_limits="",
+    metered_sheet=(),
     metered_rates="",
     metered_coding_overhead="",
     metered_coding_rates="",
@@ -276,11 +278,9 @@ def create_app(
             )
 
     api_routes = routes | cash_routes
-    if (metered_coding_overhead or metered_coding_rates) and not metered_rates:
-        raise ValueError("Metered coding requires CLEAR402_METERED_RATES")
-    meter = (
-        metered.Pilot(metered_rates, api_routes, changes, database, change_secret, metered_coding_overhead, metered_coding_rates)
-        if metered_rates else None
+    meters = metered.configure(
+        metered_sheet, api_routes, changes, database, change_secret, names or {},
+        ollama_url, metered_rates, metered_coding_overhead, metered_coding_rates,
     )
     if coding_source and (preview or paid_stub):
         raise ValueError("Coding requires a real inference backend")
@@ -316,6 +316,9 @@ def create_app(
             briefing_source, briefing_feeds, "1", routes, api_routes, names or {}, changes, qr,
         )
     collection = daily.Daily(briefing, api_routes) if daily_mix else None
+    for service in (pilot, briefing, getattr(briefing, "wire", None), collection):
+        if service and service.route in meters:
+            raise ValueError("Metered route conflicts with packaged service")
     change_assets = {(p.mint, p.unit, p.keyset) for p in changes}
 
     def delivered(db, operation, result):
@@ -363,13 +366,13 @@ def create_app(
     async def cancel_payment(request):
         # The original private key identifies a single Clear purchase. An
         # exact tender has no change quote, so bind the route and price instead.
-        metered_cancel = meter and list(request.query.items()) in (
-            [("route", meter.route)], [("route", meter.coding_route)]
-        )
-        policy = meter.policy if metered_cancel else select(request)
+        meter = meters.get(request.query.get("route"))
+        if meter and list(request.query.items()) != [("route", meter.route)]:
+            return reply(400, "Expected a single metered route.")
+        policy = meter.policy if meter else select(request)
         offer = changes.get(policy)
         quotes = request.headers.getall(metered.QUOTE, [])
-        if metered_cancel:
+        if meter:
             if (len(quotes) != 1 or not re.fullmatch(r"[0-9]{10}\.[a-f0-9]{64}", quotes[0])
                     or "X-Clear402-Change" in request.headers):
                 return reply(400, "Expected saved metered quote.")
@@ -387,7 +390,7 @@ def create_app(
             return reply(400, "Expected a single Clear payment and its saved terms.")
         exact = "X-Clear402-Change" not in request.headers
         try:
-            if metered_cancel:
+            if meter:
                 proofs = meter.tender(tokens[0])
             else:
                 proofs = policy.validate(tokens[0]) if exact else offer.validate(policy, tokens[0])
@@ -395,7 +398,7 @@ def create_app(
             return reply(400, "Invalid tender.")
         retry = digest(keys[0])
         payment = digest(tokens[0])
-        if metered_cancel:
+        if meter:
             binding = change.digest("cancel-metered-v1", retry, payment, quotes[0])
         elif exact:
             binding = change.digest(
@@ -1058,7 +1061,7 @@ def create_app(
             routes, describe, wallet, wallet_lock, mode_label, early, database=database
         ),
     )
-    app.router.add_get("/rates", rates_handler(routes, describe, preview, paid_stub, briefing))
+    app.router.add_get("/rates", rates_handler(routes, describe, preview, paid_stub, briefing, meters.values()))
     app.router.add_get("/health", health)
     app.router.add_get("/info", info)
     app.router.add_get("/logo.svg", logo)
@@ -1066,14 +1069,14 @@ def create_app(
     app.router.add_get("/api/terms", terms)
     app.router.add_post("/api/chat", paid)
     if not (preview or paid_stub):
-        async def metered_chat(request, data):
+        async def metered_chat(meter, request, data):
             return await meter.complete(
                 request, data, history_turns, lock, wallet_lock, wallet, check_notes, accept
             )
 
         completions.register(
             app, api_routes, describe, charge, history_turns, changes, pilot, briefing, coding_pilot,
-            metered_pilot=meter, meter=metered_chat,
+            meters=meters, meter=metered_chat,
         )
         if pilot:
             pilot.register(app, charge)
@@ -1087,7 +1090,7 @@ def create_app(
 
 
 async def startup():
-    routes = load_routes()
+    routes, metered_sheet = load_sheet()
     policy = next(iter(routes))
     if os.getenv("CLEAR402_PREVIEW") == "1":
         return create_app(
@@ -1139,6 +1142,7 @@ async def startup():
         change_limits=os.getenv("CLEAR402_CHANGE_LIMITS", ""),
         metered_coding_rates=os.getenv("CLEAR402_METERED_CODING_RATES", ""),
         inference_refresh_max=os.getenv("CLEAR402_INFERENCE_REFRESH_MAX", ""),
+        metered_sheet=metered_sheet,
         metered_rates=os.getenv("CLEAR402_METERED_RATES", ""),
         metered_coding_overhead=os.getenv("CLEAR402_METERED_CODING_OVERHEAD", ""),
         change_secret=secret,

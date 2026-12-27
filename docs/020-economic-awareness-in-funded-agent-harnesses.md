@@ -6,6 +6,25 @@
 
 **Give the agent a token. Let it do its work. Give it back the change.**
 
+## What changed in Goose?
+
+The main integration point was the provider. Goose could keep its ordinary
+planning and tool execution loop. Instead of reusing a static provider
+API key, the Clear402 provider holds a Cashu token whose possession conveys
+purchasing power. After settlement it stores the replacement token in
+the encrypted journal and uses that change for the next call.
+
+In the follow-up Bitcoin Savings Dashboard session, Goose began with
+1,571 Inference Credits. Clear402 recorded eight Mistral Small calls
+through OpenRouter at one credit each. Goose reported **1,563 available**
+and no pending payment. The generated JavaScript failed a browser check.
+This demonstrated repeated payments with change while leaving verification
+of the delivered work to the harness and user.
+
+The payment adapter still needs to verify terms, reserve funds and recover
+interrupted calls. A metered offer varies the charge with actual usage.
+The agent can keep the same workflow under either pricing policy.
+
 ## Economic awareness is optional
 
 Clear402 should offer the same developer experience as an API key with

@@ -72,22 +72,21 @@ def parse_chat(data, history_turns):
 
 def register(
     app, routes, describe, charge, history_turns, changes,
-    pilot=None, briefing=None, coding_pilot=None, metered_pilot=None, meter=None,
+    pilot=None, briefing=None, coding_pilot=None, meters=None, meter=None,
 ):
     offers = {}
     for policy, model in routes.items():
         offers.setdefault(model, []).append(policy)
 
     async def models(request):
-        if request.query.get("operation") == "metered-coding":
-            enabled = metered_pilot and metered_pilot.coding_overhead
+        operation = request.query.get("operation")
+        if operation in ("metered", "metered-coding"):
+            data = [
+                item.describe() for item in (meters or {}).values()
+                if not item.paused and item.structured == (operation == "metered-coding")
+            ]
             return web.json_response(
-                {"object": "list", "data": [metered_pilot.describe(structured=True)] if enabled else []},
-                headers={"Cache-Control": "no-store"},
-            )
-        if request.query.get("operation") == "metered":
-            return web.json_response(
-                {"object": "list", "data": [metered_pilot.describe()] if metered_pilot else []},
+                {"object": "list", "data": data},
                 headers={"Cache-Control": "no-store"},
             )
         if briefing and request.query.get("operation") == "briefings":
@@ -117,8 +116,8 @@ def register(
             return error(413, "Request too large.", "request_too_large")
         except (ValueError, LookupError, RecursionError, web.HTTPBadRequest):
             return error(400, "Expected a JSON request.", "invalid_json")
-        if metered_pilot and request.query.get("route") in (metered_pilot.route, metered_pilot.coding_route):
-            return await meter(request, data)
+        if selected := (meters or {}).get(request.query.get("route")):
+            return await meter(selected, request, data)
         if "X-Clear402-Metered" in request.headers:
             return error(400, "Metered offer unavailable.", "invalid_route")
         try:

@@ -20,8 +20,10 @@ Include prior turns in each request. The default is four previous exchanges with
 ## Metered inference
 
 **019 has separate opt-in text and [coding](#metered-coding-conversations) offers.** For text, check `GET /v1/models?operation=metered`
-for a `data` entry with `pricing` equal to `metered-v1` and the exact
-`route_id` below. An empty list or absent marker means unavailable.
+for a `data` entry with `pricing` equal to `metered-v1` and the desired
+model and credit identity. Use its exact `route_id` for quoting, paying and
+cancelling. The DeepSeek examples below illustrate the protocol for all
+[configured metered offers](../deployment.md#metered-rate-sheet). An empty list or absent marker means unavailable.
 The regular catalogue and fixed-price route are unchanged.
 
 Request a quote without a token or retry key on an enabled gateway.

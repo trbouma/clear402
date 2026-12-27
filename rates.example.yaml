@@ -64,3 +64,26 @@ credits:
   #   mint: https://brazil-mint.safebox.dev
   #   unit: cmu-008057f10479383f
   #   keyset: "01cce3f368fe30d2557424c024ad6f6d5320f7934129c7d6b914fd9e2e5e3354e7"
+
+# Optional API pricing, example values only. Verify overhead and usage first.
+# Uses the existing Mistral + Clear Brazil offer above. Enable change for
+# default:cmu-0021d2d6267eec95=1000 in CLEAR402_CHANGE_LIMITS.
+# For 1 credit per token, replace both per-million fields in a row with
+# input_per_token: 1 and output_per_token: 1. Check the tender covers context.
+# metered:
+#   - source: "default:cmu-0021d2d6267eec95"
+#     route_id: usage-mistral-chat
+#     operation: chat
+#     input_per_million: 10000
+#     output_per_million: 40000
+#     prompt_overhead: 256
+#     output_limit: 384
+#     max_tender: 1000
+#   - source: "default:cmu-0021d2d6267eec95"
+#     route_id: usage-mistral-code
+#     operation: coding
+#     input_per_million: 10000
+#     output_per_million: 40000
+#     prompt_overhead: 512
+#     output_limit: 4096
+#     max_tender: 1000

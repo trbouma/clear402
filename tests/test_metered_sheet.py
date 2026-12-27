@@ -1,0 +1,417 @@
+"""Offline metered sheet integration tests with synthetic Clear proofs and model servers."""
+
+import sqlite3
+from contextlib import closing
+from dataclasses import replace
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+import yaml
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
+from test_coding import BODY, reply
+from test_metered import POLICY, RATES
+from test_service import headers, policy, wallet
+
+from clear402 import change, create_app, hosted, metered
+from clear402.routes import load_routes, load_sheet
+from clear402.settlement import receiver_cipher
+
+pytestmark = pytest.mark.asyncio
+PATH = "/v1/chat/completions?route="
+CANCEL = "/v1/payments/cancel?route="
+PRESET = {
+    "source": "source",
+    "route_id": "usage",
+    "operation": "chat",
+    "input_per_million": 1000,
+    "output_per_million": 4000,
+    "prompt_overhead": 256,
+    "output_limit": 64,
+}
+SOURCE = replace(policy, route_id="source", price=7)
+MODEL = "openrouter://test/model"
+CHAT = {
+    "model": MODEL,
+    "messages": [{"role": "user", "content": "Hello"}],
+    "max_charge": 5,
+}
+
+
+def note(value, secret="start", p=SOURCE):
+    return headers(secret, value, p.keyset, m=p.mint, u=p.unit)["X-Cashu"]
+
+
+def receipt(q, amount=10):
+    return {
+        "X-Cashu": note(amount),
+        "Idempotency-Key": "a" * 64,
+        metered.QUOTE: q["quote"],
+    }
+
+
+def response(model):
+    return {
+        "model": model,
+        "choices": [
+            {
+                "finish_reason": "stop",
+                "message": {"role": "assistant", "content": "Hello"},
+            }
+        ],
+        "usage": {"prompt_tokens": 201, "completion_tokens": 50, "total_tokens": 251},
+    }
+
+
+@pytest.fixture
+def setup(tmp_path, monkeypatch):
+    db = tmp_path / "test.db"
+    w = wallet()
+    w.pubkey_hex = "a" * 64
+    w.accept_clear_payment_with_change.return_value = SimpleNamespace(
+        received=10,
+        charged=1,
+        change=9,
+        change_token=note(9, "returned"),
+        proof_event_id="event",
+        mint=policy.mint,
+        unit=policy.unit,
+        keyset=policy.keyset,
+    )
+    monkeypatch.setattr(change.ClearSplitJournal, "status", lambda *_: "complete")
+    monkeypatch.setattr("clear402.unspent", AsyncMock(return_value=True))
+    monkeypatch.setattr(change, "eligible", AsyncMock(return_value=True))
+    for provider in ["NUMES", "NUMES_BTC", "OPENROUTER"]:
+        monkeypatch.setenv(f"CLEAR402_{provider}_API_KEY", provider)
+        monkeypatch.setenv(f"CLEAR402_{provider}_MAX_TOKENS", "512")
+
+    def start(rows, routes=None, **kw):
+        routes = routes or {SOURCE: MODEL}
+        limits = ",".join(f"{p.route_id or 'default:' + p.unit}=100" for p in routes)
+        app = create_app(
+            next(iter(routes)),
+            w,
+            db,
+            routes=routes,
+            change_secret="test",
+            early=True,
+            cipher=receiver_cipher("test"),
+            change_limits=limits,
+            metered_sheet=rows,
+            **kw,
+        )
+        return TestClient(TestServer(app))
+
+    return start, w, db
+
+
+@pytest.mark.parametrize("provider", ["openrouter", "ollama", "numes", "numes-btc"])
+@pytest.mark.parametrize("operation", ["chat", "coding"])
+async def test_provider_dispatch_and_change(setup, monkeypatch, provider, operation):
+    start, _, db = setup
+    model = hosted.route_model(
+        provider, "local:1" if provider == "ollama" else "test/model"
+    )
+    upstream = model.split("://")[-1]
+    calls = []
+
+    async def check(request):
+        calls.append("key")
+        return web.json_response(
+            {
+                "data": {
+                    "billing_currency": "BTC",
+                    "disabled": False,
+                    "is_management_key": False,
+                }
+            }
+        )
+
+    async def infer(request):
+        body = await request.json()
+        calls.append((body, request.headers.get("Authorization")))
+        result = response(upstream)
+        if operation == "coding":
+            result.update(reply())
+        return web.json_response(result)
+
+    app = web.Application()
+    app.router.add_get("/key", check)
+    app.router.add_post(
+        "/v1/chat/completions" if provider == "ollama" else "/chat/completions", infer
+    )
+    async with TestServer(app) as server:
+        url = str(server.make_url("")).rstrip("/")
+        if provider == "ollama":
+            monkeypatch.setenv("CLEAR402_OLLAMA_URL", url)
+        else:
+            monkeypatch.setitem(hosted.APIS, provider, url)
+        row = dict(PRESET, operation=operation)
+        data = dict(BODY if operation == "coding" else CHAT, model=model, max_charge=5)
+        async with start([row], {SOURCE: model}) as c:
+            path = PATH + "usage"
+            r = await c.post(path, json=data)
+            assert r.status == 402 and calls == []
+            q = await r.json()
+            assert q["terms"]["provider"] == provider
+            assert q["terms"]["max_tokens"] == 64
+            for _ in range(2):
+                r = await c.post(path, json=data, headers=receipt(q))
+                assert r.status == 200
+                result = await r.json()
+                assert result["payment"]["charged"] == 1
+                assert result["payment"]["change"] == 9
+                assert result["payment"]["unit"] == policy.unit
+                assert result["model"] == model
+                assert result["choices"][0]["finish_reason"] == (
+                    "tool_calls" if operation == "coding" else "stop"
+                )
+        if provider == "numes-btc":
+            assert calls.pop(0) == "key"
+        ((body, auth),) = calls
+        assert body["model"] == upstream and body["max_tokens"] == 64
+        assert auth == (
+            None
+            if provider == "ollama"
+            else "Bearer " + provider.upper().replace("-", "_")
+        )
+        assert "max_charge" not in body
+    with closing(sqlite3.connect(db)) as conn:
+        assert conn.execute(
+            "select mint,unit,keyset,price from split_keys"
+        ).fetchone() == (policy.mint, policy.unit, policy.keyset, 1)
+
+
+async def test_sheet_coexists_with_legacy_and_fixed(setup, monkeypatch, tmp_path):
+    start, _, _ = setup
+    rates = {
+        "credits": {
+            "a": {"mint": policy.mint, "unit": policy.unit, "keyset": policy.keyset},
+            "b": {"mint": POLICY.mint, "unit": POLICY.unit, "keyset": POLICY.keyset},
+        },
+        "rates": [
+            {"model": "local:1", "prices": {"a": 7}},
+            {
+                "provider": "numes-btc",
+                "model": metered.MODEL.split("://")[1],
+                "prices": {"b": {"price": 1, "route_id": metered.SOURCE}},
+            },
+        ],
+        "metered": [
+            dict(PRESET, source="default:" + policy.unit),
+            dict(
+                PRESET, source=metered.SOURCE, route_id="usage-code", operation="coding"
+            ),
+        ],
+    }
+    path = tmp_path / "rates.yaml"
+    path.write_text(yaml.safe_dump(rates))
+    monkeypatch.setenv("CLEAR402_ROUTES", str(path))
+    routes, rows = load_sheet()
+    assert routes == load_routes()
+    async with start(
+        [], routes, metered_rates=RATES, metered_coding_overhead="256"
+    ) as c:
+        fixed = await (await c.get("/v1/models")).json()
+        legacy = await (await c.get("/v1/models?operation=metered")).json()
+    async with start(
+        rows, routes, metered_rates=RATES, metered_coding_overhead="256"
+    ) as c:
+        assert await (await c.get("/v1/models")).json() == fixed
+        offers = (await (await c.get("/v1/models?operation=metered")).json())["data"]
+        assert offers[:-1] == legacy["data"]
+        assert offers[-1]["unit"] == policy.unit and offers[-1]["model"] == "local:1"
+        coding = (await (await c.get("/v1/models?operation=metered-coding")).json())[
+            "data"
+        ]
+        page = await (await c.get("/rates")).text()
+        assert "Metered API rates" in page and "usage-code" in page and "7 CMU" in page
+        assert [o["route_id"] for o in coding] == [metered.CODING_ROUTE, "usage-code"]
+        assert (await c.post(PATH + "usage", json=CHAT)).status == 400
+        assert (
+            await c.post(PATH + "usage", json=dict(CHAT, model="local:1"))
+        ).status == 402
+
+
+async def test_reprice_recover_and_route_isolation(setup, monkeypatch):
+    start, w, _ = setup
+    gen = AsyncMock(return_value=response("test/model"))
+    monkeypatch.setattr(hosted, "metered_chat", gen)
+    other = dict(PRESET, route_id="other", output_per_million=5000)
+    path = PATH + "usage"
+    async with start([PRESET, other]) as c:
+        q = await (await c.post(path, json=CHAT)).json()
+        h = receipt(q)
+        assert (await c.post(PATH + "other", json=CHAT, headers=h)).status == 409
+        assert (
+            await c.post(path, json=CHAT, headers={**h, "X-Cashu": note(10, p=POLICY)})
+        ).status == 400
+        gen.assert_not_awaited()
+        w.accept_clear_payment_with_change.side_effect = TimeoutError
+        assert (await c.post(path, json=CHAT, headers=h)).status == 503
+    w.accept_clear_payment_with_change.side_effect = None
+    async with start([dict(PRESET, input_per_million=1500), other]) as c:
+        assert (await c.post(PATH + "other", json=CHAT, headers=h)).status == 409
+        assert (await c.post(CANCEL + "usage", headers=h)).status == 409
+        r = await c.post(path, json=CHAT, headers=h)
+        assert r.status == 200 and (await r.json())["metering"] == q["terms"]
+    gen.assert_awaited_once()
+
+
+async def test_invalid_usage_and_cancellation(setup, monkeypatch):
+    start, w, _ = setup
+    gen = AsyncMock(return_value=response("unexpected"))
+    monkeypatch.setattr(hosted, "metered_chat", gen)
+    path = PATH + "usage"
+    async with start([PRESET]) as c:
+        h = receipt(await (await c.post(path, json=CHAT)).json())
+        assert (await c.post(path, json=CHAT, headers=h)).status == 502
+        gen.return_value = dict(response("test/model"), usage={})
+        assert (await c.post(path, json=CHAT, headers=h)).status == 502
+        assert (await c.post(CANCEL + "usage", headers=h)).status == 200
+        assert (await c.post(path, json=CHAT, headers=h)).status == 409
+    w.accept_clear_payment_with_change.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"input_per_million": True},
+        {"output_per_million": 0},
+        {"max_tender": 101},
+        {"prompt_overhead": 1.5},
+        {"source": "absent"},
+        {"route_id": "source"},
+        {"route_id": metered.ROUTE},
+        {"output_limit": 513},
+        {"operation": "briefing"},
+        {"extra": True},
+        {"paused": "false"},
+        {"response_model": ""},
+        {"route_id": "bad route"},
+    ],
+)
+async def test_invalid_sheet(setup, bad):
+    start, _, _ = setup
+    with pytest.raises(ValueError):
+        start([dict(PRESET, **bad)])
+
+
+async def test_reject_conflicting_sources(setup):
+    start, _, _ = setup
+    with pytest.raises(ValueError):
+        start([PRESET, PRESET])
+    with pytest.raises(ValueError, match="with change"):
+        create_app(
+            SOURCE, None, ":memory:", routes={SOURCE: MODEL}, metered_sheet=[PRESET]
+        )
+
+
+async def test_whole_credit_exact_and_recovery_only(setup, monkeypatch):
+    start, w, db = setup
+    gen = AsyncMock(return_value=response("test/model-v2"))
+    monkeypatch.setattr(hosted, "metered_chat", gen)
+    # 201 * 4000 + 50 * 4000 = 1,004,000. Charge two, despite fixed price seven.
+    row = dict(PRESET, input_per_million=4000, response_model="test/model-v2")
+    w.accept_pending_clear_receipt.return_value["amount"] = 2
+    path = PATH + "usage"
+    data = dict(CHAT, max_charge=2)
+    async with start([row]) as c:
+        q = await (await c.post(path, json=data)).json()
+        h = receipt(q, 2)
+        result = await (await c.post(path, json=data, headers=h)).json()
+        assert result["payment"]["charged"] == 2 and result["payment"]["change"] == 0
+        assert "change_token" not in result["payment"]
+    with closing(sqlite3.connect(db)) as conn:
+        assert conn.execute("select model from dispatches").fetchone() == (MODEL,)
+    async with start([dict(row, paused=True)]) as c:
+        assert "Metered API rates" not in await (await c.get("/rates")).text()
+        assert (await (await c.get("/v1/models?operation=metered")).json())[
+            "data"
+        ] == []
+        assert (await c.post(path, json=data)).status == 400
+        assert await (await c.post(path, json=data, headers=h)).json() == result
+        other = {**h, "Idempotency-Key": "c" * 64, "X-Cashu": note(2, "other")}
+        assert (await c.post(path, json=data, headers=other)).status == 409
+        assert (await c.post(CANCEL + "usage", headers=other)).status == 200
+    gen.assert_awaited_once()
+
+
+async def test_documented_mistral_rates(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    source = (root / "rates.example.yaml").read_text()
+    base, example = source.split("# metered:\n")
+    sheet = (
+        base
+        + "metered:\n"
+        + "".join(line.removeprefix("# ") for line in example.splitlines(keepends=True))
+    )
+    config = tmp_path / "rates.yaml"
+    config.write_text(sheet)
+    monkeypatch.setenv("CLEAR402_ROUTES", str(config))
+    monkeypatch.setenv("CLEAR402_OPENROUTER_API_KEY", "test")
+    monkeypatch.setenv("CLEAR402_OPENROUTER_MAX_TOKENS", "384")
+    routes, rows = load_sheet()
+    w = wallet()
+    w.pubkey_hex = "b" * 64
+
+    def client(enabled):
+        app = create_app(
+            next(iter(routes)),
+            w,
+            tmp_path / "db",
+            routes=routes,
+            early=True,
+            cipher=receiver_cipher("test"),
+            change_secret="test",
+            change_limits="default:cmu-0021d2d6267eec95=1000",
+            metered_sheet=rows if enabled else [],
+        )
+        return TestClient(TestServer(app))
+
+    async with client(False) as c:
+        fixed = await (await c.get("/v1/models")).json()
+    async with client(True) as c:
+        assert await (await c.get("/v1/models")).json() == fixed
+        for operation, route, body, limit in [
+            ("metered", "usage-mistral-chat", CHAT, 384),
+            ("metered-coding", "usage-mistral-code", BODY, 4096),
+        ]:
+            catalog = await (await c.get("/v1/models?operation=" + operation)).json()
+            (offer,) = catalog["data"]
+            assert offer["route_id"] == route
+            r = await c.post(
+                PATH + route, json=dict(body, model=offer["model"], max_charge=500)
+            )
+            assert r.status == 402
+            terms = (await r.json())["terms"]
+            assert terms["max_tokens"] == limit
+            assert terms["input_per_million"] == 10000
+            assert terms["output_per_million"] == 40000
+    w.accept_clear_payment_with_change.assert_not_awaited()
+
+
+async def test_whole_token_rate_normalization(setup):
+    start, _, _ = setup
+    row = dict(PRESET, input_per_token=1, output_per_token=2)
+    for k in ("input_per_million", "output_per_million"):
+        with pytest.raises(ValueError):
+            start([row])
+        row.pop(k)
+    for bad in [True, 0, -1, 1.5, 1000]:
+        with pytest.raises(ValueError):
+            start([dict(row, input_per_token=bad)])
+    async with start([row]) as c:
+        catalog = await (await c.get("/v1/models?operation=metered")).json()
+    assert catalog["data"][0]["input_per_million"] == 1_000_000
+    assert catalog["data"][0]["output_per_million"] == 2_000_000
+    async with start(
+        [dict(PRESET, input_per_million=1_000_000, output_per_million=2_000_000)]
+    ) as c:
+        assert await (await c.get("/v1/models?operation=metered")).json() == catalog
+    del row["output_per_token"]
+    with pytest.raises(ValueError):
+        start([row])

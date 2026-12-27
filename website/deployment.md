@@ -123,9 +123,83 @@ customer needs no bitcoin balance or Numes account.
 4. Run the catalogue checks below without `--probe` before enabling traffic.
    A probe sends billable requests.
 
+## Metered rate sheet
+
+Keep a fixed price for a packaged service such as a decision or briefing.
+For general inference, add a top-level `metered` list to the YAML file
+selected by `CLEAR402_ROUTES`. It works alongside either `credits` and
+`rates` or a flat `routes` list. Omit it to keep current behavior.
+
+For example, the Mistral row in `rates.example.yaml` accepts **Clear Brazil**
+credits. Append `default:cmu-0021d2d6267eec95=1000` to
+`CLEAR402_CHANGE_LIMITS` if absent. The example below uses illustrative
+prices and overheads. Validate them before accepting payments.
+
+```yaml
+metered:
+  - source: "default:cmu-0021d2d6267eec95"
+    route_id: usage-mistral-chat
+    operation: chat
+    input_per_million: 10000
+    output_per_million: 40000
+    prompt_overhead: 256
+    output_limit: 384
+    max_tender: 1000
+  - source: "default:cmu-0021d2d6267eec95"
+    route_id: usage-mistral-code
+    operation: coding
+    input_per_million: 10000
+    output_per_million: 40000
+    prompt_overhead: 512
+    output_limit: 4096
+    max_tender: 1000
+```
+
+For **Inference Credits** instead, use `source: inference-mistral` if
+that named Mistral route is configured with change. Give each additional
+offer a unique route ID. The source determines the model, provider, mint,
+unit and full keyset. Changing the metered rate leaves the source's
+fixed price and existing QR, prepaid, Lightning and packaged services intact.
+
+- **Source.** Use the same unique Clear selector as the change configuration.
+  Keep the durable receiver, recovery database and change journal. Cashu sats
+  and Lightning retain their own payment paths.
+- **Price.** Use positive whole credit rates per million input and output
+  tokens. With the example rates, 1,000 input plus 200 output tokens cost
+  18 credits. The gateway adds both costs before rounding up once.
+  For whole credits per token, replace both per-million fields with
+  `input_per_token: 1` and `output_per_token: 1` (or another pair of integers
+  from 1 to 999). Discovery and receipts always use per-million units.
+  Cached input counts at the input rate. The optional `max_tender` defaults
+  to the source limit and cannot exceed it or 10,000 credits.
+- **Capacity.** Set a positive `prompt_overhead` for each model and operation.
+  Validate the conservative input estimate against full conversations and
+  tool schemas. Test provider usage, output limits and tool support before
+  enabling a route. `output_limit` is at most 8,192. Hosted chat and Numes
+  coding also respect the corresponding provider's configured token limit.
+  OpenRouter metered coding uses the row's output limit independently of
+  fixed-price coding.
+- **Providers.** OpenRouter, Numes and Numes BTC use their existing separate
+  credentials. Ollama needs a compatible `/v1/chat/completions` endpoint
+  at `CLEAR402_OLLAMA_URL` that reports usage. The model returned by the
+  provider must match the requested upstream ID. If a provider resolves an
+  alias, set `response_model` to the exact verified canonical response ID.
+  Missing or invalid usage, incomplete output and mismatched models fail
+  before payment settlement. The provider may still bill the operator.
+- **Discovery.** Restart with the updated file and inspect `/rates`,
+  `/v1/models?operation=metered` and `/v1/models?operation=metered-coding`.
+  Check an [unpaid quote](api-reference/chat-completions.md#metered-inference)
+  before funding. Each client must support the selected model and route.
+- **Recovery.** A new rate invalidates unused quotes. Saved purchases retain
+  their original terms. To stop new business, leave the row and source in
+  place with `paused: true`. This hides the offer and blocks new purchases
+  while allowing saved receipts, interrupted settlement and cancellation.
+  Keep the original route ID, model, operation, credit identity, receiver
+  and change configuration available throughout recovery.
+
 ## Metered DeepSeek pilot
 
-Leave `CLEAR402_METERED_RATES` empty for normal operation. The separate
+Existing DeepSeek settings work alongside the YAML list. Leave `CLEAR402_METERED_RATES` empty to skip the legacy pilot. The separate
 [019 API](api-reference/chat-completions.md#metered-inference) needs the
 Numes BTC DeepSeek 1017 source above, its Clear Brazil Inference Credit
 identity, a durable receiver and change enabled for that source. Keep
@@ -182,6 +256,17 @@ in `/info` and the coding offer in `/v1/models?operation=metered-coding`
 before funding. A 10,000-credit tender can have a smaller per-call ceiling.
 The [Goose receipts](milestone-019.md) would cost 106 and 109 credits under
 these rates. This is a calculation using previous usage.
+
+### One credit per token with Goose
+
+For the existing DeepSeek Flash 1017 coding pilot, keep the refresh limit
+above and set `CLEAR402_METERED_CODING_RATES=1000000,1000000,10000`.
+Use a Goose build that accepts this rate pair. At these rates 842 prompt
+tokens plus 53 completion tokens cost 895 credits. A 10,000-credit token
+returns 9,105 in change. This example was tested with synthetic credits.
+The conservative quote counts serialized input bytes plus 256 for overhead.
+A 10,000-credit ceiling leaves room for 8,720 input bytes with 1,024 output
+tokens. Large tool lists and conversation histories can exceed that budget.
 
 Finish outstanding quotes before repricing. Unaccepted quotes need a new
 challenge after a rate change. To roll back pricing, clear only

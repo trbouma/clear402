@@ -31,6 +31,24 @@ a previous assignment without changing how it approached the calculator.
 The next example shows where adapting the plan to the budget helped.
 It also explains where those 1,572 credits came from.
 
+## What happened on the next eight calls?
+
+We asked Goose to turn the calculator into a dashboard. Its Clear402
+provider held a Cashu token in place of a provider API key. Anyone holding
+that token could spend it. After each paid answer the provider saved the
+change securely and used it to pay for the next one. Goose kept its
+usual workflow for inspecting and editing files.
+
+**1,571 credits in · 8 calls at 1 credit each · 1,563 credits left**
+
+The payments worked. The dashboard still needed repairs because its
+JavaScript ended mid-function. A receipt tells us what the agent spent.
+A browser test tells us whether the work is finished.
+
+With [metered pricing](milestone-019.md), each answer can cost a
+different number of credits. The agent can still pay with a token and
+continue with the change.
+
 ## Could 1,791 credits finish the game?
 
 Goose had already added three stars to the Memory Match victory screen.
