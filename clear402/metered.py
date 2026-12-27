@@ -27,6 +27,8 @@ SCALE = 1_000_000
 MAX_CODING_CHARGE = 10_000
 MAX_INFERENCE_TENDER = 100_000
 QUOTE = "X-Clear402-Metered"
+MODE_HEADER = "X-Clear402-Metering"
+PASS = "pass-through"
 PRIVATE = {"Cache-Control": "no-store"}
 
 
@@ -84,16 +86,20 @@ def measure(body, terms, payload=None):
     i, o = usage["prompt_tokens"], usage["completion_tokens"]
     if type(i) is not int or type(o) is not int:
         raise ValueError
+    passthrough = terms.get("metering_mode") == PASS
     total = usage.get("total_tokens", i + o)
     if (
         type(total) is not int
-        or not 0 < i <= terms["input_bound"]
+        or not 0 < i <= (1_048_576 if passthrough else terms["input_bound"])
         or not 0 < o <= terms["max_tokens"]
         or total != i + o
     ):
         raise ValueError
     weighted = i * terms["input_per_million"] + o * terms["output_per_million"]
     price = (weighted + SCALE - 1) // SCALE
+    if passthrough:
+        # Preserve actual usage even when the operator covers an overrun.
+        price = min(price, terms["max_charge"])
     if not 0 < price <= terms["max_charge"]:
         raise ValueError
     return (
@@ -192,6 +198,7 @@ def configure(
         pilots[CODING_ROUTE] = replace(
             base,
             route=CODING_ROUTE,
+            allow_passthrough=os.getenv("CLEAR402_METERED_CODING_PASSTHROUGH") == "1",
             limit=int(coding_limit or limit),
             structured=True,
             overhead=int(coding_overhead or 0),
@@ -319,6 +326,7 @@ class Pilot:
     ollama_base: str | None = None
     response_model: str | None = None
     paused: bool = False
+    allow_passthrough: bool = False
 
     @property
     def model(self):
@@ -352,37 +360,39 @@ class Pilot:
             terms["response_model"] = self.response_model
         return dict(terms, rate_version=change.digest(terms))
 
-    def terms(self, messages, cap, expiry):
-        # Operators must validate the byte envelope against the provider template.
+    def terms(self, messages, cap, expiry, *, passthrough=False):
+        offer = self.describe()
+        if cap > offer.get("max_charge_limit", offer["max_tender"]):
+            raise ValueError("Tender limit exceeded")
         structured = isinstance(messages, dict)
         limit = self.limit
         if structured:
-            # Include every tool schema, option, call ID, argument and tool result.
-            bound = self.overhead + len(coding.canonical(messages).encode())
             limit = min(
                 limit,
                 messages.get(
                     "max_tokens", messages.get("max_completion_tokens", limit)
                 ),
             )
-        else:
-            bound = self.overhead + sum(len(m["content"].encode()) for m in messages)
-        offer = self.describe()
-        if cap > offer.get("max_charge_limit", offer["max_tender"]):
-            raise ValueError("Tender limit exceeded")
-        available = (cap * SCALE - offer["input_per_million"] * bound) // offer[
-            "output_per_million"
-        ]
-        if available < 1:
-            raise ValueError
-        return dict(
+        terms = dict(
             offer,
             max_charge=cap,
             expires_at=expiry,
-            input_bound=bound,
-            max_tokens=min(available, limit),
             request_digest=change.digest(messages),
         )
+        if passthrough:
+            if not (
+                self.allow_passthrough and self.route == CODING_ROUTE and structured
+            ):
+                raise ValueError("Pass-through unavailable")
+            return dict(terms, metering_mode=PASS, max_tokens=min(limit, 4096))
+        if structured:
+            bound = self.overhead + len(coding.canonical(messages).encode())
+        else:
+            bound = self.overhead + sum(len(m["content"].encode()) for m in messages)
+        available = (cap * SCALE - self.input_rate * bound) // self.output_rate
+        if available < 1:
+            raise ValueError
+        return dict(terms, input_bound=bound, max_tokens=min(available, limit))
 
     def quote(self, terms):
         tag = hmac.digest(
@@ -422,6 +432,10 @@ class Pilot:
             or "X-Clear402-Change" in request.headers
         ):
             return error(400, "invalid_metered_request")
+        modes = request.headers.getall(MODE_HEADER, [])
+        if modes and (modes != [PASS] or route != CODING_ROUTE):
+            return error(400, "unsupported_metering_mode")
+        passthrough = bool(modes)
         cap = data.pop("max_charge", None)
         try:
             if structured:
@@ -438,12 +452,16 @@ class Pilot:
         keys = request.headers.getall("Idempotency-Key", [])
         quotes = request.headers.getall(QUOTE, [])
         if not tokens and not quotes and not keys:
+            if passthrough and not self.allow_passthrough:
+                return error(400, "unsupported_metering_mode")
             if self.paused:
                 return error(
                     400, "unsupported_coding" if structured else "metered_paused"
                 )
             try:
-                terms = self.terms(messages, cap, int(time.time()) + 300)
+                terms = self.terms(
+                    messages, cap, int(time.time()) + 300, passthrough=passthrough
+                )
             except ValueError:
                 return error(400, "unsupported_budget")
             return web.json_response(
@@ -499,7 +517,12 @@ class Pilot:
                                 else "metered_paused",
                             )
                         failure = await self.prepare(
-                            db, purchase, messages, cap, check_notes
+                            db,
+                            purchase,
+                            messages,
+                            cap,
+                            check_notes,
+                            passthrough=passthrough,
                         )
                         if failure is not None:
                             return failure
@@ -526,7 +549,9 @@ class Pilot:
             return await hosted.metered_btc(self.model, messages, limit)
         return await hosted.metered_chat(self.model, messages, limit)
 
-    async def prepare(self, db, purchase, messages, cap, check_notes):
+    async def prepare(
+        self, db, purchase, messages, cap, check_notes, *, passthrough=False
+    ):
         """Only the first attempt may dispatch. Save the outcome before settlement."""
         retry, op, payment = purchase.retry, purchase.operation, purchase.payment
         amount, proofs, quote = purchase.amount, purchase.proofs, purchase.quote
@@ -550,7 +575,7 @@ class Pilot:
             return error(409, "payment_already_bound")
         expiry = int(quote.split(".")[0])
         try:
-            terms = self.terms(messages, cap, expiry)
+            terms = self.terms(messages, cap, expiry, passthrough=passthrough)
             if (
                 amount > terms["max_tender"]
                 or expiry <= time.time()

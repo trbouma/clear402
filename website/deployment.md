@@ -288,6 +288,25 @@ challenge after a rate change. To roll back pricing, clear only
 large tokens or interrupted refreshes still need it. Lowering the tender
 limit can prevent spending a large remaining token on a new request.
 
+### Optional DeepSeek pass-through pilot
+
+Set `CLEAR402_METERED_CODING_PASSTHROUGH=1` to let clients explicitly
+[request pass-through](api-reference/chat-completions.md#pass-through-coding).
+The default is off. This switch applies only to the dedicated DeepSeek
+Flash 1017 coding route through Numes BTC. Standard quotes keep their
+existing byte estimate and signed terms.
+
+**The operator pays for overruns.** Any caller can request a small
+ceiling, even one credit, while using a long prompt and up to 4,096 output
+tokens. The buyer’s ceiling does not limit your BTC bill. Monitor upstream
+spending and apply appropriate provider and deployment limits. No new
+aggregate BTC spending limit is imposed by this switch.
+
+To stop new pass-through work, set the switch to `0` and restart the
+service. Keep metered coding, the database and settlement journal in place.
+Previously recorded answers can still settle or replay under their saved terms.
+An unused pass-through quote cannot begin a new inference after disablement.
+
 ## Check the model
 
 For routes using the default provider, start Ollama separately and install the model with `ollama pull gemma3:1b`.

@@ -515,3 +515,100 @@ async def test_extended_coding_budget_and_recovery(case, monkeypatch):
     monkeypatch.setenv("CLEAR402_METERED_CODING_MAX_TOKENS", "4097")
     with pytest.raises(ValueError):
         case.start(**cfg)
+
+
+PASS_HEADERS = {"X-Clear402-Metering": "pass-through"}
+PASS_CONFIG = {"coding_overhead": "256", "coding_rates": "1000000,1000000,100000"}
+
+
+async def pass_quote(c, body, note):
+    r = await c.post(PATH, json=body, headers=PASS_HEADERS)
+    assert r.status == 402
+    q = await r.json()
+    t = q["terms"]
+    assert t["metering_mode"] == "pass-through" and "input_bound" not in t
+    return {**PASS_HEADERS, KEY: "b" * 64, "X-Cashu": note, m.QUOTE: q["quote"]}, t
+
+
+@pytest.mark.parametrize(("used", "charge"), [(1902, 1963), (11000, 10000)])
+async def test_passthrough_large_context_capped_change_and_recovery(
+    case, monkeypatch, used, charge
+):
+    from test_funding import token as notes
+
+    body = deepcopy(FIRST)
+    body["messages"][-1]["content"] = "x" * 14000
+    body["max_charge"] = 10000
+    monkeypatch.setenv("CLEAR402_METERED_CODING_MAX_TOKENS", "4096")
+    async with case.start(**PASS_CONFIG) as c:
+        assert (await c.post(PATH, json=body, headers=PASS_HEADERS)).status == 400
+        catalog = await (await c.get(DISCOVERY)).json()
+    monkeypatch.setenv("CLEAR402_METERED_CODING_PASSTHROUGH", "1")
+    generate = AsyncMock(return_value=response(i=used, o=61))
+    monkeypatch.setattr(coding, "generate", generate)
+    async with case.start(**PASS_CONFIG) as c:
+        assert await (await c.get(DISCOVERY)).json() == catalog
+        assert (await c.post(PATH, json=body)).status == 400
+        assert (await c.post(TEXT, json=body, headers=PASS_HEADERS)).status == 400
+        assert (
+            await c.post(PATH, json=dict(body, max_charge=10001), headers=PASS_HEADERS)
+        ).status == 400
+        h, t = await pass_quote(c, body, notes(80000, "original"))
+        assert t["max_tokens"] == 4096
+        assert (
+            await c.post(
+                PATH,
+                json=body,
+                headers={k: v for k, v in h.items() if k != m.MODE_HEADER},
+            )
+        ).status == 409
+        assert (
+            await c.post(PATH, json=dict(body, max_charge=9999), headers=h)
+        ).status == 409
+        assert (
+            await c.post(
+                PATH, json=body, headers={**h, "X-Cashu": notes(9999, "small")}
+            )
+        ).status == 400
+        generate.assert_not_awaited()
+        case.split.side_effect = TimeoutError
+        assert (await c.post(PATH, json=body, headers=h)).status == 503
+        assert (await c.post(CANCEL, headers=h)).status == 409
+    monkeypatch.delenv("CLEAR402_METERED_CODING_PASSTHROUGH")
+    case.split.side_effect = None
+    case.split.return_value = split(80000, charge, "returned")
+    case.split.return_value.change_token = notes(80000 - charge, "returned")
+    async with case.start(**PASS_CONFIG) as c:
+        for _ in range(2):
+            r = await c.post(PATH, json=body, headers=h)
+            assert r.status == 200
+            data = await r.json()
+            assert data["metering"] == t and data["usage"]["prompt_tokens"] == used
+            assert (
+                data["payment"]["charged"] == charge
+                and data["payment"]["change"] == 80000 - charge
+            )
+    generate.assert_awaited_once()
+    assert generate.await_args.args[1] == {
+        k: v for k, v in body.items() if k != "max_charge"
+    }
+    assert len({call.args[1] for call in case.split.await_args_list}) == 1
+
+
+async def test_passthrough_exact_and_cancel(case, monkeypatch):
+    monkeypatch.setenv("CLEAR402_METERED_CODING_PASSTHROUGH", "1")
+    generate = AsyncMock(return_value=response(i=1500, o=300))
+    monkeypatch.setattr(coding, "generate", generate)
+    async with case.start(**PASS_CONFIG) as c:
+        body = dict(FIRST, max_charge=8, max_tokens=300)
+        h, t = await pass_quote(c, body, token(8))
+        assert t["max_tokens"] == 300
+        r = await c.post(PATH, json=body, headers=h)
+        assert r.status == 200 and (await r.json())["payment"]["change"] == 0
+        generate.return_value = response(i=1500, o=301)
+        h, _ = await pass_quote(c, body, token(8, "new"))
+        h[KEY] = "c" * 64
+        assert (await c.post(PATH, json=body, headers=h)).status == 502
+        assert (await (await c.post(CANCEL, headers=h)).json())["charged"] == 0
+        assert (await c.post(PATH, json=body, headers=h)).status == 409
+    case.w.stage_pasted_clear_token.assert_awaited_once()

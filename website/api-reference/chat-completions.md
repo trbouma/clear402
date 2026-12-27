@@ -391,3 +391,29 @@ that error alone as the cancellation receipt.
 Back up the receipt database including `cancelled_changes` together with
 the split journals. A rollback that loses cancellation records or runs
 code that ignores them can permit old retries.
+
+## Pass-through coding
+
+For `metered-numes-deepseek-1017-coding` only, send the following header
+on both the unpaid quote and the paid request, including retries.
+
+```http
+X-Clear402-Metering: pass-through
+```
+
+Use the same model, messages, tools, `max_charge` and payment headers as
+for conservative coding. Check that the signed terms include
+`metering_mode: pass-through` and omit `input_bound`. A missing or
+different mode means the client must stop before sending a token.
+
+Clear402 skips the input cost estimate. The output allowance is the
+smallest of the client’s requested limit, the offer limit and 4,096.
+Message, tool, payload and timeout limits still apply. Clear402 validates
+the provider’s actual usage and computes the rounded charge as usual,
+then charges the smaller of that amount and `max_charge`. The response
+preserves actual token counts even when the operator absorbs excess cost.
+
+With a ceiling of 10,000 credits and a rate of one credit per token,
+9,800 input and 2,000 output tokens cost the buyer 10,000 credits.
+An 80,000-credit tender returns 70,000. A lower ceiling remains binding.
+A failed request still requires recovery or verified cancellation.
