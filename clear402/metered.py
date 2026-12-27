@@ -9,7 +9,7 @@ import time
 from contextlib import closing
 from dataclasses import dataclass, replace
 
-from aiohttp import web
+from aiohttp import ClientConnectionError, web
 
 from . import change, coding, completions, conversation, hosted
 from .settlement import fingerprint
@@ -27,7 +27,13 @@ PRIVATE = {"Cache-Control": "no-store"}
 
 
 def error(status, code):
-    return completions.error(status, code.replace("_", " "), code, **PRIVATE)
+    headers = PRIVATE.copy()
+    if code in {
+        "coding_timeout", "coding_output_limit", "coding_invalid_response",
+        "provider_unavailable", "purchase_cancelled",
+    }:
+        headers["X-Clear402-Failure"] = code
+    return completions.error(status, code.replace("_", " "), code, **headers)
 
 
 def measure(body, terms, payload=None):
@@ -41,6 +47,9 @@ def measure(body, terms, payload=None):
     ):
         raise ValueError
     choice = choices[0]
+    # A truncated coding reply can omit the message entirely.
+    if payload is not None and choice.get("finish_reason") == "length":
+        raise coding.OutputLimit
     message = choice["message"]
     if payload is not None:
         # Persist only the sanitized choice. Reasoning contributes to usage,
@@ -385,7 +394,7 @@ class Pilot:
                 return error(504, "coding_timeout")
             except coding.OutputLimit:
                 return error(502, "coding_output_limit")
-            except hosted.ProviderUnavailable:
+            except (hosted.ProviderUnavailable, ClientConnectionError):
                 return error(502, "provider_unavailable")
             except Exception:  # noqa: BLE001 - never forward provider details
                 return error(502, "coding_invalid_response")

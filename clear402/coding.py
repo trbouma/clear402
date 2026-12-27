@@ -190,7 +190,9 @@ async def generate(model, payload, limit):
     ):
         if response.status in (408, 504):
             raise CodingTimeout
-        if response.status in (429, 503):
+        if response.status in (429, 503) or (
+            provider == "numes-btc" and 500 <= response.status < 600
+        ):
             raise hosted.ProviderUnavailable("Provider busy or rate limited")
         require(response.status == 200)
         return await response.json()

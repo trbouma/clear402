@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 import test_metered
-from aiohttp import web
+from aiohttp import ClientConnectionError, web
 from aiohttp.test_utils import TestServer
 from test_coding import ASSISTANT, BODY, FOLLOW, RESULT, reply
 from test_metered import KEY, MODEL, token
@@ -224,8 +224,10 @@ async def test_tool_call_recovery_even_if_coding_paused(case, monkeypatch):
         "usage",
         "model",
         "length",
+        "length_without_message",
         "timeout",
         "busy",
+        "disconnect",
     ],
 )
 async def test_fail_closed_and_cancel(case, monkeypatch, reason):
@@ -245,10 +247,14 @@ async def test_fail_closed_and_cancel(case, monkeypatch, reason):
         d["usage"]["total_tokens"] = 0
     if reason == "model":
         d["model"] = "other"
+    if reason == "length_without_message":
+        d["choices"][0] = {"finish_reason": "length"}
     if reason == "length":
         d["choices"][0]["finish_reason"] = "length"
     if reason == "timeout":
         generate.side_effect = TimeoutError
+    if reason == "disconnect":
+        generate.side_effect = ClientConnectionError("private upstream detail")
     if reason == "busy":
         generate.side_effect = hosted.ProviderUnavailable
     monkeypatch.setattr(coding, "generate", generate)
@@ -256,13 +262,21 @@ async def test_fail_closed_and_cancel(case, monkeypatch, reason):
         h, _ = await quote(c, body)
         r = await c.post(PATH, json=body, headers=h)
         assert r.status == (504 if reason == "timeout" else 502)
-        assert (await r.json())["error"]["code"] == {
+        expected = {
             "timeout": "coding_timeout",
             "length": "coding_output_limit",
+            "length_without_message": "coding_output_limit",
             "busy": "provider_unavailable",
+            "disconnect": "provider_unavailable",
         }.get(reason, "coding_invalid_response")
+        assert r.headers["X-Clear402-Failure"] == expected
+        assert r.headers["Cache-Control"] == "no-store"
+        assert (await r.json())["error"]["code"] == expected
+        assert "private" not in await r.text()
         assert (await (await c.post(CANCEL, headers=h)).json())["charged"] == 0
-        assert (await c.post(PATH, json=body, headers=h)).status == 409
+        cancelled = await c.post(PATH, json=body, headers=h)
+        assert cancelled.status == 409
+        assert cancelled.headers["X-Clear402-Failure"] == "purchase_cancelled"
     case.split.assert_not_awaited()
     case.w.stage_pasted_clear_token.assert_not_awaited()
 
@@ -296,6 +310,29 @@ async def test_overbound_usage_never_settles(case, monkeypatch):
         assert (await (await c.post(CANCEL, headers=h)).json())["charged"] == 0
     case.w.stage_pasted_clear_token.assert_not_awaited()
     case.split.assert_not_awaited()
+
+
+@pytest.mark.parametrize("status", [429, 500, 502, 503, 504])
+async def test_metered_provider_failure_headers(case, monkeypatch, status):
+    async def unavailable(request):
+        return web.Response(status=status, text="private provider error")
+
+    app = web.Application()
+    app.router.add_post("/chat/completions", unavailable)
+    monkeypatch.setattr(hosted, "verify_btc_key", AsyncMock())
+    async with TestServer(app) as server, case.start(coding_overhead="512") as c:
+        monkeypatch.setitem(
+            hosted.APIS, "numes-btc", str(server.make_url("/")).rstrip("/")
+        )
+        h, _ = await quote(c)
+        r = await c.post(PATH, json=FIRST, headers=h)
+        expected = "coding_timeout" if status == 504 else "provider_unavailable"
+        assert r.status == (504 if status == 504 else 502)
+        assert r.headers["X-Clear402-Failure"] == expected
+        assert (await r.json())["error"]["code"] == expected
+        assert "private provider error" not in await r.text()
+    case.split.assert_not_awaited()
+    case.w.stage_pasted_clear_token.assert_not_awaited()
 
 
 async def test_wrong_btc_key_stops_before_dispatch(case, monkeypatch):

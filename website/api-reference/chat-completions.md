@@ -204,7 +204,12 @@ timed out waiting for Clear402. A client timeout may leave no HTTP response.
 After submission, recover or verify cancellation before using the token again.
 An unpaid challenge never sends the token.
 
-For HTTP 502, inspect `error.code` or the matching `X-Clear402-Failure` header.
+For both fixed-price and metered coding requests, Clear402 reports the
+failure in `X-Clear402-Failure` and the JSON field `error.code`. Goose uses
+the header first and checks the JSON code if the header is missing.
+It displays only recognized codes that match the HTTP status.
+
+For HTTP 502, check which failure Clear402 reported.
 Only `coding_output_limit` means the provider explicitly reported a length
 cutoff. A smaller edit may fit. `coding_invalid_response` means Clear402
 could not validate a complete answer or tool call. `provider_unavailable`
