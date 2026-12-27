@@ -79,6 +79,11 @@ async def test_qwen_tool_charge_and_paused_replay(case, monkeypatch):
             hosted.APIS, "openrouter", str(srv.make_url("/")).rstrip("/")
         )
         deep, qwen = (await (await c.get(DISCOVERY)).json())["data"]
+        directory = await (await c.get("/info")).json()
+        coding = directory["services"]["metered-coding"]
+        assert coding["catalogue"] == DISCOVERY and coding["offers"] == 2
+        page = await (await c.get("/services")).text()
+        assert qwen["model"] in page and "1,000,000 input" in page
         assert deep == old["data"][0]
         assert fixed == await (await c.get("/v1/models")).json()
         assert qwen["provider"] == "openrouter" and qwen["model"] == m.QWEN_MODEL

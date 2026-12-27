@@ -650,6 +650,13 @@ async def multi(case):
 async def test_discovery_and_token_routing(multi):
     async with multi.multi() as c:
         info = await (await c.get("/info")).json()
+        funding = info["services"]["funding"]
+        assert funding["credits"] == "#/funding_credits" and funding["offers"] == 3
+        assert {"method": "GET", "path": f.DISCOVERY["status"]} in funding["endpoints"]
+        assert {"method": "POST", "path": SPLIT} in funding["endpoints"]
+        page = await (await c.get("/services")).text()
+        assert OTHER.unit in page and "Check proofs" in page and multi.path not in page
+        assert not multi.called and not multi.other_calls
         offers = info["funding_credits"]
         assert offers[0] == info["funding"]
         assert [o["unit"] for o in offers] == [f.CREDIT.unit, SECOND.unit, OTHER.unit]

@@ -1,0 +1,262 @@
+"""One public service directory, rendered as JSON and accessible HTML."""
+
+from html import escape
+from pathlib import Path
+from string import Template
+
+from aiohttp import web
+
+
+def register(
+    app,
+    *,
+    version,
+    preview,
+    stub,
+    routes,
+    cash,
+    meters,
+    decisions,
+    briefing,
+    collection,
+    funding,
+):
+    # Only advertise public operations. Never serialize handlers, credentials or
+    # recovery-only offers. Keep large catalogues behind same-origin links.
+    registered = {(r.method, r.resource.canonical) for r in app.router.routes()}
+    services = {}
+    endpoints = {
+        "resources": [("GET", "/api/free"), ("GET", "/api/paid")],
+        "chat": [("GET", "/api/terms"), ("POST", "/api/chat")],
+        "prepaid": [
+            ("POST", "/api/prepay"),
+            ("GET", "/api/prepay"),
+            ("POST", "/api/prepay/chat"),
+        ],
+        "checkout": [
+            ("POST", "/api/qr"),
+            ("POST", "/api/qr/lightning"),
+            ("GET", "/api/qr"),
+            ("POST", "/api/qr/retry"),
+            ("POST", "/api/briefings/qr"),
+        ],
+        "payments": [("GET", "/api/settlement"), ("POST", "/v1/payments/cancel")],
+    }
+    for name, paths in endpoints.items():
+        methods = [{"method": m, "path": p} for m, p in paths if (m, p) in registered]
+        if methods:
+            services[name] = {"endpoints": methods}
+
+    offers = {}
+    if ("GET", "/v1/models") in registered:
+        offers["fixed"] = routes + cash
+        for name, structured in (("metered", False), ("metered-coding", True)):
+            items = [
+                m.describe()
+                for m in meters
+                if not m.paused and m.structured == structured
+            ]
+            if items:
+                offers[name] = items
+        if decisions:
+            offers["decisions"] = [decisions.describe()]
+        if briefing:
+            offers["briefings"] = [b.describe() for b in briefing.variants()]
+        if collection:
+            p = collection.policy
+            offers["collections"] = [
+                {
+                    "model": collection.model,
+                    "route_id": collection.route,
+                    "price": p.price,
+                    "mint": p.mint,
+                    "unit": p.unit,
+                    "keyset": p.keyset,
+                }
+            ]
+        for name, rows in offers.items():
+            catalogue = "/v1/models"
+            if name == "collections":
+                catalogue = "/api/terms?route=" + collection.route
+            elif name != "fixed":
+                catalogue += "?operation=" + name
+            services[name] = {
+                "catalogue": catalogue,
+                "offers": len(rows),
+                "post": "/v1/"
+                + (
+                    name
+                    if name in ("decisions", "briefings", "collections")
+                    else "chat/completions"
+                ),
+            }
+    credits = funding.get("funding_credits", [])
+    if credits:
+        services["funding"] = {
+            "credits": "#/funding_credits",
+            "offers": len(credits),
+            "endpoints": [
+                {"method": method, "path": path}
+                for method, path in sorted(registered)
+                if method in ("GET", "POST") and path.startswith("/v1/funding/")
+            ],
+        }
+    info = {
+        **funding,
+        "name": "Clear402",
+        "version": version,
+        "description": "Real payment for scripted replies"
+        if stub
+        else "HTTP 402 gateway for Clear Mint Notes",
+        "capabilities": ["preview"] if preview else ["cashuB", "chat", "exact-payment"],
+        "routes": routes,
+        "discovery_version": 1,
+        "links": {
+            "services": "/services",
+            "rates": "/rates",
+            "health": "/health",
+            "chat": "/",
+        },
+        "services": services,
+    }
+    if decisions:
+        info["links"]["decisions"] = "/decisions"
+    if briefing:
+        info["links"]["briefings"] = "/briefings"
+        if briefing.wire:
+            info["links"]["gdelt"] = "/briefings/gdelt"
+
+    async def directory(request):
+        return web.json_response(info)
+
+    template = Template(Path(__file__).with_name("services.html").read_text())
+
+    async def page(request):
+        return web.Response(
+            text=render(template, info, offers, credits, preview, stub),
+            content_type="text/html",
+            headers={
+                "Content-Security-Policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
+            },
+        )
+
+    app.router.add_get("/info", directory)
+    app.router.add_get("/services", page)
+
+
+TITLES = {
+    "fixed": "Fixed-price inference",
+    "metered": "Metered text",
+    "metered-coding": "Metered coding",
+    "decisions": "Decisions",
+    "briefings": "World Brief",
+    "collections": "Daily Mix",
+    "resources": "HTTP 402 resources",
+    "funding": "Funding operations",
+    "chat": "Browser chat",
+    "prepaid": "Prepaid chat",
+    "checkout": "QR checkout",
+    "payments": "Settlement and cancellation",
+}
+
+
+def identity(row):
+    return row["mint"], row["unit"], row["keyset"]
+
+
+def render(template, info, offers, credits, preview, stub):
+    services = info["services"]
+    names = {
+        identity(r): r["friendly_name"] for r in info["routes"] if r["friendly_name"]
+    }
+    sections = []
+    for name, rows in offers.items():
+        service = services[name]
+        cells = []
+        for row in rows:
+            asset = escape(
+                row.get("friendly_name") or names.get(identity(row)) or row["unit"]
+            )
+            model = escape(row["model"])
+            route = escape(row.get("route_id", ""))
+            if name.startswith("metered"):
+                price = (
+                    f"{row['input_per_million']:,} input · {row['output_per_million']:,} output"
+                    "<small>Credits per million tokens</small>"
+                )
+            else:
+                price = f"{row['price']:,} per request"
+                if row.get("lightning_sats"):
+                    price += (
+                        f"<small>or {row['lightning_sats']} sats via Lightning</small>"
+                    )
+            if row.get("coding") and name == "fixed":
+                route = (route + " · " if route else "") + "Coding available"
+            cells.append(
+                f"<li><div><b>{model}</b><small>{route}</small></div>"
+                f"<div>{asset}<small>{escape(row['mint'])}</small></div><div>{price}</div></li>"
+            )
+        sections.append(
+            f"<section><h2>{TITLES[name]}</h2><ul>{''.join(cells)}</ul>"
+            f'<footer><a href="{escape(service["catalogue"])}">View terms (JSON)</a>'
+            f"<code>POST {service['post']}</code></footer></section>"
+        )
+    if credits:
+        cells = []
+        for row in credits:
+            key = row["mint"], row["unit"], row["keyset_id"]
+            label = escape(names.get(key) or row["unit"])
+            actions = [
+                title
+                for field, title in (
+                    ("quote", "Quote"),
+                    ("status", "Status"),
+                    ("claim", "Claim"),
+                    ("refresh", "Refresh"),
+                    ("split", "Split"),
+                    ("checkstate", "Check proofs"),
+                )
+                if field in row
+            ]
+            cells.append(
+                f"<li><div><b>{label}</b><small>{escape(row['unit'])}</small></div>"
+                f"<div>{escape(row['mint'])}</div><div>{' · '.join(actions)}</div></li>"
+            )
+        sections.append(
+            f"<section><h2>Funding gateway</h2><ul>{''.join(cells)}</ul>"
+            '<footer><a href="/info">Credit identities, limits and endpoints (JSON)</a></footer></section>'
+        )
+    operations = []
+    for name, service in services.items():
+        if "endpoints" in service:
+            paths = "".join(
+                f"<code>{e['method']} {e['path']}</code>" for e in service["endpoints"]
+            )
+            operations.append(f"<div><h3>{TITLES[name]}</h3>{paths}</div>")
+    links = "".join(
+        f'<a href="{path}">{title}</a>'
+        for key, title in (
+            ("chat", "Chat"),
+            ("decisions", "Decisions"),
+            ("briefings", "World Brief"),
+            ("gdelt", "GDELT edition"),
+            ("rates", "Rates"),
+            ("health", "Health"),
+        )
+        if (path := info["links"].get(key))
+    )
+    note = (
+        "Preview only. No payment is collected."
+        if preview
+        else (
+            "Payment test. Real payments buy scripted replies."
+            if stub
+            else "Compare active offers and accepted credits. Browsing is free."
+        )
+    )
+    return template.substitute(
+        note=note,
+        links=links,
+        sections="".join(sections),
+        operations="".join(operations),
+    )

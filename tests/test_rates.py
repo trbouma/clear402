@@ -80,6 +80,19 @@ async def test_rate_page_and_checkout(sheet, tmp_path):
         default, None, tmp_path / "db", routes=routes, names={default: "<Compute>"}
     )
     async with TestClient(TestServer(app)) as c:
+        assert 'href="services"' in await (await c.get("/")).text()
+        directory = await (await c.get("/info")).json()
+        assert directory["discovery_version"] == 1
+        assert directory["services"]["fixed"]["catalogue"] == "/v1/models"
+        assert "metered" not in directory["services"]
+        assert "funding" not in directory["services"]
+        response = await c.get(directory["links"]["services"])
+        assert response.status == 200 and response.headers["Cache-Control"] == "no-store"
+        assert "default-src 'none'" in response.headers["Content-Security-Policy"]
+        page = await response.text()
+        assert "&lt;Compute&gt;" in page and "<Compute>" not in page
+        assert "Metered coding" not in page and "QR checkout" not in page
+        assert (await c.post("/services")).status == 405
         response = await c.get("/rates")
         page = await response.text()
         assert (

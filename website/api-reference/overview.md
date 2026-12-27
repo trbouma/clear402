@@ -23,7 +23,32 @@ https://compute.safebox.dev/v1
 Use this base URL with an OpenAI client. Native endpoints such as `/api/terms` use the gateway root, `https://compute.safebox.dev`.
 
 !!! info "OpenAI compatibility"
-    Clear402 supports model discovery and one non-streaming text completion per request. It accepts a subset of Chat Completions. Streaming, tools, system messages and generation parameters such as `temperature` are unsupported.
+    Clear402 supports a subset of Chat Completions. Use a coding offer for system instructions and structured tool calls. Check the offer before sending a request.
+
+## Discover services
+
+Open [Services](https://compute.safebox.dev/services) for a human-readable guide.
+Applications can start with one free request at the gateway root.
+
+```sh
+curl -fsS https://compute.safebox.dev/info
+```
+
+In `discovery_version` 1, read `services` for enabled operations and `links`
+for browser pages and health. Resolve paths against the same gateway origin.
+Skip missing services and ignore unknown fields.
+
+| Service key | What to read |
+| --- | --- |
+| `fixed`, `metered`, `metered-coding` | GET the `catalogue` for models, payment options and rates. Use `post` for inference. |
+| `decisions`, `briefings`, `collections` | GET the `catalogue` for the packaged service. Collections returns Daily Mix terms directly. |
+| `funding` | Follow the local JSON pointer `#/funding_credits`. Check the mint, unit, keyset, limits and supported operations on the individual credit. |
+| `chat`, `prepaid`, `checkout`, `payments`, `resources` | Read each method and path in `endpoints`. Only invoke an operation when needed. |
+
+For example, a coding assistant can follow `services["metered-coding"].catalogue`
+to compare input and output prices. The count in `offers` includes different
+ways to pay for the same model. Always obtain current terms before paying.
+The original `routes`, `funding` and `funding_credits` fields retain their existing meanings.
 
 ## Endpoints
 

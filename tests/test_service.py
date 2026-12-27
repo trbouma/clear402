@@ -438,6 +438,9 @@ async def test_preview_never_accepts_payments_or_calls_model(tmp_path):
     async with TestClient(TestServer(app)) as c:
         terms = await (await c.get("/api/terms")).json()
         assert terms["preview"] and terms["challenge"] is None
+        info = await (await c.get("/info")).json()
+        assert "fixed" not in info["services"] and "/v1/models" not in str(info)
+        assert "Preview only" in await (await c.get("/services")).text()
         msg = {"message": "How does 402 work?"}
         quote = await c.post("/api/chat", json=msg)
         assert quote.status == 402 and "X-Cashu" not in quote.headers

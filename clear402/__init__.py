@@ -23,6 +23,7 @@ from . import (
     conversation,
     daily,
     decisions,
+    discovery,
     hosted,
     metered,
     prepaid,
@@ -1008,22 +1009,6 @@ def create_app(
         )
         funding_info = gateway.register(app)
 
-    async def info(request):
-        return web.json_response(
-            {
-                **funding_info,
-                "name": "Clear402",
-                "version": VERSION,
-                "description": "Real payment for scripted replies"
-                if paid_stub
-                else "HTTP 402 gateway for Clear Mint Notes",
-                "capabilities": ["preview"]
-                if preview
-                else ["cashuB", "chat", "exact-payment"],
-                "routes": [describe(p) for p in active],
-            }
-        )
-
     async def logo(request):
         return web.FileResponse(Path(__file__).with_name("logo.svg"))
 
@@ -1102,7 +1087,6 @@ def create_app(
     )
     app.router.add_get("/rates", rates_handler(active, describe, preview, paid_stub, briefing, meters.values()))
     app.router.add_get("/health", health)
-    app.router.add_get("/info", info)
     app.router.add_get("/logo.svg", logo)
     app.router.add_get("/", home)
     app.router.add_get("/api/terms", terms)
@@ -1125,6 +1109,12 @@ def create_app(
             collection.register(app, charge)
     app.router.add_get("/api/free", free)
     app.router.add_get("/api/paid", paid, allow_head=False)
+    discovery.register(
+        app, version=VERSION, preview=preview, stub=paid_stub,
+        routes=[describe(p) for p in active], cash=[describe(p) for p in cash_routes],
+        meters=meters.values(), decisions=pilot, briefing=briefing, collection=collection,
+        funding=funding_info,
+    )
     return app
 
 

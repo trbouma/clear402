@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Services · Clear402</title>
+<link rel="icon" href="/logo.svg">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f8f9f6;color:#172f2a;font:16px/1.5 system-ui,sans-serif}
+header{background:white;border-bottom:1px solid #d7e3dd}
+header div,main{max-width:1120px;margin:auto;padding:18px 5%}
+header div,nav,footer{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px}
+header a:first-child{display:flex;align-items:center;gap:10px;margin-right:auto;color:inherit;font-size:20px;text-decoration:none}
+a{color:#09624e;font-weight:600;text-underline-offset:4px}
+a:hover{color:#112c25}
+main{padding-block:clamp(24px,5vw,56px)}
+h1,h2,h3,p,ul{margin:0}
+h1{font-size:clamp(34px,5vw,52px);letter-spacing:-.05em}
+p,small,code{color:#48645d}
+nav{margin:22px 0 34px}
+section{background:white;border:1px solid #d7e3dd;border-radius:16px;margin:20px 0;overflow-wrap:anywhere}
+h2{font-size:20px;letter-spacing:-.025em;padding:16px 20px;background:#e9f3ed;border-radius:16px 16px 0 0}
+ul{list-style:none;padding:0;font-size:14px;font-variant-numeric:tabular-nums}
+li{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:18px;padding:16px 20px}
+li+li,footer{border-top:1px solid #e1ebe5}
+code,small{display:block;font-size:13px}
+footer{justify-content:space-between;padding:14px 20px;font-size:14px}
+.operations{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));padding:20px;gap:24px}
+h3{font-size:15px;margin-bottom:6px}
+@media(max-width:720px){li{grid-template-columns:1fr;gap:6px}header div{font-size:14px}}
+</style>
+</head>
+<body>
+<header><div><a href="/"><img src="/logo.svg" width="36" height="36" alt=""><b>Clear402</b></a><a href="/info">View JSON</a><a href="https://trbouma.github.io/clear402/api-reference/overview/">API guide</a></div></header>
+<main>
+<h1>Services</h1>
+<p>$note</p>
+<nav aria-label="Explore Clear402">$links</nav>
+$sections
+<section><h2>Payment and chat endpoints</h2><div class="operations">$operations</div></section>
+</main>
+</body>
+</html>

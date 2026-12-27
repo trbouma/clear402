@@ -76,6 +76,10 @@ async def test_isolation_and_freshness(request, monkeypatch):
         assert "/v1/briefings?route=world-brief-gdelt" in html
         assert "__BRIEF_ROUTE__" not in html
         assert "/briefings/gdelt" in await (await c.get("/rates")).text()
+        info = await (await c.get("/info")).json()
+        assert info["links"]["gdelt"] == "/briefings/gdelt"
+        assert info["services"]["briefings"]["offers"] == 2
+        assert gdelt.MODEL in await (await c.get("/services")).text()
         models = await (await c.get("/v1/models?operation=briefings")).json()
         assert [r["id"] for r in models["data"]] == [briefings.MODEL, gdelt.MODEL]
 

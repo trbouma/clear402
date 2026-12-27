@@ -32,6 +32,11 @@ async def test_collection(request, monkeypatch):
     async with start() as c:
         assert (await c.post(PATH, json={})).status == 404
     async with start(daily_mix=True, price="2") as c:
+        info = await (await c.get("/info")).json()
+        service = info["services"]["collections"]
+        assert service["catalogue"] == "/api/terms?route=daily-mix"
+        assert service["post"] == "/v1/collections"
+        assert "Daily Mix" in await (await c.get("/services")).text()
         offer = await c.post(PATH, json={})
         assert offer.status == 402 and offer.headers["X-Cashu"]
         data = await offer.json()

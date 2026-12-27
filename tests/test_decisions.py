@@ -74,6 +74,7 @@ async def test_disabled_and_separate_discovery(pilot):
     w, chat, start = pilot
     async with TestClient(start("")) as c:
         assert (await c.post(PATH, json=BODY)).status == 404
+        assert "decisions" not in (await (await c.get("/info")).json())["services"]
         original = await (await c.get("/v1/models")).json()
         terms = await (await c.get("/api/terms")).json()
     with pytest.raises(ValueError):
@@ -83,6 +84,9 @@ async def test_disabled_and_separate_discovery(pilot):
     async with TestClient(start()) as c:
         assert await (await c.get("/v1/models")).json() == original
         assert await (await c.get("/api/terms")).json() == terms
+        directory = await (await c.get("/info")).json()
+        assert directory["services"]["decisions"]["catalogue"] == "/v1/models?operation=decisions"
+        assert "Decisions" in await (await c.get("/services")).text()
         offer = await (await c.get(TERMS)).json()
         assert not offer["early_reply"] and offer["calibrated"] is False
         assert offer["change"]["quote"] != terms["change"]["quote"]

@@ -200,6 +200,11 @@ credit and Lightning on that route keeps the conversation and pass.
 
 ## Configure a rate sheet
 
+Start discovery with `GET /info`. Its versioned `services` directory points to
+the enabled model catalogues, packaged services, funding and payment operations.
+The **Services** link on the home page opens a read-only guide at `/services`.
+Existing clients can continue reading `routes`, `funding` and `funding_credits`.
+
 The **Rates** link opens a read-only price comparison at `/rates`.
 Choose any price to open chat with that model and payment selected.
 Opening a price does not create an invoice.

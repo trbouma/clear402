@@ -141,6 +141,10 @@ async def test_opt_in_and_fixed_discovery(case):
     async with case.start() as c:
         assert await (await c.get("/v1/models")).json() == fixed
         (offer,) = (await (await c.get("/v1/models?operation=metered")).json())["data"]
+        services = (await (await c.get("/info")).json())["services"]
+        assert services["metered"]["catalogue"] == "/v1/models?operation=metered"
+        assert "metered-coding" not in services
+        assert "Metered text" in await (await c.get("/services")).text()
         assert offer["route_id"] == m.ROUTE and offer["input_per_million"] == 1000
         assert "price" not in offer
         r = await c.post(
@@ -384,7 +388,7 @@ async def test_retire_deepseek_preserves_saved_payment(case, monkeypatch):
     case.split.side_effect = None
     monkeypatch.setenv("CLEAR402_RETIRE_DEEPSEEK", "1")
     async with case.start(active_default=True, coding_overhead="256") as c:
-        for path in ("/v1/models", "/info", "/api/terms", "/rates",
+        for path in ("/services", "/v1/models", "/info", "/api/terms", "/rates",
                      "/v1/models?operation=metered", "/v1/models?operation=metered-coding"):
             r = await c.get(path)
             assert r.status == 200 and "deepseek" not in (await r.text()).lower()
