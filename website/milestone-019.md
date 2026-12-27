@@ -33,6 +33,36 @@ and test run carried no extra charge.
 
 [Explore metered coding conversations](api-reference/chat-completions.md#metered-coding-conversations)
 
+## How much work should one credit buy?
+
+**Keep the unit simple. Let the rate reflect the economics of the service.**
+
+A buyer can count whole credits when funding an agent and when checking
+the change. Providers can adjust how much reading and writing each credit
+buys by changing the rates for input and output tokens.
+
+Here is what the same two Goose responses would cost at different rates.
+The **bold row** is the actual bill. The other rows are estimates using
+the recorded token counts.
+
+| Input rate per million tokens | Output rate per million tokens | Edit | Confirmation | Total credits |
+| ---: | ---: | ---: | ---: | ---: |
+| 500 | 2,000 | 1 | 1 | 2 |
+| 750 | 3,000 | 1 | 1 | 2 |
+| **1,000** | **4,000** | **2** | **2** | **4** |
+| 2,000 | 8,000 | 3 | 3 | 6 |
+
+The two lowest rates give the same bill for this small fix. A longer
+assignment could show a difference. To find a useful price, a provider
+can try candidate rates against real usage and ask two questions. How
+many jobs can someone finish with a seven-credit allowance? Does the
+value of the credits earned cover the cost of serving those jobs and
+leave a margin?
+
+The pilot gives us a starting point. We can keep learning from real
+assignments while every payment and every bit of change stays in whole
+credits.
+
 ## OakGate sent ten credits and received eight back
 
 In a separate trial, a buyer asked DeepSeek V4.1 Flash 1017 to explain one advantage of giving

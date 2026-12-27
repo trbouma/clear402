@@ -147,6 +147,53 @@ A successful call with positive usage costs at least one credit. For example,
 the components separately would double that bill. Disclose this granularity
 when comparing rates for short calls.
 
+## Whole credits and rate discovery
+
+**Keep the unit simple. Let the rate reflect the economics of the service.**
+
+Clear credits remain indivisible. The provider sets input and output rates
+in whole credits per million model tokens. Clear402 combines the two usage
+counts at those rates and rounds up once per settled response. Decimal
+figures in this report explain the calculation. No fractional balance,
+change or remainder carries into the next turn.
+
+### Repricing the Goose receipts
+
+The bold row shows the live trial. The other rows apply hypothetical rates
+to the same recorded usage, without calling the model again.
+
+| Input rate per million tokens | Output rate per million tokens | Edit | Confirmation | Total credits |
+| ---: | ---: | ---: | ---: | ---: |
+| 500 | 2,000 | 1 | 1 | 2 |
+| 750 | 3,000 | 1 | 1 | 2 |
+| **1,000** | **4,000** | **2** | **2** | **4** |
+| 2,000 | 8,000 | 3 | 3 | 6 |
+
+Two different rate sheets produce the same two-credit bill. At the trial
+rates, both responses just crossed the one-credit threshold. These two
+receipts show where rounding matters, but cannot establish a sustainable
+price. The comparison holds usage constant. A higher rate can also make
+a request unaffordable under its original cap before inference begins.
+
+### How providers can test a rate sheet
+
+1. **Measure representative work.** Group receipts by model and task type.
+   Include short answers, long histories and multi-turn tool use. Record
+   token counts, upstream cost, authorized caps and completion outcomes
+   without retaining prompts or bearer tokens for pricing analysis.
+2. **Compare candidate rates.** Recalculate each turn separately, then
+   total the charges per assignment. Check how often a turn crosses a
+   whole-credit threshold and how often the quote would exceed the
+   remaining allowance. Include requests declined before payment so the
+   sample reflects work buyers could not start.
+3. **Check both sides of the price.** Compare the provider's realizable
+   value per credit with wholesale inference costs, failed calls and the
+   desired margin. For buyers, measure how many assignments a typical
+   allowance completes and how many credits remain.
+4. **Publish and observe.** Test a new rate version on new quotes and
+   compare actual outcomes with the estimates. Preserve accepted terms
+   for settlement and recovery. Repeat as models, costs and workloads change.
+
 ## From discovery to settlement
 
 1. **Discover.** Keep the [existing fixed-price catalogue](../website/api-reference/models.md)
