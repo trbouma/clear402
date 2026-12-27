@@ -24,6 +24,13 @@ title: Clear402
 See how a neocloud could pre-sell 10,000 credits to one manufacturer
 without provisioning API keys for 1,000 devices.
 
+## 020 · Economic Awareness in Funded Agent Harnesses
+
+[How did Goose finish a coding task for another 219 credits?](milestone-020.md)
+See how prompt caching changes the trade-off between keeping history and starting fresh.
+Explore the SDK-first approach to prepaid AI and how an optional local
+OpenAI-compatible proxy could bring prepaid access to existing apps.
+
 ## 019 · Metered Inference and Usage-Based Settlement
 
 [Why did Goose stop with 1,864 credits left?](milestone-019.md)

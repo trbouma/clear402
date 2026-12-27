@@ -47,6 +47,7 @@ nav:
       - HTTP API and retries: api.md
   - Policy briefs:
       - From one account to none: policy-briefs/accountless-inference.md
+  - "020 · Economic Awareness in Funded Agent Harnesses": milestone-020.md
   - "019 · Metered Inference and Usage-Based Settlement": milestone-019.md
   - "018 · Funded Software Development": milestone-018.md
   - "017 · An Allowance for AI": milestone-017.md
