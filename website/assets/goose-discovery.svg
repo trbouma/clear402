@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 372" role="img" aria-labelledby="title desc">
+  <title id="title">Goose pays for two answers with one allowance</title>
+  <desc id="desc">Goose starts with a Credit Key worth 972 Inference Credits. Mistral Small costs 1 credit per call. Goose pays Qwen3 Coder with the 971 credits returned in change. At 1 credit per output token, 210 tokens cost 210 credits. Goose keeps a new Credit Key worth 761 credits.</desc>
+  <style>
+    text {font-family:Arial,Helvetica,sans-serif;fill:#123d49;text-anchor:middle;font-weight:700}
+    .title {font-size:32px;text-anchor:start}
+    .model {font-size:26px}
+    .price {font-size:23px;fill:#a34413}
+    .detail {font-size:21px;font-weight:400;fill:#425f65}
+    .label {font-size:20px;fill:#126552}
+    .amount {font-size:50px}
+    .end {fill:#fff}
+    .arrow {fill:none;stroke:#12755d;stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
+  </style>
+  <rect width="1120" height="372" rx="22" fill="#f2f8f6"/>
+  <g transform="translate(55 49)">
+    <circle r="32" fill="#d7f2e9"/>
+    <path d="M0-10v-9" stroke="#123d49" stroke-width="3"/>
+    <circle cy="-19" r="3" fill="#12755d"/>
+    <rect x="-20" y="-11" width="40" height="28" rx="8" fill="#123d49"/>
+    <g fill="#93ead6"><circle cx="-8" cy="3" r="3"/><circle cx="8" cy="3" r="3"/></g>
+  </g>
+  <text class="title" x="103" y="60">Goose buys two answers</text>
+  <text class="detail" x="1084" y="57" style="text-anchor:end">Clear402 · Inference Credits</text>
+  <g transform="translate(134 188)">
+    <rect x="-102" y="-80" width="204" height="160" rx="16" fill="#fff" stroke="#b3d9ce" stroke-width="2"/>
+    <text class="label" y="-44">Credit Key</text>
+    <text class="amount" y="15">972</text>
+    <text class="detail" y="52">credits</text>
+  </g>
+  <g transform="translate(560 188)">
+    <rect x="-102" y="-80" width="204" height="160" rx="16" fill="#d7f2e9" stroke="#b3d9ce" stroke-width="2"/>
+    <text class="label" y="-44">New Credit Key</text>
+    <text class="amount" y="15">971</text>
+    <text class="detail" y="52">in change</text>
+  </g>
+  <g transform="translate(986 188)">
+    <rect x="-102" y="-80" width="204" height="160" rx="16" fill="#123d49" stroke="#b3d9ce" stroke-width="2"/>
+    <text class="label end" y="-44">New Credit Key</text>
+    <text class="amount end" y="15">761</text>
+    <text class="detail end" y="52">in change</text>
+  </g>
+  <g transform="translate(347 188)">
+    <text class="model" y="-40">Mistral Small</text>
+    <text class="detail" y="-9">Fixed · 1 call</text>
+    <path class="arrow" d="M-88 13H88m-12-10 12 10-12 10"/>
+    <text class="price" y="56">−1 credit</text>
+  </g>
+  <g transform="translate(773 188)">
+    <text class="model" y="-40">Qwen3 Coder</text>
+    <text class="detail" y="-9">Metered · 210 tokens</text>
+    <path class="arrow" d="M-88 13H88m-12-10 12 10-12 10"/>
+    <text class="price" y="56">−210 credits</text>
+  </g>
+  <path d="M32 299H1088" stroke="#c6ded7" stroke-width="2"/>
+  <text class="model" x="560" y="344">211 credits spent · 761 left</text>
+</svg>

@@ -4,6 +4,8 @@
 
 [Visitor overview](../website/milestone-026.md) · [Credit Keys](025-credit-keys-and-prepaid-intelligence.md) · [Metered settlement](019-metered-inference-and-usage-based-settlement.md) · [Goose implementation](https://github.com/trbouma/goose/commit/d3b43fea11dc8740009a9835b5fcb27395d4d914)
 
+[![Goose starts with 972 credits. Mistral Small charges 1 credit per call. Goose uses the 971-credit change to pay Qwen3 Coder for 210 output tokens and receives a new Credit Key worth 761 credits.](../website/assets/goose-discovery.svg)](../website/assets/goose-discovery.svg)
+
 ## The experiment
 
 On 28 December 2026 we asked the Clear402-enabled Goose CLI to write a

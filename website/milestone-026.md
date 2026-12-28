@@ -17,11 +17,10 @@ each one could do and how it charged.
 
 ## Two answers, one allowance
 
-| Purchase | Cost | Credits left |
-| --- | ---: | ---: |
-| Starting balance | | **972** |
-| Mistral Small · one answer | 1 | **971** |
-| Qwen3 Coder · 210 output tokens | 210 | **761** |
+<picture>
+  <source media="(max-width: 760px)" srcset="../assets/goose-discovery-mobile.svg">
+  <img src="../assets/goose-discovery.svg" width="100%" alt="Goose starts with 972 credits. Mistral Small charges 1 credit per call. Goose uses the 971-credit change to pay Qwen3 Coder for 210 output tokens and receives a new Credit Key worth 761 credits.">
+</picture>
 
 **Mistral Small charged a flat fee.** One credit bought the answer.
 Goose received a new Credit Key worth 971 credits in change.
