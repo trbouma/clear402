@@ -5,6 +5,8 @@ It accepts Lightning and Clear Mint Notes through a dedicated Safebox-Acorn
 receiving wallet. The Chat Completions API also supports opt-in
 [Cashu sat payments with change](website/api.md#cashu-sats-with-change). The gateway needs no mint secrets or treasury credentials.
 
+[025 · Credit Keys and Prepaid Intelligence](docs/025-credit-keys-and-prepaid-intelligence.md) — **An API Key grants access. A Credit Key carries value.** [Follow a purchase](website/milestone-025.md) from a prepaid allowance to an answer and a replacement Credit Key holding the change.
+
 **Prepaid intelligence in Goose.** The Clear402 provider holds a Cashu bearer token in place of a provider API key. It pays for each answer, verifies settlement and saves any change for the next turn. Goose keeps its usual planning and tool loop. The same payment pattern works for [fixed and metered offers](website/deployment.md#metered-rate-sheet).
 
 [024 · The Economics of Prepaid Intelligence](docs/024-the-economics-of-prepaid-intelligence.md) — [Compare the operator’s bill with 52 Clear402 settlements](website/milestone-024.md). OpenRouter charged $0.0860436 for the Qwen calls. Goose and Taskwell spent 387,450 Inference Credits under the rates in effect at the time.

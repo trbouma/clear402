@@ -24,6 +24,12 @@ title: Clear402
 See how a neocloud could pre-sell 10,000 credits to one manufacturer
 without provisioning API keys for 1,000 devices.
 
+## 025 · Credit Keys and Prepaid Intelligence
+
+[What’s the difference between an API Key and a Credit Key?](milestone-025.md)
+Give an assistant two credits. It buys one answer and hands back the
+change. See what the assistant holds and which key stays with the provider.
+
 ## 024 · The Economics of Prepaid Intelligence
 
 [What does a 100,000-credit allowance cost the provider?](milestone-024.md)
