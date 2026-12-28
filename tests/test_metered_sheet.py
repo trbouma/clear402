@@ -343,7 +343,9 @@ async def test_documented_mistral_rates(tmp_path, monkeypatch):
 
     root = Path(__file__).resolve().parents[1]
     source = (root / "rates.example.yaml").read_text()
-    base, example = source.split("# metered:\n")
+    base, example = source.split("# Optional output-only Mistral chat")[0].split(
+        "# metered:\n"
+    )
     sheet = (
         base
         + "metered:\n"
@@ -453,3 +455,175 @@ async def test_cache_discount_and_validation(setup, monkeypatch):
         new = await (await c.post(path, json=CHAT)).json()
         assert new["terms"]["rate_version"] != terms["rate_version"]
         assert await (await c.post(path, json=CHAT, headers=h)).json() == result
+
+
+MISTRAL = replace(POLICY, route_id="inference-mistral")
+MISTRAL_ROW = {
+    "source": MISTRAL.route_id,
+    "route_id": metered.MISTRAL_CHAT_ROUTE,
+    "model": hosted.MISTRAL_SMALL,
+    "operation": "chat",
+    "input_per_token": 0,
+    "cached_input_per_token": 0,
+    "output_per_token": 1,
+    "prompt_overhead": 256,
+    "output_limit": 4096,
+    "max_tender": 100000,
+}
+MISTRAL_BODY = {
+    "model": hosted.MISTRAL_SMALL,
+    "messages": [
+        {"role": "user", "content": "Suggest a soup."},
+        {"role": "assistant", "content": "Try tomato soup."},
+        {"role": "user", "content": "Make it for four."},
+    ],
+    "max_charge": 1000,
+}
+
+
+async def test_documented_output_only_mistral_profile(tmp_path, monkeypatch, setup):
+    from pathlib import Path
+
+    source = (Path(__file__).resolve().parents[1] / "rates.example.yaml").read_text()
+    base, _, profile = source.split("# metered:\n")
+    base = base.replace("    prices: {brazil: 1}", "").replace(
+        "    # prices: {brazil:", "    prices: {brazil:"
+    )
+    prefix, credits = base.split("  # inference:")
+    base = prefix + "  inference:" + credits.replace("  #   ", "    ")
+    path = tmp_path / "rates.yaml"
+    path.write_text(base + "metered:\n" + profile.replace("# ", ""))
+    monkeypatch.setenv("CLEAR402_ROUTES", str(path))
+    routes, rows = load_sheet()
+    assert rows == [MISTRAL_ROW]
+    start, _, _ = setup
+    async with start(rows, routes) as c:
+        r = await c.post(PATH + metered.MISTRAL_CHAT_ROUTE, json=MISTRAL_BODY)
+        assert r.status == 402
+        assert (await r.json())["terms"]["max_tokens"] == 1000
+
+
+async def test_mistral_chat_output_only_and_replay(setup, monkeypatch):
+    from test_funding import token
+    from test_metered_coding import split
+
+    start, w, _ = setup
+    model = hosted.MISTRAL_SMALL
+    routes = {MISTRAL: model}
+    path = PATH + metered.MISTRAL_CHAT_ROUTE
+    calls = []
+
+    async def upstream(request):
+        body = await request.json()
+        calls.append(body)
+        assert request.headers["Authorization"] == "Bearer OPENROUTER"
+        assert "X-Cashu" not in request.headers and "max_charge" not in body
+        assert body["model"] == model.split("://")[1]
+        assert body["messages"][1:] == MISTRAL_BODY["messages"]
+        assert body["max_tokens"] == 1000
+        result = response(body["model"])
+        result["usage"]["prompt_tokens_details"] = {"cached_tokens": 123}
+        return web.json_response(result)
+
+    app = web.Application()
+    app.router.add_post("/chat/completions", upstream)
+    payment = w.accept_clear_payment_with_change
+    payment.return_value = split(100000, 50, "mistral")
+    catalogue = "/v1/models?operation=metered"
+    async with start([], routes) as c:
+        fixed = await (await c.get("/v1/models")).json()
+        assert not (await (await c.get(catalogue)).json())["data"]
+    async with TestServer(app) as srv, start([MISTRAL_ROW], routes) as c:
+        monkeypatch.setitem(
+            hosted.APIS, "openrouter", str(srv.make_url("/")).rstrip("/")
+        )
+        assert await (await c.get("/v1/models")).json() == fixed
+        services = (await (await c.get("/info")).json())["services"]
+        assert services["metered"]["catalogue"] == catalogue
+        (offer,) = (await (await c.get(catalogue)).json())["data"]
+        assert offer["pricing"] == "metered-v2"
+        assert offer["model"] == model and offer["unit"] == metered.UNIT
+        assert offer["input_per_million"] == offer["cached_input_per_million"] == 0
+        assert offer["output_per_million"] == metered.SCALE
+        assert offer["max_tender"] == 100000 and offer["max_charge_limit"] == 10000
+        assert (
+            await c.post(path, json=dict(MISTRAL_BODY, max_charge=10001))
+        ).status == 400
+        assert (
+            await c.post(
+                path, json=MISTRAL_BODY, headers={metered.MODE_HEADER: "pass-through"}
+            )
+        ).status == 400
+        high = await (
+            await c.post(path, json=dict(MISTRAL_BODY, max_charge=10000))
+        ).json()
+        assert high["terms"]["max_tokens"] == 4096
+        r = await c.post(path, json=MISTRAL_BODY)
+        assert r.status == 402 and calls == []
+        quote = await r.json()
+        h = {
+            metered.QUOTE: quote["quote"],
+            "Idempotency-Key": "c" * 64,
+            "X-Cashu": token(100000, "allowance"),
+        }
+        paid = await c.post(path, json=MISTRAL_BODY, headers=h)
+        assert paid.status == 200, await paid.text()
+        result = await paid.json()
+        assert result["payment"]["charged"] == 50
+        assert result["payment"]["change"] == 99950
+        assert result["usage"]["prompt_tokens_details"]["cached_tokens"] == 123
+    async with start([dict(MISTRAL_ROW, paused=True, output_per_token=2)], routes) as c:
+        assert await (await c.post(path, json=MISTRAL_BODY, headers=h)).json() == result
+    assert len(calls) == 1
+    # Replay fetches the same change from Acorn's journal by operation ID.
+    original, replay = payment.await_args_list
+    assert original.args[1:] == replay.args[1:]
+    assert original.kwargs == replay.kwargs
+    assert original.kwargs["price"] == 50
+
+
+async def test_mistral_chat_failed_usage_can_cancel(setup, monkeypatch):
+    start, w, _ = setup
+    path = PATH + metered.MISTRAL_CHAT_ROUTE
+    gen = AsyncMock(
+        return_value=dict(response(hosted.MISTRAL_SMALL.split("://")[1]), usage={})
+    )
+    monkeypatch.setattr(hosted, "metered_chat", gen)
+    async with start([MISTRAL_ROW], {MISTRAL: hosted.MISTRAL_SMALL}) as c:
+        q = await (await c.post(path, json=MISTRAL_BODY)).json()
+        h = receipt(q)
+        h["X-Cashu"] = note(1024, p=MISTRAL)
+        assert (await c.post(path, json=MISTRAL_BODY, headers=h)).status == 502
+        gen.assert_awaited_once()
+        assert (
+            await c.post(CANCEL + metered.MISTRAL_CHAT_ROUTE, headers=h)
+        ).status == 200
+        assert (await c.post(path, json=MISTRAL_BODY, headers=h)).status == 409
+    w.accept_clear_payment_with_change.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"operation": "coding"},
+        {"output_limit": 4097},
+        {"max_tender": 100001},
+        {"route_id": "other"},
+        {"pass_through": True},
+    ],
+)
+async def test_mistral_profile_guardrails(setup, bad):
+    start, _, _ = setup
+    with pytest.raises(ValueError):
+        start([dict(MISTRAL_ROW, **bad)], {MISTRAL: hosted.MISTRAL_SMALL})
+
+
+async def test_mistral_requires_matching_model_and_inference_credit(setup):
+    start, _, _ = setup
+    with pytest.raises(ValueError):
+        start([MISTRAL_ROW], {MISTRAL: MODEL})
+    with pytest.raises(ValueError):
+        start(
+            [MISTRAL_ROW],
+            {replace(SOURCE, route_id=MISTRAL.route_id): hosted.MISTRAL_SMALL},
+        )

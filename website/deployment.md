@@ -238,6 +238,46 @@ set `CLEAR402_DECISION_MODEL=openrouter://mistralai/mistral-small-3.2-24b-instru
 The old decision route accepts saved payment replays. New work uses
 `decision-mistral`. Restoring the previous settings reopens sales.
 
+## Mistral Small metered chat through OpenRouter
+
+This optional offer charges **one Inference Credit per output token**.
+Both cached and uncached input are free. A reply with 350 completion
+tokens costs 350 credits, even if the caller authorized 1,000.
+
+Use the existing OpenRouter Mistral Small 3.2 route named `inference-mistral`
+with Clear Brazil Inference Credits and change enabled. Keep its fixed
+price and change limit. If starting from scratch, follow the commented
+source and credit entries in `rates.example.yaml`, configure
+`CLEAR402_OPENROUTER_API_KEY` and add `inference-mistral=10000` to
+`CLEAR402_CHANGE_LIMITS`. Append this entry to the existing list or
+create the list once.
+
+```yaml
+metered:
+  - source: inference-mistral
+    route_id: metered-openrouter-mistral-small
+    model: openrouter://mistralai/mistral-small-3.2-24b-instruct
+    operation: chat
+    input_per_token: 0
+    cached_input_per_token: 0
+    output_per_token: 1
+    prompt_overhead: 256
+    output_limit: 4096
+    max_tender: 100000
+```
+
+The explicit model selects a separate chat profile. It shares the source
+journal and accepts a token worth up to 100,000 credits. The client sets
+`max_charge` up to 10,000 per call. At this rate the output limit further
+bounds the actual charge to 4,096 credits. This profile uses standard
+metering only and leaves `CLEAR402_OPENROUTER_MAX_TOKENS` in effect for
+ordinary calls. Keep gateway refresh capacity sufficient for returned change.
+
+Check `/info` for `services.metered`, then verify the model, credit identity
+and three rates in its catalogue. Validate provider usage and overhead
+before accepting real payments. To stop new quotes while retaining replay,
+set `paused: true` on this row and retain the source and recovery data.
+
 ## Qwen3 Coder 480B through OpenRouter
 
 This optional coding profile uses Clear Brazil Inference Credits. Append this

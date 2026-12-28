@@ -16,6 +16,9 @@ rates:
     model: "mistralai/mistral-small-3.2-24b-instruct"
     lightning_sats: null
     prices: {brazil: 1}
+    # For metered Mistral, enable the inference identity below and replace
+    # the prices line above with this one, keeping brazil first.
+    # prices: {brazil: 1, inference: {price: 1, route_id: inference-mistral}}
 
   # Taskwell Market Research Wizard. Enable the inference credit below and
   # append inference-sonar-pro=100000 to CLEAR402_CHANGE_LIMITS.
@@ -104,3 +107,17 @@ credits:
 #     prompt_overhead: 512
 #     output_limit: 4096
 #     max_tender: 1000
+
+# Optional output-only Mistral chat. Enable change on inference-mistral
+# and append this item to the existing metered list (only one list per file).
+# metered:
+#   - source: inference-mistral
+#     route_id: metered-openrouter-mistral-small
+#     model: openrouter://mistralai/mistral-small-3.2-24b-instruct
+#     operation: chat
+#     input_per_token: 0
+#     cached_input_per_token: 0
+#     output_per_token: 1
+#     prompt_overhead: 256
+#     output_limit: 4096
+#     max_tender: 100000

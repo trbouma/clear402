@@ -31,6 +31,14 @@ cancelling. The DeepSeek examples below illustrate the protocol for all
 [configured metered offers](../deployment.md#metered-rate-sheet). An empty list or absent marker means unavailable.
 The regular catalogue and fixed-price route are unchanged.
 
+For [Mistral Small metered chat](../deployment.md#mistral-small-metered-chat-through-openrouter),
+use `?route=metered-openrouter-mistral-small` if advertised. The example
+rate sheet charges one Inference Credit per output token. With 1,000
+credits tendered, a 350-token reply returns 650 in change. Verify the
+published rates and quote before each purchase. Include previous user
+and assistant messages in order for a follow-up, ending with a new user
+message. Each follow-up needs its own quote and retry key.
+
 Request a quote without a token or retry key on an enabled gateway.
 
 ```http
@@ -49,7 +57,7 @@ The HTTP 402 JSON body contains an opaque `quote` and `terms`. The
 Credits. Read the terms before paying. Check the asset identity, model,
 rates per million, `rate_version`, `max_tender`, `max_charge`, `input_bound`,
 `max_tokens` and `expires_at` (Unix seconds). The quote lasts five minutes.
-When a coding offer includes `max_charge_limit`, keep `max_charge` at or
+When an offer includes `max_charge_limit`, keep `max_charge` at or
 below that limit even if `max_tender` is larger. The DeepSeek coding pilot
 can take a 100,000-credit token with a maximum charge of 10,000 per call.
 The input bound includes system text, messages and history. The gateway

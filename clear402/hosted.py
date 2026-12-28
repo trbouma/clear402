@@ -84,10 +84,18 @@ async def verify_btc_key(headers):
             raise ValueError("Expected an enabled Numes BTC inference key")
 
 
-async def _completion(model, messages, *, max_tokens=None):
+MISTRAL_SMALL = "openrouter://mistralai/mistral-small-3.2-24b-instruct"
+MISTRAL_CHAT_LIMIT = 4096
+
+
+async def _completion(model, messages, *, max_tokens=None, mistral_chat=False):
     provider = provider_for(model)
     api = APIS[provider]
     headers, limit = settings(provider)
+    if mistral_chat:
+        if model != MISTRAL_SMALL or max_tokens is None:
+            raise ValueError("Expected a bounded Mistral Small request")
+        limit = MISTRAL_CHAT_LIMIT
     if max_tokens is not None:
         if type(max_tokens) is not int or not 1 <= max_tokens <= limit:
             raise ValueError("Invalid metered output limit")
@@ -121,8 +129,10 @@ async def metered_btc(model, messages, max_tokens):
     return await metered_chat(model, messages, max_tokens)
 
 
-async def metered_chat(model, messages, max_tokens):
-    return await _completion(model, messages, max_tokens=max_tokens)
+async def metered_chat(model, messages, max_tokens, *, mistral_chat=False):
+    return await _completion(
+        model, messages, max_tokens=max_tokens, mistral_chat=mistral_chat
+    )
 
 
 SONAR_PRO = "openrouter://perplexity/sonar-pro"

@@ -20,6 +20,7 @@ from .settlement import fingerprint
 SOURCE = "inference-numes-deepseek-1017"
 ROUTE = "metered-numes-deepseek-1017"
 CODING_ROUTE = ROUTE + "-coding"
+MISTRAL_CHAT_ROUTE = "metered-openrouter-mistral-small"
 QWEN_ROUTE = "metered-openrouter-qwen3-coder"
 QWEN_MODEL = "openrouter://qwen/qwen3-coder"
 MODEL = "numes-btc://deepseek/deepseek-v4.1-flash-1017"
@@ -27,7 +28,7 @@ UNIT = "cmu-008057f10479383f"
 MINT = "https://brazil-mint.safebox.dev"
 KEYSET = "01cce3f368fe30d2557424c024ad6f6d5320f7934129c7d6b914fd9e2e5e3354e7"
 SCALE = 1_000_000
-MAX_CODING_CHARGE = 10_000
+MAX_CALL_CHARGE = 10_000
 MAX_INFERENCE_TENDER = 100_000
 QUOTE = "X-Clear402-Metered"
 MODE_HEADER = "X-Clear402-Metering"
@@ -262,9 +263,13 @@ def configure(
         # The Qwen coding offer borrows only the source credit and change
         # journal. It does not publish a fixed-price chat route.
         qwen = isinstance(row, dict) and row.get("model") == QWEN_MODEL
-        if qwen:
+        mistral_chat = (
+            isinstance(row, dict) and row.get("model") == hosted.MISTRAL_SMALL
+        )
+        if qwen or mistral_chat:
             row = row.copy()
             row.pop("model")
+        if qwen:
             passthrough = row.pop("pass_through", False)
             if type(passthrough) is not bool:
                 raise ValueError("Expected a boolean Qwen pass-through flag")
@@ -343,6 +348,16 @@ def configure(
             ):
                 raise ValueError("Invalid Qwen Inference Credit coding profile")
             model = QWEN_MODEL
+        if mistral_chat and (
+            route != MISTRAL_CHAT_ROUTE
+            or source != "inference-mistral"
+            or model != hosted.MISTRAL_SMALL
+            or row["operation"] != "chat"
+            or (p.mint, p.unit, p.keyset) != (MINT, UNIT, KEYSET)
+            or cached_rate is None
+            or "response_model" in row
+        ):
+            raise ValueError("Invalid Mistral Small Inference Credit chat profile")
         provider = hosted.provider_for(model)
         response_model = row.get("response_model")
         if "response_model" in row and (
@@ -357,7 +372,9 @@ def configure(
         maximum = 16384 if qwen else 8192
         if provider != "ollama":
             provider_limit = hosted.settings(provider)[1]
-            if not structured or provider != "openrouter":
+            if mistral_chat:
+                maximum = hosted.MISTRAL_CHAT_LIMIT
+            elif not structured or provider != "openrouter":
                 maximum = provider_limit
         tender = row.get("max_tender", changes[p].limit)
         for name, value, upper in [
@@ -368,7 +385,9 @@ def configure(
             (
                 "max_tender",
                 tender,
-                MAX_INFERENCE_TENDER if qwen else min(changes[p].limit, 10_000),
+                MAX_INFERENCE_TENDER
+                if qwen or mistral_chat
+                else min(changes[p].limit, 10_000),
             ),
         ]:
             # Only explicit three-rate offers can make all input free.
@@ -379,8 +398,9 @@ def configure(
             route=route,
             policy=p,
             offer=change.Offer.build(p, model, tender, changes[p].journal)
-            if qwen
+            if qwen or mistral_chat
             else changes[p],
+            mistral_chat=mistral_chat,
             qwen=qwen,
             extended=qwen,
             allow_passthrough=passthrough if qwen else False,
@@ -427,6 +447,7 @@ class Pilot:
     allow_passthrough: bool = False
     extended: bool = False
     qwen: bool = False
+    mistral_chat: bool = False
     cached_input_rate: int | None = None
 
     @property
@@ -465,8 +486,10 @@ class Pilot:
             terms["cached_input_per_million"] = self.cached_input_rate
             terms["usage_fields"].append("prompt_tokens_details.cached_tokens")
         # Preserve signed terms for existing offers and saved purchases.
-        if self.dedicated_coding and self.tender_limit > MAX_CODING_CHARGE:
-            terms["max_charge_limit"] = MAX_CODING_CHARGE
+        if (
+            self.dedicated_coding or self.mistral_chat
+        ) and self.tender_limit > MAX_CALL_CHARGE:
+            terms["max_charge_limit"] = MAX_CALL_CHARGE
         if self.structured:
             terms["coding"] = coding.capabilities(self.limit)
             if self.extended:
@@ -691,6 +714,10 @@ class Pilot:
             return await coding.generate(self.model, messages, limit)
         if hosted.provider_for(self.model) == "numes-btc":
             return await hosted.metered_btc(self.model, messages, limit)
+        if self.mistral_chat:
+            return await hosted.metered_chat(
+                self.model, messages, limit, mistral_chat=True
+            )
         return await hosted.metered_chat(self.model, messages, limit)
 
     async def prepare(
