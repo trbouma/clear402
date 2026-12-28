@@ -47,6 +47,7 @@ nav:
       - HTTP API and retries: api.md
   - Policy briefs:
       - From one account to none: policy-briefs/accountless-inference.md
+  - "023 · The Complete Lifecycle of a Funded Agent": milestone-023.md
   - "022 · Funded Subagents and the Distribution of Purchasing Power": milestone-022.md
   - "021 · Clear402 as a Reference Implementation for Inference Providers": milestone-021.md
   - "020 · Economic Awareness in Funded Agent Harnesses": milestone-020.md

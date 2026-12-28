@@ -24,6 +24,12 @@ title: Clear402
 See how a neocloud could pre-sell 10,000 credits to one manufacturer
 without provisioning API keys for 1,000 devices.
 
+## 023 · The Complete Lifecycle of a Funded Agent
+
+[What happens when an AI coding assistant runs out of money?](milestone-023.md)
+Goose spent 100,000 Inference Credits building and revising an arcade game.
+See how it paid for 13 answers, reused the change and stopped at zero.
+
 ## 022 · Funded Subagents and the Distribution of Purchasing Power
 
 [How would you give an AI team a budget?](milestone-022.md) Follow a
