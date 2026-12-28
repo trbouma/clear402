@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 520 808" role="img" aria-labelledby="title desc">
+  <title id="title">API Key and Credit Key</title>
+  <desc id="desc">An agent reuses an API Key while the provider records usage on an account. An agent paying two credits for a one-credit answer receives a new Credit Key worth one credit.</desc>
+  <style>
+    text { font-family: Arial, Helvetica, sans-serif; fill: #123d49; text-anchor: middle }
+    .title { font-size: 34px; font-weight: 700; text-anchor: start }
+    .label { font-size: 22px; font-weight: 700 }
+    .note { font-size: 21px; fill: #425f65 }
+    .action { font-size: 21px; font-weight: 700; fill: #126552 }
+    .return { fill: #a34413 }
+  </style>
+  <defs>
+    <g id="agent">
+      <circle r="44" fill="#d7f2e9"/>
+      <path d="M0-15v-10" stroke="#123d49" stroke-width="4"/>
+      <circle cy="-26" r="4" fill="#12755d"/>
+      <rect x="-26" y="-16" width="52" height="37" rx="11" fill="#123d49"/>
+      <g fill="#93ead6"><circle cx="-10" cy="2" r="4"/><circle cx="10" cy="2" r="4"/></g>
+    </g>
+    <g id="provider">
+      <circle r="44" fill="#d7f2e9"/>
+      <g fill="#123d49">
+        <rect x="-24" y="-21" width="48" height="18" rx="4"/>
+        <rect x="-24" y="3" width="48" height="18" rx="4"/>
+      </g>
+      <path d="M-15-12h12m-12 24h12" stroke="#93ead6" stroke-width="4" stroke-linecap="round"/>
+      <g fill="#ffad78"><circle cx="14" cy="-12" r="3"/><circle cx="14" cy="12" r="3"/></g>
+    </g>
+  </defs>
+  <g transform="translate(0 0)">
+    <rect width="520" height="394" rx="20" fill="#f2f8f6"/>
+    <circle cx="46" cy="49" r="13" fill="none" stroke="#12755d" stroke-width="6"/>
+    <path d="M60 49h26m-4 0v10m-11-10v7" fill="none" stroke="#12755d" stroke-width="6" stroke-linecap="round"/>
+    <text class="title" x="105" y="61">API Key</text>
+    <use xlink:href="#agent" x="81" y="174"/>
+    <use xlink:href="#provider" x="439" y="174"/>
+    <text class="label" x="81" y="254">Agent</text>
+    <text class="label" x="439" y="254">Provider</text>
+    <text class="action" x="260" y="126">Send API Key</text>
+    <path d="M145 146h228m-12-10 12 10-12 10" fill="none" stroke="#12755d" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M373 201H145m12-10-12 10 12 10" fill="none" stroke="#b14b18" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+    <text class="action return" x="260" y="238">Answer</text>
+    <path d="M32 289H488" stroke="#c6ded7" stroke-width="2"/>
+    <text class="label" x="260" y="332">Agent keeps the same API Key</text>
+    <text class="note" x="260" y="365">Provider records usage on the account.</text>
+  </g>
+  <g transform="translate(0 414)">
+    <rect width="520" height="394" rx="20" fill="#f2f8f6"/>
+    <path d="M32 32h53v11a7 7 0 0 0 0 14v11H32V57a7 7 0 0 0 0-14Z" fill="#a34413"/>
+    <circle cx="54" cy="50" r="8" fill="#ffcfac"/>
+    <path d="M70 35v30" stroke="#fff" stroke-width="2" stroke-dasharray="4 4"/>
+    <text class="title" x="105" y="61">Credit Key</text>
+    <use xlink:href="#agent" x="81" y="174"/>
+    <use xlink:href="#provider" x="439" y="174"/>
+    <text class="label" x="81" y="254">Agent</text>
+    <text class="label" x="439" y="254">Provider</text>
+    <text class="action" x="260" y="126">Send 2 credits</text>
+    <path d="M145 146h228m-12-10 12 10-12 10" fill="none" stroke="#12755d" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M373 201H145m12-10-12 10 12 10" fill="none" stroke="#b14b18" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+    <text class="action return" x="260" y="238">Answer + 1 credit</text>
+    <path d="M32 289H488" stroke="#c6ded7" stroke-width="2"/>
+    <text class="label" x="260" y="332">Agent saves a new Credit Key</text>
+    <text class="note" x="260" y="365">The answer costs one credit. One comes back.</text>
+  </g>
+</svg>

@@ -4,6 +4,8 @@
 
 [Visitor overview](../website/milestone-025.md) · [Funded agents](004-funded-agents.md) · [Walletless operation](006-walletless-funded-agents.md) · [Provider pricing](021-clear402-as-a-reference-implementation-for-inference-providers.md)
 
+[![The agent reuses its API Key as the provider records usage on an account. With a two-credit Credit Key, the agent buys one answer and saves a new Credit Key worth one credit.](../website/assets/credit-keys.svg)](../website/assets/credit-keys.svg)
+
 ## The naming decision
 
 Use **Prepaid Intelligence** for the commercial offer. A person, agent

@@ -15,6 +15,11 @@ We tried this with [two Inference Credits from an OakGate wallet](milestone-010.
 One answer from Mistral cost one credit. The other credit went back into
 the wallet.
 
+<picture>
+  <source media="(max-width: 640px)" srcset="../assets/credit-keys-mobile.svg">
+  <img src="../assets/credit-keys.svg" width="100%" alt="The agent reuses its API Key as the provider records usage on an account. With a two-credit Credit Key, the agent buys one answer and saves a new Credit Key worth one credit.">
+</picture>
+
 ## What did the assistant hold?
 
 We call it a **Credit Key**. In Clear402, it’s a Cashu token, a piece of
