@@ -76,7 +76,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#edf2ee;padding:14px;
 <p id="cost"></p>
 <div id="mode" hidden><label for="tender">Token value</label><select id="tender"></select></div>
 <label for="token">Cashu token from your wallet</label>
-<input type="password" id="token" placeholder="Paste cashuB…" autocomplete="off" spellcheck="false">
+<input type="password" id="token" placeholder="Paste cashuB or cashub1…" autocomplete="off" spellcheck="false">
 <small>Keep the original token and this tab open until you have saved any change. Closing this tab loses the private retry key.</small>
 <div class="row actions"><button id="edit" class="secondary">Back to question</button><button id="pay">Pay and evaluate</button></div>
 </section>
@@ -113,7 +113,7 @@ const get = async url => {
 };
 let offer, endpoint, termsURL, body, pending, busy = false;
 const credits = n => n + (n === 1 ? ' credit' : ' credits');
-const tokenPattern = /^cashuB[A-Za-z0-9_-]+={0,2}$/;
+const tokenPattern = /^(?:cashuB[A-Za-z0-9_-]+={0,2}|cashub1[a-z0-9]+|CASHUB1[A-Z0-9]+)$/;
 function status(text, error=false) {
   $('status').textContent = text;
   $('status').classList.toggle('error', error);
@@ -166,7 +166,7 @@ function preview() {
   body = JSON.stringify({model:offer.model,state:$('state').value.trim(),
     questions:{review:{type:'noul',instructions:$('question').value.trim()}}},null,2);
   $('request').textContent = 'POST ' + endpoint + '\nContent-Type: application/json\n\n' +
-    (/cashu[AB]/.test(body) ? 'Remove tokens from the question and situation.' : body);
+    (/cashu[AB]/i.test(body) ? 'Remove tokens from the question and situation.' : body);
 }
 $('state').oninput = $('question').oninput = preview;
 $('example').onclick = () => {
@@ -177,7 +177,7 @@ $('example').onclick = () => {
 };
 $('review').onclick = async () => {
   preview();
-  if (!$('state').value.trim() || !$('question').value.trim() || /cashu[AB]/.test(body))
+  if (!$('state').value.trim() || !$('question').value.trim() || /cashu[AB]/i.test(body))
     return status('Enter a situation and a yes/no question without payment tokens.',true);
   const controls = $('editor').querySelectorAll('button,textarea');
   controls.forEach(c => c.disabled = true);
@@ -234,7 +234,7 @@ $('pay').onclick = async () => {
   if (!retry) {
     const token = $('token').value.trim();
     if (token.length > 8192 || !tokenPattern.test(token))
-      return status('Paste a cashuB token from your wallet.',true);
+      return status('Paste a cashuB or cashub1 token from your wallet.',true);
     const split = $('tender').value === 'change';
     const key = Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2,'0')).join('');
     const headers = {'X-Cashu':token,'Idempotency-Key':key};

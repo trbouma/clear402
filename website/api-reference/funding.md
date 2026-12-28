@@ -7,6 +7,14 @@ bearer token for the application to store. Funding never runs a model or
 changes an assignment budget. Existing tokens can still
 [pay directly](chat-completions.md).
 
+The optional existing balance on a claim, refresh input and split input
+accept either standard Cashu V4 or OakGate’s Bech32m sharing format.
+Responses default to `cashuB`. Send `X-Clear-Token-Format: bech32m` for a
+`cashub1` result, including both legs of a split. The gateway restores the
+original V4 spelling before contacting the mint. Claim credentials, payment
+request QR codes and proof status identifiers keep their existing formats.
+See [token formats](overview.md#token-formats).
+
 Check `GET /info` before funding. Match an entry in `funding_credits` by
 **mint, unit and full keyset_id**. Use only the operations advertised on
 that entry. A credit may support refresh without QR top-ups. Check the
@@ -159,7 +167,7 @@ workflow works independently of this option.
 Send JSON with `Content-Type: application/json`. Omit query parameters,
 `Authorization` and `X-Cashu`. The gateway selects the configured mint from the
 token and checks every proof against the approved credit. Each exchange
-accepts one ordinary cashuB token of up to 8,192 characters, 128 proofs and
+accepts one ordinary `cashuB` or `cashub1` token of up to 8,192 characters, 128 proofs and
 a default maximum of 1,000 credits. For refresh only, use the matching
 offer’s `max_refresh_amount` when present, otherwise use `max_amount`.
 The optional Inference Credit refresh limit can reach 100,000 independently

@@ -6,6 +6,11 @@ Buy one text answer or [coding turn](#coding-conversations) or [request a free q
 
 ## Request
 
+For fixed or metered payments, use standard `cashuB` or the equivalent
+OakGate `cashub1` token. Set `X-Clear-Token-Format: bech32m` for Bech32m
+change. This header does not select or authorize a change offer. Keep the
+original payment terms. See [token formats](overview.md#token-formats).
+
 Use `Content-Type: application/json`. Select an [offer](models.md) with `?route=...` or a URL-encoded mint and unit. A model with a single Clear offer can use that offer by default. Explicitly select a route or `unit=sat` for Cashu sats. Duplicate or conflicting selectors fail.
 
 | JSON field | Type | Rules |

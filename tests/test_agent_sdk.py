@@ -464,3 +464,21 @@ def test_no_redirect_or_retry(monkeypatch):
         )
     connection.assert_called_once()
     connection.return_value.request.assert_called_once()
+
+
+def test_bech32m_funding_and_change(budget, service):
+    from acorn.token_codec import cashub_to_bech32m
+
+    c = budget(replace(P, change="direct"))
+    shared = cashub_to_bech32m(START)
+    with pytest.raises(PolicyError):
+        c.fund(shared[:-1], amount=2)
+    assert c.remaining_credits == 0 and not service.calls
+    service.payment["change_token"] = cashub_to_bech32m(CHANGE)
+    c.fund(shared.upper(), amount=2)
+    assert ask(c).charged == 1
+    assert service.calls[-1][-1]["Authorization"] == "Bearer " + START
+    assert c.remaining_credits == 1
+    assert P.proofs(cashub_to_bech32m(CHANGE), 1) == P.proofs(CHANGE, 1)
+    assert ask(c, "two").charged == 1
+    assert service.calls[-1][-1]["Authorization"] == "Bearer " + CHANGE

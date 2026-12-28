@@ -114,6 +114,29 @@ This example requests a quote for Mistral using Inference Credits from Clear Bra
 }
 ```
 
+## Token formats
+
+Use a standard `cashuB` token or OakGate’s alphanumeric Bech32m
+`cashub1` token in the same payment header. Both represent **the same funds**.
+The QR version can be uppercase. Mixed case is invalid for Bech32m.
+Check for `cashub1` in the gateway’s `/info` capabilities before using it.
+Keep tokens out of URLs, logs and prompts.
+
+Responses use `cashuB` by default. To receive Bech32m change, add this
+optional header to the usual paid request, keeping the quote and payment
+headers in place.
+
+```http
+X-Clear-Token-Format: bech32m
+```
+
+This changes only the representation of returned tokens. Exact payments
+still return no change. The existing 8,192-character payment limit applies
+to the entire tender. Use standard Cashu if the longer spelling will not fit.
+For recovery, keep the same private key, request body, quote and original
+tokens in the same order. Retrying with the default response format can
+recover the same change in standard form.
+
 ## Authentication and payment
 
 The token itself carries spendable value. Check the [offer and challenge](models.md#verify-an-offer) before paying. Repeat the same request with **one** of these headers.
@@ -202,7 +225,7 @@ This example uses **Terminal on macOS** with zsh, cURL and Python 3. It buys one
 !!! warning "This spends real credits"
     Use a private Mac. The example saves the payment headers in a private folder on your Mac for retries. The file is unencrypted. Anyone who can read that file or your clipboard may be able to spend the funds.
 
-**1. Prepare the payment.** In OakGate, choose **Send payment → Issue token → Inference Credits** from Clear Brazil. Issue exactly **2 credits** and keep the token page open. Copy the block below into Terminal first. When the prompt appears, tap the QR code in OakGate, paste the raw `cashuB` token into Terminal and press Return. The token stays hidden.
+**1. Prepare the payment.** In OakGate, choose **Send payment → Issue token → Inference Credits** from Clear Brazil. Issue exactly **2 credits** and keep the token page open. Copy the block below into Terminal first. When the prompt appears, tap the QR code in OakGate, paste the raw `cashub1` or `cashuB` token into Terminal and press Return. The token stays hidden.
 
 ```zsh
 prepare_oakgate_payment() {
@@ -223,9 +246,9 @@ if not (t["model"] == "openrouter://mistralai/mistral-small-3.2-24b-instruct"
     sys.exit("Offer changed. Stop and check the current terms.")
 print(c["quote"])') || return 1
 
-  read -rs 'token?Paste the 2-credit cashuB token: ' || return 1
+  read -rs 'token?Paste the 2-credit cashub1 or cashuB token: ' || return 1
   echo
-  [[ $token =~ '^cashuB[A-Za-z0-9_-]+={0,2}$' ]] || { echo 'Check the token format.'; return 1; }
+  [[ $token =~ '^(cashuB[A-Za-z0-9_-]+={0,2}|cashub1[a-z0-9]+|CASHUB1[A-Z0-9]+)$' ]] || { echo 'Check the token format.'; return 1; }
   local key
   key=$(python3 -c 'import secrets; print(secrets.token_hex(32))') || return 1
   purchase=$(mktemp -d "$HOME/.clear402-payment.XXXXXXXX") || return 1

@@ -890,3 +890,40 @@ async def test_large_quote_rejects_mismatched_qr_amount(case):
         r = await c.post(QUOTE, json=dict(BODY, amount=case.amount), headers=CREATE)
         assert r.status == 502
         assert (await c.get(STATUS, headers=AUTH_HEADER)).status == 404
+
+
+@pytest.mark.parametrize("path", [REFRESH, SPLIT, CLAIM])
+async def test_sharing_and_standard_recovery(case, path):
+    from acorn.token_codec import cashub_to_bech32m
+
+    async with case.start(tokens=True) as c:
+        if path == CLAIM:
+            await create(c)
+            case.status = "PAID"
+        data = (
+            COMBINED
+            if path == CLAIM
+            else SPLIT_BODY
+            if path == SPLIT
+            else {"token": OLD}
+        )
+        headers = HEADERS if path == CLAIM else CREATE
+        shared = dict(data, token=cashub_to_bech32m(data["token"]))
+        invalid = dict(shared, token=shared["token"][:-1])
+        assert (await c.post(path, json=invalid, headers=headers)).status == 400
+        assert not case.claims and not hasattr(case, "inputs")
+        r = await c.post(
+            path, json=shared, headers={**headers, "X-Clear-Token-Format": "bech32m"}
+        )
+        assert r.status == 200
+        result = await r.json()
+        standard = await (await c.post(path, json=data, headers=headers)).json()
+        if path == SPLIT:
+            for leg in ("payment", "change"):
+                assert result[leg]["token"] == cashub_to_bech32m(standard[leg]["token"])
+        else:
+            assert result["token"] == cashub_to_bech32m(standard["token"])
+        if path == CLAIM:
+            assert case.claims == 1
+        else:
+            assert case.inputs == [data, data]

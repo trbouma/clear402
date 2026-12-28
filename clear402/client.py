@@ -7,6 +7,7 @@ from getpass import getpass
 from aiohttp import ClientSession
 
 from .routes import load_routes
+from .sharing import standard
 
 
 async def run():
@@ -26,8 +27,9 @@ async def run():
             "Prior retry ID or Enter for new purchase: "
         ).strip() or secrets.token_hex(16)
         print("Retain retry ID", operation)
-        token = getpass("Exact-price cashuB token: ").strip()
+        token = getpass("Exact-price cashuB or cashub1 token: ").strip()
         try:
+            token = standard(token)
             policy.validate(token)
         except (ValueError, TypeError, IndexError, AttributeError):
             raise SystemExit("Token does not match") from None

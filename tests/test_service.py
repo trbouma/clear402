@@ -835,8 +835,11 @@ async def test_prepaid_token_retries_refill_and_exhaustion(tmp_path, mint_check,
             await c.post("/api/prepay", json=pack, headers={**owner, **headers()})
         ).status == 400
         mint_check.assert_not_called()
-        for _ in range(2):
-            res = await c.post("/api/prepay", json=pack, headers=purchase)
+        from acorn.token_codec import cashub_to_bech32m
+
+        shared = cashub_to_bech32m(purchase["X-Cashu"])
+        for tender in (purchase, {**purchase, "X-Cashu": shared}):
+            res = await c.post("/api/prepay", json=pack, headers=tender)
             assert (await res.json())["remaining"] == 2
         w.accept_pending_clear_receipt.assert_awaited_once()
         infer.assert_not_called()
@@ -1156,3 +1159,22 @@ async def test_existing_pass_survives_adding_model(tmp_path):
             )
         ).status == 200
         infer.assert_awaited_once_with("local", "hi")
+
+
+@pytest.mark.asyncio
+async def test_exact_payment_across_encodings(tmp_path):
+    from acorn.token_codec import cashub_to_bech32m
+
+    w = wallet()
+    h = headers()
+    token = h["X-Cashu"]
+    shared = cashub_to_bech32m(token)
+    async with client(w, tmp_path) as c:
+        for bad in (shared[:-1], shared[:8].upper() + shared[8:]):
+            r = await c.get("/api/paid", headers={**h, "X-Cashu": bad})
+            assert r.status == 400 and bad not in await r.text()
+        w.stage_pasted_clear_token.assert_not_called()
+        r = await c.get("/api/paid", headers={**h, "X-Cashu": shared})
+        assert r.status == 200
+        assert (await c.get("/api/paid", headers=h)).status == 200
+        w.accept_pending_clear_receipt.assert_awaited_once()

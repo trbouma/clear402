@@ -75,7 +75,7 @@ def parse(data):
         raise ValueError
     message = canonical(data)
     message.encode()
-    if re.search(r"cashu[AB][A-Za-z0-9_-]{40,}", message):
+    if re.search(r"(?i)cashu[ab][A-Za-z0-9_-]{40,}", message):
         raise ValueError
     return message
 

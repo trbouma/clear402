@@ -423,3 +423,24 @@ async def test_retired_grant_can_finish_without_new_prepayment(case, monkeypatch
         r = await c.post("/api/prepay/chat"+suffix, headers={**owner, KEY:"a"*32},
                          json={"model": m.MODEL, "message": "test"})
         assert (await r.json())["remaining"] == 1
+
+
+async def test_metered_bech32m_replay(case):
+    from acorn.token_codec import cashub_to_bech32m
+
+    async with case.start() as c:
+        h, _ = await tender(c)
+        shared = {
+            **h,
+            "X-Cashu": cashub_to_bech32m(h["X-Cashu"]),
+            "X-Clear-Token-Format": "bech32m",
+        }
+        r = await c.post(PATH, json=BODY, headers=shared)
+        assert r.status == 200
+        payment = (await r.json())["payment"]
+        assert payment["change_token"] == cashub_to_bech32m(token(92, "remainder"))
+        replay = await c.post(PATH, json=BODY, headers=h)
+        assert (await replay.json())["payment"]["change_token"] == token(
+            92, "remainder"
+        )
+        case.infer.assert_awaited_once()

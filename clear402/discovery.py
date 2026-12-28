@@ -108,7 +108,7 @@ def register(
         "description": "Real payment for scripted replies"
         if stub
         else "HTTP 402 gateway for Clear Mint Notes",
-        "capabilities": ["preview"] if preview else ["cashuB", "chat", "exact-payment"],
+        "capabilities": ["preview"] if preview else ["cashuB", "cashub1", "chat", "exact-payment"],
         "routes": routes,
         "discovery_version": 1,
         "links": {

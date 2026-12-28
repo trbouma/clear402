@@ -27,6 +27,7 @@ from . import (
     hosted,
     metered,
     prepaid,
+    sharing,
 )
 from .admin import admin_handler
 from .lightning import MINT
@@ -230,7 +231,7 @@ def create_app(
         return select_route(routes, default, request.query)
 
     # Allow escaped Unicode in bounded conversation JSON. Token limits stay separate.
-    app = web.Application(client_max_size=96 * 1024)
+    app = web.Application(client_max_size=96 * 1024, middlewares=[sharing.token_format])
     lock = asyncio.Lock()
     with closing(sqlite3.connect(database)) as db:
         db.execute("""CREATE TABLE IF NOT EXISTS purchases (
@@ -827,7 +828,7 @@ def create_app(
                 if policy.unit == "sat"
                 else "Expected a matching overpayment within the tender limit"
                 if split
-                else "Expected a cashuB token matching the mint, CMU, keyset and exact price",
+                else "Expected a cashuB or cashub1 token matching the mint, CMU, keyset and exact price",
             )
         operation = digest(
             json.dumps(

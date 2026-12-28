@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from http.client import HTTPSConnection
 from urllib.parse import urlsplit
 
+import bech32
 import cbor2
 
 
@@ -78,7 +79,7 @@ class Policy:
         """Check denomination and identity locally. Only settlement verifies value."""
         try:
             require(positive(amount) and amount <= self.max_tender)
-            data = decode(token, "cashuB")
+            data = decode(standard_token(token), "cashuB")
             require(data["m"] == self.mint and data["u"] == self.unit)
             require(isinstance(data["t"], list) and len(data["t"]) == 1)
             group = data["t"][0]
@@ -108,6 +109,26 @@ class Policy:
             RecursionError,
         ):
             raise PolicyError("Invalid or mismatched Cashu bearer token") from None
+
+
+def standard_token(value):
+    """Restore V4 locally before the SDK binds a tender or saves change."""
+    require(isinstance(value, str) and len(value) <= 8192)
+    if not value.startswith(("cashub1", "CASHUB1")):
+        return value
+    require(value.isascii() and (value.islower() or value.isupper()))
+    try:
+        words = [bech32.CHARSET.index(c) for c in value[7:].lower()]
+    except ValueError:
+        raise PolicyError("Invalid sharing token") from None
+    require(len(words) > 7 and words[0] <= 2)
+    require(
+        bech32.bech32_polymod(bech32.bech32_hrp_expand("cashub") + words) == 0x2BC830A3
+    )
+    raw = bech32.convertbits(words[1:-6], 5, 8, pad=False)
+    require(raw and words[0] in (0, -len(raw) % 3))
+    encoded = base64.urlsafe_b64encode(bytes(raw)).decode("ascii").rstrip("=")
+    return "cashuB" + encoded + "=" * words[0]
 
 
 def decode(value, prefix):
@@ -158,7 +179,7 @@ def decision_body(policy, state, question_id, instructions):
         instructions.encode()
     except (TypeError, ValueError, RecursionError, OverflowError):
         raise PolicyError("Invalid decision input") from None
-    require(not re.search(r"cashuB[A-Za-z0-9_-]{40,}", raw + instructions))
+    require(not re.search(r"(?i)cashub[A-Za-z0-9_-]{40,}", raw + instructions))
     return {
         "model": policy.model,
         "state": json.loads(raw),
@@ -185,7 +206,7 @@ def chat_body(policy, model, messages):
             and text.strip()
             and len(text) <= (6000 if i % 2 else 500)
         )
-        require(not re.search(r"cashuB[A-Za-z0-9_-]{40,}", text))
+        require(not re.search(r"(?i)cashub[A-Za-z0-9_-]{40,}", text))
         clean.append({"role": role, "content": text})
     require(sum(len(m["content"]) for m in clean[:-1]) <= 6000)
     return {"model": model, "messages": clean}

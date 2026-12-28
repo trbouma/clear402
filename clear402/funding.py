@@ -17,6 +17,7 @@ from stroma import Entities, Keys
 
 from .funding_routes import Destination, destinations, unique
 from .routes import Policy
+from .sharing import standard
 
 CREDIT = Policy(
     "https://brazil-mint.safebox.dev",
@@ -570,6 +571,9 @@ class Gateway:
             require(request.content_type == "application/json")
             try:
                 data = await read(request.content, 10000)
+                if "token" in data:
+                    # Claim bindings, consolidation and mint retries use original V4.
+                    data["token"] = standard(data["token"])
             except (ValueError, RecursionError):
                 raise Failure(400, "invalid_request") from None
             operation = request.match_info.route.name

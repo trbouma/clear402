@@ -454,3 +454,20 @@ async def test_batch_sats_aggregate_fee(service):
         assert payment["change_token"] == split.return_value.change_token
         split.assert_awaited_once()
         assert split.await_args.kwargs["max_fee"] == 2
+
+
+@pytest.mark.asyncio
+async def test_shared_sats_keep_mint_fee(service):
+    from acorn.token_codec import cashub_to_bech32m
+
+    service.w.accept_cash_payment_with_change.return_value = result(100)
+    async with TestClient(service.start()) as c:
+        h = await quote(c)
+        h["Authorization"] = "Bearer " + cashub_to_bech32m(cash_token(100))
+        h["X-Clear-Token-Format"] = "bech32m"
+        r = await c.post(ROUTE, json=CHAT, headers=h)
+        assert r.status == 200
+        payment = (await r.json())["payment"]
+        assert (payment["charged"], payment["fee"], payment["change"]) == (21, 1, 78)
+        assert payment["change_token"] == cashub_to_bech32m(result(100).change_token)
+        service.w.accept_cash_payment_with_change.assert_awaited_once()

@@ -72,7 +72,7 @@ footer{justify-content:space-between}#status{font-size:14px;color:#705318;margin
 <button id="qrretry" hidden>Retry answer · No new payment</button>
 <button id="qrleave">Close</button>
 </div>
-<label id="manual">Exact-price cashuB token<input id="token" type="text" autocomplete="off" spellcheck="false"></label>
+<label id="manual">Exact-price cashuB or cashub1 token<input id="token" type="text" autocomplete="off" spellcheck="false"></label>
 <div class="row"><button id="pay">Pay</button><button id="cancel">Cancel</button></div>
 <details><summary>Retry ID</summary><span id="retry"></span></details></div>
 <div id="status" role="status"></div>
@@ -614,7 +614,7 @@ $('pay').onclick=async()=>{
   finally{$('cancel').disabled=$('pay').disabled=false;refresh();if(!pending)box.focus()}
   return
  }
- const token=notes[0]||$('token').value.trim(); if(!token.startsWith('cashuB')){$('status').textContent='Enter a cashuB token.';return}
+ const token=notes[0]||$('token').value.trim(); if(!/^(cashuB|cashub1|CASHUB1)/.test(token)){$('status').textContent='Enter a cashuB or cashub1 token.';return}
  $('lnstart').hidden=$('qrstart').hidden=true; $('cancel').disabled=$('token').disabled=$('pay').disabled=true;$('status').textContent=pending.pack?'Confirming prepayment…':price.early_reply?'Checking Mint Notes and preparing the answer…':'Checking Mint Notes, preparing the answer, then confirming payment…';
  try{
   const h={'X-Cashu':token,'Idempotency-Key':pending.id};

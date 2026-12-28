@@ -7,9 +7,14 @@ Install from the Clear402 repository root in a separate virtual environment.
 python -m pip install ./sdk
 ```
 
-The package uses the Python standard library, cryptography and cbor2. It
+The package uses the Python standard library, cryptography, bech32 and cbor2. It
 requires no Acorn wallet, relay identity or upstream API key. It speaks the
 Clear402 subset of Chat Completions. It does not implement the full OpenAI SDK.
+
+The SDK verifies the checksum of OakGate’s `cashub1` sharing format and
+restores the exact `cashuB` spelling before saving funds or change. Existing
+budgets and pending purchases need no conversion. Both spellings spend
+the same Mint Notes.
 
 ## Create a budget once
 
@@ -40,7 +45,7 @@ path = directory / "budget.sqlite3"
 key = getpass("Saved Fernet key: ").encode("ascii")
 store = EncryptedStore.create(path, key)
 client = FundedClient(policy=policy, store=store)
-client.fund(getpass("Two-credit cashuB token: ").strip(), amount=2)
+client.fund(getpass("Two-credit cashuB or cashub1 token: ").strip(), amount=2)
 ```
 
 These are pilot terms. The SDK checks the current offer and HTTP 402

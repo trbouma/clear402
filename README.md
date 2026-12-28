@@ -258,7 +258,7 @@ routes:
   Use `lightning_sats` for a custom per-model price. The first is the default for the chat,
   the API and the command-line client. The five fields shown are required. The optional `provider` defaults to `ollama`. The chat
   publishes these settings, so keep credentials out of this file.
-- Price is a positive integer in that CMU per request. One cashuB token can
+- Price is a positive integer in that CMU per request. One `cashuB` or `cashub1` token can
   contain several proofs from the configured keyset, such as 2 + 1 for a
   price of 3. Ordinary payments must match exactly. Only explicitly enabled
   Chat Completions offers can return change. Choose prices the mint can issue within the 8192-character token limit.
@@ -289,9 +289,17 @@ poetry run clear402-client
 ```
 
 The client checks the pilot challenge before prompting for a disposable
-exact-price cashuB token exported from a separate payer wallet. Retain the token
+exact-price `cashuB` or `cashub1` token exported from a separate payer wallet. Retain the token
 and retry ID privately until the result is known. The client does not update
 the payer's wallet. No automatic spending or change is supported.
+
+## Bech32m sharing
+
+OakGate’s `cashub1` and standard `cashuB` spellings carry the same funds.
+Clear402 restores the original spelling before checking proofs or binding
+a retry. Supported change and funding responses default to `cashuB`.
+Request `X-Clear-Token-Format: bech32m` for messages or a compatible
+wallet. See [token formats](website/api-reference/overview.md#token-formats).
 
 ## Contract and limitations
 

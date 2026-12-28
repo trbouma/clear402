@@ -900,3 +900,66 @@ async def test_sonar_report_change_and_recovery(case, monkeypatch):
         assert await (await c.post(path, json=body, headers=headers)).json() == first
         assert case.split.await_args_list[0] == case.split.await_args_list[1]
         assert completion.await_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bearer", [True, False])
+async def test_shared_tender_and_change_replay(case, bearer, monkeypatch):
+    from acorn.token_codec import cashub_to_bech32m
+
+    async with case.start() as c:
+        h = await offer(c)
+        shared = cashub_to_bech32m(TENDER)
+        tender = dict(h)
+        if bearer:
+            tender["Authorization"] = "Bearer " + shared.upper()
+        else:
+            del tender["Authorization"]
+            tender["X-Cashu"] = shared
+        fmt = "X-Clear-Token-Format"
+        assert (
+            await c.post(ROUTE, json=CHAT, headers={**tender, fmt: "bad"})
+        ).status == 400
+        bad = {KEY: h[KEY], CHANGE: h[CHANGE], "X-Cashu": shared[:-1]}
+        r = await c.post(ROUTE, json=CHAT, headers=bad)
+        assert r.status == 400 and shared[:-1] not in await r.text()
+        case.infer.assert_not_awaited()
+        case.split.assert_not_awaited()
+        r = await c.post(ROUTE, json=CHAT, headers={**tender, fmt: "bech32m"})
+        assert r.status == 200 and r.headers["Cache-Control"] == "no-store"
+        data = await r.json()
+        assert data["payment"]["change_token"] == cashub_to_bech32m(RETURNED)
+        assert case.split.await_args.args[2] == TENDER
+    async with case.start() as c:
+        monkeypatch.setattr(change.ClearSplitJournal, "status", lambda *_: "complete")
+        replay = await (await c.post(ROUTE, json=CHAT, headers=h)).json()
+        assert replay["id"] == data["id"]
+        assert replay["payment"]["change_token"] == RETURNED
+        case.infer.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_mixed_format_batch_deduplicates(case):
+    from acorn.token_codec import cashub_to_bech32m
+
+    async with case.start() as c:
+        h = await offer(c)
+        del h["Authorization"]
+        h["X-Cashu"] = TENDER + "," + cashub_to_bech32m(TENDER)
+        r = await c.post(ROUTE, json=CHAT, headers=h)
+        assert r.status == 200 and (await r.json())["payment"]["received"] == 10
+        case.infer.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_cancellation_across_encodings(case):
+    from acorn.token_codec import cashub_to_bech32m
+
+    async with case.start() as c:
+        h = cancellation(await offer(c))
+        shared = {**h, "X-Cashu": cashub_to_bech32m(TENDER)}
+        r = await c.post(CANCEL, headers=shared)
+        assert r.status == 200
+        assert await r.json() == await (await c.post(CANCEL, headers=h)).json()
+        case.infer.assert_not_awaited()
+        case.split.assert_not_awaited()

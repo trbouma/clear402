@@ -126,7 +126,7 @@ inference. Unknown models return 404. Invalid inputs or routes return 400.
 ## Pay and recover
 
 Use HTTPS for real funds. Verify the challenge and [payment identity](models.md#verify-an-offer)
-before sending the same request with one exact Clear `cashuB` token in
+before sending the same request with one exact Clear `cashuB` or `cashub1` token in
 `X-Cashu` or the Bearer header. To overpay, use the [change headers](chat-completions.md#payment-with-change)
 with the **decision offer's** quote and a saved 64-character lowercase hex
 retry key. The pilot always waits for settlement, even on early-reply gateways.

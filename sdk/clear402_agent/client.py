@@ -115,6 +115,7 @@ class FundedClient:
 
     def fund(self, token: str, *, amount: int) -> None:
         """Load one sponsor-supplied token into an empty budget."""
+        token = protocol.standard_token(token)
         proofs = self.policy.proofs(token, amount)
         if self.policy.unit == "sat":
             require(amount > self.policy.price)
@@ -307,7 +308,7 @@ class FundedClient:
             require(
                 job["key"] not in text
                 and ("ticket" not in data or data["ticket"] not in text)
-                and not re.search(r"cashuB[A-Za-z0-9_-]{40,}", text)
+                and not re.search(r"(?i)cashub[A-Za-z0-9_-]{40,}", text)
             )
             job["result"] = {"id": data["id"], "answer": text, "body": job["body"]}
         status = data.get("settlement")
@@ -350,6 +351,7 @@ class FundedClient:
             self._finish(state, job, keep_change=True)
 
     def _replace(self, state, token, amount):
+        token = protocol.standard_token(token)
         proofs = self.policy.proofs(token, amount)
         require(proofs.isdisjoint(state["used"]))
         state["used"].extend(proofs)
