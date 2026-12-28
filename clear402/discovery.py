@@ -206,10 +206,11 @@ def render(template, info, offers, credits, preview, stub):
         for row in credits:
             key = row["mint"], row["unit"], row["keyset_id"]
             label = escape(names.get(key) or row["unit"])
+            limit = row.get("max_quote_amount", row["max_amount"])
             actions = [
                 title
                 for field, title in (
-                    ("quote", "Quote"),
+                    ("quote", f"QR top-up limit {limit:,}"),
                     ("status", "Status"),
                     ("claim", "Claim"),
                     ("refresh", "Refresh"),

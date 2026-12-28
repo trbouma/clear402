@@ -26,6 +26,7 @@ CREDIT = Policy(
 RECEIVER = "npub146jxggcq8l034yjdsydzuwe4c3n5sc7zpk6msrsh4r9ar4n0flzstw7vl7"
 RELAY = "wss://spurline.safebox.dev"
 MAX = 1000
+INFERENCE_QUOTE_MAX = 100_000
 RECOVERY_SECONDS = 86400
 TOKEN_PATHS = {op: "/v1/funding/" + op for op in ("refresh", "split", "checkstate")}
 QUOTE = "/v1/payment/quote"
@@ -38,6 +39,7 @@ DISCOVERY = dict(
     status="/v1/funding/quote/{quote}",
     claim="/v1/funding/claim",
     max_amount=MAX,
+    max_quote_amount=INFERENCE_QUOTE_MAX,
     fee=0,
     receiver=RECEIVER,
     relay=RELAY,
@@ -167,6 +169,12 @@ class Backend:
                 raise Failure(503, "retry_same_request")
             return await read(r.content, 65536)
 
+    @property
+    def quote_limit(self):
+        # Only the pinned mint, unit and keyset qualify. Combined claims
+        # still use the original consolidation limit.
+        return INFERENCE_QUOTE_MAX if self.dest.terms == TERMS else MAX
+
     async def quote(self, request, data):
         retry = credential(request, "Idempotency-Key")
         require(
@@ -174,7 +182,7 @@ class Backend:
             and data["unit"] == self.dest.credit.unit
             and data["keyset_id"] == self.dest.credit.keyset
             and type(data["amount"]) is int
-            and 1 <= data["amount"] <= MAX
+            and 1 <= data["amount"] <= self.quote_limit
             and isinstance(data["claim_hash"], str)
             and KEY.fullmatch(data["claim_hash"])
             and data["claim_hash"] != hashlib.sha256(bytes.fromhex(retry)).hexdigest()
@@ -638,6 +646,8 @@ class Gateway:
             if dest.receiver:
                 offer.update({k: DISCOVERY[k] for k in ("quote", "status", "claim")})
                 offer.update(receiver=dest.receiver, relay=dest.relay)
+                if backend.quote_limit > MAX:
+                    offer["max_quote_amount"] = backend.quote_limit
             if self.tokens:
                 offer.update(TOKEN_PATHS, recovery_seconds=RECOVERY_SECONDS, max_ys=128)
                 if backend.refresh_limit > MAX:

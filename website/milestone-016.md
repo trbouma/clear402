@@ -6,6 +6,11 @@ One [funding API](api-reference/funding.md) can serve credits from several
 Clear mints. A client can look up which credits support a QR top-up and
 which support refreshing change. Each balance stays separate.
 
+Clear402 can issue a QR request for up to **100,000 Inference Credits**
+from Clear Brazil. Other credit types support up to 1,000. A receiving app
+can set a lower balance limit. The amount loaded and the amount an agent
+can spend on one answer are separate decisions.
+
 Taskwell uses this approach for Clear Brazil Inference Credits. A second
 mint could offer ImagineIF Credits through the same API, starting with
 refresh and adding QR payments when its receiver is ready. Each mint

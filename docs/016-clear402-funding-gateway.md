@@ -90,6 +90,22 @@ does not imply funding support.
 | `GET /v1/funding/quote/{id}` | Quote ID and private authorization | Status and expiry, without bearer notes |
 | `POST /v1/funding/claim` | Quote ID, private claim authorization, retry key and optionally one existing token | A recoverable token result with mint, CMU, full keyset ID and amounts |
 
+### Operation-specific limits
+
+Taskwell 005 Phase 3 starts with a larger QR allowance at the gateway.
+Clear402 accepts a quote for up to 100,000 Clear Brazil Inference Credits
+only when the configured mint, unit and full keyset match the pinned
+identity. A QR-enabled entry in `GET /info` advertises this override as
+`max_quote_amount`. Clients fall back to `max_amount` (1,000) on older
+gateways and for all other credits. The legacy `funding` entry and the
+matching `funding_credits` entry agree.
+
+For more than 1,000 credits combined, omit the existing token from the
+first claim. Store the returned token separately. The original claim
+credential and retry key recover that same result after an interruption.
+The QR limit grants no increase in consolidation, split, refresh, inference
+tender, per-call spending or client storage limits.
+
 The complete client workflow adds these three operations between existing
 [model discovery](../website/api-reference/models.md) and
 [paid inference](../website/api-reference/chat-completions.md).

@@ -200,6 +200,11 @@ credit and Lightning on that route keeps the conversation and pass.
 
 ## Configure a rate sheet
 
+For QR funding, read `max_quote_amount` from the selected credit in
+`/info`, falling back to `max_amount`. Only Clear Brazil Inference Credits
+support 100,000 per request. Other credits and combined claims retain
+the 1,000-credit limit. [Funding API](website/api-reference/funding.md)
+
 Start discovery with `GET /info`. Its versioned `services` directory points to
 the enabled model catalogues, packaged services, funding and payment operations.
 The **Services** link on the home page opens a read-only guide at `/services`.

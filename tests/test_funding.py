@@ -54,14 +54,14 @@ def token(amount, label, unit=None, *, credit=f.CREDIT):
     return "cashuB" + base64.urlsafe_b64encode(cbor2.dumps(obj)).decode().rstrip("=")
 
 
-def qr(receiver=f.RECEIVER, *, credit=f.CREDIT, relay=f.RELAY, ref=REF):
+def qr(receiver=f.RECEIVER, *, credit=f.CREDIT, relay=f.RELAY, ref=REF, amount=100):
     profile = Entities.encode(
         "nprofile",
         {"pubkey": Keys(pub_k=receiver).public_key_hex(), "relay": [relay]},
     )
     obj = {
         "i": ref,
-        "a": 100,
+        "a": amount,
         "m": [credit.mint],
         "mp": False,
         "s": True,
@@ -98,13 +98,13 @@ async def case(tmp_path):
         obj = {
             **f.TERMS,
             "quote": REF,
-            "amount": 100,
+            "amount": getattr(s, "amount", 100),
             "expires": expiry,
             "status": s.status,
         }
         if request.path == f.QUOTE:
             assert request.headers[KEY] == CREATE[KEY]
-            assert await request.json() == BODY
+            assert await request.json() == dict(BODY, amount=obj["amount"])
             if s.status == "UNPAID":
                 obj["request"] = s.request
         elif request.path == f.QUOTE + "/" + REF:
@@ -304,7 +304,8 @@ async def test_reject(case):
             {**BODY, "mint": "http://localhost"},
             {**BODY, "unit": "sat"},
             {**BODY, "amount": True},
-            {**BODY, "amount": 1001},
+            {**BODY, "amount": 100001},
+            {**BODY, "amount": 99999.5},
         ]:
             assert (await c.post(QUOTE, json=body, headers=CREATE)).status == 400
         assert not case.called
@@ -807,15 +808,16 @@ async def test_receiver_drift_blocks_pending_claim(multi):
 
 
 @pytest.mark.parametrize("limit", [10000, 80000, 100000])
-async def test_large_inference_change_refresh_only(case, limit):
+async def test_inference_refresh_limit_independent_of_quote_limit(case, limit):
     case.refresh_amount = limit
     async with case.start(tokens=True, refresh_max=str(limit)) as c:
         cap = (await (await c.get("/info")).json())["funding"]
         assert cap["max_amount"] == 1000 and cap["max_refresh_amount"] == limit
+        assert cap["max_quote_amount"] == 100000
         for path, data in [
             (REFRESH, {"token": token(limit + 1, "large")}),
             (SPLIT, {"token": token(limit, "input"), "amount": 1}),
-            (QUOTE, dict(BODY, amount=1001)),
+            (QUOTE, dict(BODY, amount=100001)),
         ]:
             assert (await c.post(path, json=data, headers=CREATE)).status == 400
         assert not case.called
@@ -830,3 +832,61 @@ async def test_large_inference_change_refresh_only(case, limit):
 async def test_reject_excessive_inference_refresh_limit(case):
     with pytest.raises(ValueError):
         case.start(tokens=True, refresh_max="100001")
+
+
+@pytest.mark.parametrize("amount", [1000, 1001, 100000])
+async def test_inference_qr_quote_and_uncombined_recovery(case, amount):
+    case.amount = amount
+    case.request = qr(amount=amount)
+    case.incoming = token(amount, "large-topup")
+    body = dict(BODY, amount=amount)
+    async with case.start() as c:
+        info = await (await c.get("/info")).json()
+        assert info["funding"] == info["funding_credits"][0]
+        assert info["funding"]["max_quote_amount"] == 100000
+        assert info["funding"]["max_amount"] == 1000
+        assert "max_refresh_amount" not in info["funding"]
+        assert "100,000" in await (await c.get("/services")).text()
+        for _ in range(2):
+            r = await c.post(QUOTE, json=body, headers=CREATE)
+            assert r.status == 200 and (await r.json())["request"] == case.request
+        changed = dict(body, amount=amount - 1)
+        assert (await c.post(QUOTE, json=changed, headers=CREATE)).status == 409
+        case.status = "PAID"
+        status = await (await c.get(STATUS, headers=AUTH_HEADER)).json()
+        assert status["amount"] == amount and status["status"] == "PAID"
+        # Refuse an oversized merge before binding the claim or consuming the quote.
+        assert (await c.post(CLAIM, json=COMBINED, headers=HEADERS)).status == 400
+        assert case.claims == 0
+        case.fail = f.CLAIM
+        r = await c.post(CLAIM, json={"quote": REF}, headers=HEADERS)
+        assert r.status == 503 and case.incoming not in await r.text()
+    case.fail = ""
+    async with case.start() as c:
+        for _ in range(2):
+            r = await c.post(CLAIM, json={"quote": REF}, headers=HEADERS)
+            result = await r.json()
+            assert r.status == 200 and result["token"] == case.incoming
+            assert result["amount"] == result["funded_amount"] == amount
+        assert case.claims == 2
+        assert f.MERGE not in case.called
+        case.infer.assert_not_awaited()
+
+
+async def test_other_credits_keep_original_qr_limit(multi):
+    async with multi.multi() as c:
+        info = await (await c.get("/info")).json()
+        for offer in info["funding_credits"][1:]:
+            assert "max_quote_amount" not in offer and offer["max_amount"] == 1000
+        for credit in (SECOND, OTHER):
+            body = dict(BODY, **selector(credit), amount=1001)
+            assert (await c.post(QUOTE, json=body, headers=CREATE)).status == 400
+        assert not multi.called and not multi.other_calls
+
+
+async def test_large_quote_rejects_mismatched_qr_amount(case):
+    case.amount = 100000
+    async with case.start() as c:
+        r = await c.post(QUOTE, json=dict(BODY, amount=case.amount), headers=CREATE)
+        assert r.status == 502
+        assert (await c.get(STATUS, headers=AUTH_HEADER)).status == 404

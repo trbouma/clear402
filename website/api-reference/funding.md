@@ -42,8 +42,15 @@ gateway sees any tokens and credentials you send it.
 `POST /v1/funding/quote`
 
 Send JSON with these four fields. Substitute the actual claim hash.
-The amount must be a whole number from 1 to 1,000. The gateway chooses
-the mint. Client-supplied network destinations are rejected.
+Use a whole amount from 1 through the matching offer’s `max_quote_amount`,
+falling back to `max_amount` when the field is absent. Clear Brazil
+Inference Credits support up to **100,000** per QR request. Other credits
+retain the **1,000** limit. The gateway chooses the mint and rejects
+client-supplied destinations.
+
+Check the receiving application's balance and storage limits before
+displaying the QR. If the deposit plus an existing token exceeds 1,000,
+claim the deposit on its own and store it separately.
 
 ```http
 Content-Type: application/json
@@ -155,8 +162,9 @@ token and checks every proof against the approved credit. Each exchange
 accepts one ordinary cashuB token of up to 8,192 characters, 128 proofs and
 a default maximum of 1,000 credits. For refresh only, use the matching
 offer’s `max_refresh_amount` when present, otherwise use `max_amount`.
-The optional Inference Credit refresh limit can reach 100,000. QR funding,
-consolidation and splitting keep their existing limits. The fee is zero.
+The optional Inference Credit refresh limit can reach 100,000 independently
+of the QR limit. Consolidation and splitting remain capped at 1,000.
+The fee is zero.
 The gateway and mint can see the tokens. Use an independently operated
 wallet for private, client-blinded exchanges.
 
