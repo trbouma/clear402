@@ -7,6 +7,8 @@ receiving wallet. The Chat Completions API also supports opt-in
 
 **Prepaid intelligence in Goose.** The Clear402 provider holds a Cashu bearer token in place of a provider API key. It pays for each answer, verifies settlement and saves any change for the next turn. Goose keeps its usual planning and tool loop. The same payment pattern works for [fixed and metered offers](website/deployment.md#metered-rate-sheet).
 
+[024 · The Economics of Prepaid Intelligence](docs/024-the-economics-of-prepaid-intelligence.md) — [Compare the operator’s bill with 52 Clear402 settlements](website/milestone-024.md). OpenRouter charged $0.0860436 for the Qwen calls. Goose and Taskwell spent 387,450 Inference Credits under the rates in effect at the time.
+
 [023 · The Complete Lifecycle of a Funded Agent](docs/023-the-complete-lifecycle-of-a-funded-agent.md) — [Follow Goose through two 100,000-credit allowances](website/milestone-023.md), live replenishment in the same session and 23 paid calls. See how accumulated context affected the second round and how Goose built [The Curious Corner](website/milestone-023.md#the-curious-corner) for 11,200 Inference Credits with output-only pricing.
 
 [022 · Funded Subagents and the Distribution of Purchasing Power](docs/022-funded-subagents-and-the-distribution-of-purchasing-power.md) — [How a parent agent could fund a team](website/milestone-022.md) with individual allowances and collect the unused credits.

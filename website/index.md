@@ -24,6 +24,13 @@ title: Clear402
 See how a neocloud could pre-sell 10,000 credits to one manufacturer
 without provisioning API keys for 1,000 devices.
 
+## 024 · The Economics of Prepaid Intelligence
+
+[What does a 100,000-credit allowance cost the provider?](milestone-024.md)
+Follow a Goose arcade repair that cost just **1.63 US cents** in model
+fees. Compare 52 payments with the OpenRouter bill and see how charging
+only for output changes who pays for long conversations.
+
 ## 023 · The Complete Lifecycle of a Funded Agent
 
 [What happens when an AI coding assistant runs out of money?](milestone-023.md)

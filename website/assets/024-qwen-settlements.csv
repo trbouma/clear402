@@ -1,0 +1,12 @@
+Session group,Calls,Uncached input tokens,Cached input tokens,Output tokens,OpenRouter cost USD,Settled Inference Credits,Simulated credits - output only 0/0/1000000,Simulated credits - weighted 300000/100000/1000000
+Earlier Goose turn,1,1679,0,51,0.0005547,1730,51,555
+Goose - Bitcoin Savings Dashboard,3,3346,8832,4183,0.0060700,16361,4183,6071
+Goose - World Clock,1,1839,0,3708,0.0042597,5547,3708,4260
+Goose - Inference Cost Calculator,6,9949,23088,4351,0.0096445,37388,4351,9648
+Taskwell - Bitcoin Savings Calculator,1,67,0,2570,0.0025901,2637,2570,2591
+Taskwell - Arcade game,1,75,0,2512,0.0025345,2587,2512,2535
+Goose - Arcade build and revision,13,2442,93520,8373,0.0184576,100000,8373,18463
+Goose - Arcade resumed repairs,10,12990,111968,1236,0.0163298,100000,1236,16334
+Goose - Arcade fresh session,13,7425,93184,4312,0.0158579,100000,4312,15864
+Goose - The Curious Corner,2,1916,6208,4671,0.0058666,11200,4671,5868
+Taskwell - The Curious Corner,1,74,0,3856,0.0038782,10000,3856,3879
