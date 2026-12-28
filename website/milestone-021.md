@@ -71,25 +71,29 @@ to check the reasoning. It can pay for the review with change from the
 draft. The customer only needs one kind of credit.
 
 A token is a small piece of text the model reads or writes. A credit is
-what the customer spends. The provider decides how many credits to charge
-for reading the prompt and how many to charge for writing the answer.
+what the customer spends. The provider can price three activities separately.
+The model reads new material, reuses earlier input when available and
+writes an answer.
 
 ### Example provider rate sheet
 
 These illustrative prices assume all five models accept the same Inference
 Credit. They are separate from the live offers at compute.safebox.dev.
 
-| Model | Credits per 1,000 input tokens | Credits per 1,000 output tokens |
-| --- | ---: | ---: |
-| Gemma 3 1B | 10 | 20 |
-| Llama 3.1 8B | 50 | 100 |
-| Mistral Small 24B | 100 | 400 |
-| DeepSeek Flash | 1,000 | 1,000 |
-| Premium reasoning model | 2,000 | 8,000 |
+Rates are in **credits per million tokens**. Cached input is the part of
+the prompt the provider reports reusing. A token counts in only one column.
+
+| Model | Uncached input | Cached input | Output |
+| --- | ---: | ---: | ---: |
+| Gemma 3 1B | 10,000 | 1,000 | 20,000 |
+| Llama 3.1 8B | 50,000 | 5,000 | 100,000 |
+| Mistral Small 24B | 100,000 | 10,000 | 400,000 |
+| DeepSeek Flash | 1,000,000 | 1,000,000 | 1,000,000 |
+| Premium reasoning model | 2,000,000 | 200,000 | 8,000,000 |
 
 ### How far would 100,000 credits go?
 
-Assume every call uses exactly 2,000 input tokens and 500 output tokens.
+Assume every call uses 2,000 uncached input tokens and 500 output tokens.
 Each row shows how many complete calls the same starting balance could
 buy if spent entirely on that model.
 
@@ -109,8 +113,40 @@ The customer can also mix models. A Mistral draft costs **400 credits**.
 A premium review of the same size costs **8,000 credits**. That leaves
 **91,600 credits** for the next assignment.
 
-The provider can adjust either rate as costs change. Customers keep their
-existing credits and can check the new price before buying again.
+## What should a repeat customer pay?
+
+Imagine asking a coding assistant to change one detail on a homepage.
+It needs to read the project again, but the provider has already processed
+most of it. Should you pay full price to read those same lines again?
+
+When Goose built [The Curious Corner](milestone-023.md#the-curious-corner),
+Qwen3 Coder read **6,267 tokens** on its second call. The provider reused
+6,208 from its cache. Only 59 were new. Qwen wrote 300 tokens.
+
+Here is what that one answer would cost under three offers for the same
+model and the same Inference Credits.
+
+| What the provider offers | What the customer pays | Credits |
+| --- | --- | ---: |
+| Uniform pricing | One credit for every token read or written | 6,567 |
+| Discount for reuse | One credit per new or written token, one per ten cached tokens | 980 |
+| Output only | Reading is free, writing costs four credits per token | **1,200** |
+
+**The output-only offer was the one Goose used.** The other two rows
+show how a provider can compare prices using the same receipt. In this
+case, a cache discount would have been cheaper than free reading because
+the price of writing was lower.
+
+The spending limit mattered too. The first answer was long enough to
+cost 17,484 credits. The provider capped the charge at 10,000 and covered
+the excess. Goose finished the homepage for **11,200 credits** and kept
+**88,800** for another job.
+
+A provider can reward customers who reuse large documents, sell coding
+help by the amount written, or keep a fixed price for a packaged briefing.
+Customers can check the price before each purchase and keep using the
+same credits. Providers still need to cover the cost of reading and
+writing, including work they choose to subsidize.
 
 ## Three customers for prepaid intelligence
 

@@ -27,8 +27,11 @@ without provisioning API keys for 1,000 devices.
 ## 023 · The Complete Lifecycle of a Funded Agent
 
 [What happens when an AI coding assistant runs out of money?](milestone-023.md)
-Goose spent 100,000 Inference Credits building and revising an arcade game.
-See how it paid for 13 answers, reused the change and stopped at zero.
+Goose spent 100,000 credits, received another 100,000 and resumed work
+on the same game without restarting. See why every call after the top-up
+reached the spending ceiling. In a separate trial, Goose built
+[The Curious Corner](milestone-023.md#the-curious-corner) for **11,200
+Inference Credits** under output-only pricing and kept 88,800 in change.
 
 ## 022 · Funded Subagents and the Distribution of Purchasing Power
 
@@ -42,6 +45,9 @@ returned change, then see what Goose has already demonstrated.
 supply SmartThing, Taskwell and Goose using local hardware, OpenRouter
 and Numes, and why the credits a customer spends differ from the cost
 of supplying the answer.
+
+[Compare three prices for the same Qwen answer](milestone-021.md#what-should-a-repeat-customer-pay).
+See how a provider can charge separately for new input, cached input and output.
 
 [See how Goose built a Bitcoin Savings Dashboard](milestone-021.md#three-calls-to-build-a-bitcoin-savings-dashboard)
 with Qwen3 Coder through OpenRouter for **16,361 Inference Credits** across

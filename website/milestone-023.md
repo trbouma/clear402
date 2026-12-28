@@ -7,10 +7,17 @@ asked for another answer. This time, its balance was zero.
 
 > 0 Inference Credits available
 
-The next request stopped there. The user could decide whether the game
-was worth another round of funding.
+The user added another **100,000 Inference Credits** and typed
+`/balance` in the same open terminal. Goose saw the new funds and
+continued working when asked. Ten paid calls later, it stopped at zero
+again.
 
-## One allowance, two requests for work
+**Goose had a fresh allowance and the entire conversation so far.**
+
+Goose also finished a new assignment with money left over.
+[See how it built The Curious Corner for 11,200 credits](#the-curious-corner).
+
+## The first 100,000 credits
 
 The user gave Goose a digital payment token from OakGate worth
 **100,000 Inference Credits**. Goose used it to buy answers from
@@ -39,7 +46,7 @@ turn, the model read instructions, earlier work and tool results.
 During the revision, about **96% of the model tokens went toward
 reading**. Only about 4% went toward writing new output.
 
-## Two limits protected the allowance
+## How the first allowance ran out
 
 The user allowed up to **10,000 credits per call**. Each model token
 read or written normally cost one credit. In this pass-through trial,
@@ -54,11 +61,79 @@ Goose could still apply the edit it had just purchased. It could no
 longer buy another answer from that allowance. No one had to revoke
 a key, change an account setting or watch for a bill.
 
-## Would you give it more?
+## The second 100,000 credits
 
-The next decision belongs to the person funding the work. They can
-inspect the game, narrow the next request or give Goose another
-allowance. This trial ended when the allowance ran out.
+The user supplied a new payment token from OakGate and asked Goose to
+fix the start screen, collisions and enemy movement. There was no need
+to restart Goose, repeat the original assignment or provide a new API key.
 
-[Read the full brief and all 13 receipts](https://github.com/trbouma/clear402/blob/main/docs/023-the-complete-lifecycle-of-a-funded-agent.md){ .md-button .md-button--primary }
+| What happened | First allowance | Second allowance |
+| --- | ---: | ---: |
+| Credits supplied | 100,000 | 100,000 |
+| Paid calls | 13 | 10 |
+| Model tokens read | 95,962 | 124,958 |
+| Model tokens written | 8,373 | 1,236 |
+| Credits left | 0 | 0 |
+
+The second round’s first and last payments were just **90 seconds apart**.
+Goose changed six lines in the game file, mostly to adjust where shots
+register a hit. The start screen and enemy movement still needed work.
+
+## Why did the second allowance go so quickly?
+
+Goose kept the game file and the conversation about it. Each time it
+asked for another answer, Qwen received instructions, earlier exchanges
+and information from the coding tools. **About 99% of the model tokens
+in the second round were input.**
+
+On the last call, Qwen read 13,944 tokens and wrote just 56. Reading
+alone was enough to reach the 10,000-credit limit. That happened on
+all ten calls. The total across both allowances was **200,000 credits
+for 23 paid calls**.
+
+## Keep the work. How much history do you need?
+
+Before topping up, it’s worth asking what the next answer needs from
+the previous conversation. If the decisions matter, continuing in place
+may be useful. If the next job is one small repair, try starting a new
+conversation in the same project with a short handoff.
+
+For example, the next instruction could be *“The start screen stays
+visible after I click Start. Check the visibility rules in index.html,
+fix that one problem and verify the game starts.”*
+
+## The Curious Corner
+
+**What if reading the conversation were free?** For a new assignment,
+the user gave Goose 100,000 Inference Credits and an empty folder.
+The brief was to build a playful personal homepage called *The Curious
+Corner* that could run offline from a single HTML file.
+
+Goose checked the new price before buying each answer. The same model,
+Qwen3 Coder through OpenRouter, now cost four credits for every token
+it wrote. Clear402 charged nothing for input, whether Qwen had seen it
+before or was reading it for the first time.
+
+| Paid answer | Tokens written | Credits spent | Change returned |
+| --- | ---: | ---: | ---: |
+| First | 4,371 | 10,000 | 90,000 |
+| Second | 300 | 1,200 | 88,800 |
+
+The first answer would have cost 17,484 credits. The user’s **10,000-credit
+limit per call** kept that charge down. Goose paid for the second answer
+with the change. Qwen read 6,267 tokens on that call, including 6,208
+from its cache. Only the 300 tokens it wrote counted toward the bill.
+
+Goose finished the homepage for **11,200 credits**. The user typed
+`/balance` and saw exactly what the two Clear402 receipts predicted.
+
+> 88,800 Inference Credits available
+
+That left **88.8% of the allowance** ready for another assignment.
+The homepage was a different task from repairing the game. We can see
+what each answer cost, but these two projects alone cannot tell us how
+much starting fresh saves.
+
+[Read the full brief and payment breakdown](https://github.com/trbouma/clear402/blob/main/docs/023-the-complete-lifecycle-of-a-funded-agent.md){ .md-button .md-button--primary }
+[Explore context and cost](milestone-020.md){ .md-button }
 [Explore funded subagents](milestone-022.md){ .md-button }

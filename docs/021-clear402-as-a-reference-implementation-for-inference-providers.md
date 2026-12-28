@@ -103,7 +103,7 @@ to its serving costs, the value of its capabilities and the margin needed
 to operate it.
 
 For each offer, the provider selects the same mint, unit and keyset, then
-sets separate input and output rates. This lets the provider change the
+sets separate rates for uncached input, cached input and output. This lets the provider change the
 price of generating a long answer independently of the price of reading a
 long document. Adding a model or repricing future calls requires no new
 credit issuance. Holders keep the same number of credits, though what
@@ -114,17 +114,20 @@ those credits can buy may change.
 These illustrative prices assume all five models accept the same Inference
 Credit. They are separate from the live offers at compute.safebox.dev.
 
-| Model | Credits per 1,000 input tokens | Credits per 1,000 output tokens |
-| --- | ---: | ---: |
-| Gemma 3 1B | 10 | 20 |
-| Llama 3.1 8B | 50 | 100 |
-| Mistral Small 24B | 100 | 400 |
-| DeepSeek Flash | 1,000 | 1,000 |
-| Premium reasoning model | 2,000 | 8,000 |
+Rates are in **credits per million tokens**. Cached input is the part of
+the prompt the provider reports reusing. A token counts in only one column.
+
+| Model | Uncached input | Cached input | Output |
+| --- | ---: | ---: | ---: |
+| Gemma 3 1B | 10,000 | 1,000 | 20,000 |
+| Llama 3.1 8B | 50,000 | 5,000 | 100,000 |
+| Mistral Small 24B | 100,000 | 10,000 | 400,000 |
+| DeepSeek Flash | 1,000,000 | 1,000,000 | 1,000,000 |
+| Premium reasoning model | 2,000,000 | 200,000 | 8,000,000 |
 
 ### How far would 100,000 credits go?
 
-Assume every call uses exactly 2,000 input tokens and 500 output tokens.
+Assume every call uses 2,000 uncached input tokens and 500 output tokens.
 Each row shows how many complete calls the same starting balance could
 buy if spent entirely on that model.
 
@@ -136,35 +139,76 @@ buy if spent entirely on that model.
 | DeepSeek Flash | 2,500 | 40 | 0 |
 | Premium reasoning model | 8,000 | 12 | 4,000 |
 
-### Configuring and settling the rates
+## Pricing the same model for different customers
 
-The table uses thousands for readability. Clear402’s
-[metered rate sheet](../website/deployment.md#metered-rate-sheet) accepts
-integer credits per million tokens. Multiply each table rate by 1,000.
-For the Mistral example, these are the two price fields in the offer.
+An agent that repeatedly reads a project has a different usage pattern
+from a service that generates long reports from short prompts. A provider
+can keep the model and accepted credit identity fixed while changing which
+work the customer pays for. A lower cached rate rewards reuse when the
+backend reports a cache hit. Free input makes the bill depend on answer
+length alone. A higher output rate can make long answers more expensive.
+
+### Reprice a real call
+
+On the second call of [The Curious Corner](023-the-complete-lifecycle-of-a-funded-agent.md#the-curious-corner),
+Qwen3 Coder through OpenRouter reported 6,267 prompt tokens, including
+6,208 cached tokens. That leaves **59 uncached tokens**. Qwen generated
+300 output tokens. Here is the same usage under three alternative rate
+sheets, in credits per million tokens. Only the last row was billed.
+
+| Offer | Uncached input | Cached input | Output | Credits charged |
+| --- | ---: | ---: | ---: | ---: |
+| Uniform pricing | 1,000,000 | 1,000,000 | 1,000,000 | 6,567 |
+| Discount cache reads | 1,000,000 | 100,000 | 1,000,000 | 980 |
+| Output only, live trial | 0 | 0 | 4,000,000 | 1,200 |
+
+The cache discount would have cost 59 + 620.8 + 300 = 979.8 credits,
+rounded up to **980**. In this example it beats free input because the
+output-only offer charges four times as much for writing.
+
+### Configure and settle the offer
+
+The live Qwen trial used these fields in its
+[metered rate sheet](../website/deployment.md#metered-rate-sheet).
 
 ```yaml
-input_per_million: 100000
-output_per_million: 400000
+input_per_million: 0
+cached_input_per_million: 0
+output_per_million: 4000000
 ```
 
-Clear402 multiplies actual provider-reported usage by the quoted rates,
-adds the two amounts and rounds up **once per call** to a whole credit.
+For `metered-v2`, the output rate must be positive. The cached rate can
+range from zero to the uncached rate. Omitting the cached field preserves
+the two-rate `metered-v1` calculation. Clear402 treats a missing provider
+cache count as zero and rejects invalid counts before settlement.
+It rounds the combined amount up once per call.
 
 ```text
-charge = ceil((input_tokens × input_per_million
-             + output_tokens × output_per_million) / 1,000,000)
+uncached = prompt_tokens - cached_tokens
+weighted = uncached × input_per_million
+         + cached_tokens × cached_input_per_million
+         + completion_tokens × output_per_million
+price = ceil(weighted / 1,000,000)
 ```
 
-For Mistral, the example costs 200 credits for input plus 200 for output.
-A tiny call with one input and one output token costs one credit after
-rounding. A high volume of short calls makes this rounding effect worth
-measuring when setting rates.
+Goose discovers the offer, checks the quote and verifies settlement against
+the saved terms. A compatible client can follow rate changes without a
+rebuild. New purchases require fresh quotes. Recovery keeps the original
+rates even after repricing.
 
-These counts compare retail prices. A real request must also fit the
-offer’s input, output, tender and spending limits. A rate change requires
-a fresh quote for a new purchase. Recovery of an accepted purchase uses
-its saved terms.
+### Test the ceiling as well as the rate
+
+Standard mode budgets for a cache miss. At four credits per output token
+and a 10,000-credit ceiling, free input leaves room for 2,500 output
+tokens. In pass-through mode the first homepage call produced 4,371
+output tokens. The ceiling reduced the charge from 17,484 to 10,000.
+Together the two calls cost **11,200 credits**, leaving **88,800**.
+
+Before publishing a price, replay representative usage counts against
+candidate rates. Track how often the ceiling applies and compare collected
+credits at the treasury’s redemption terms with actual serving costs.
+The provider pays for input even when it gives customers free reads and
+covers usage above the pass-through ceiling.
 
 ## The provider contract demonstrated today
 
@@ -179,7 +223,7 @@ its saved terms.
    and calls the selected backend. The backend receives the inference
    request without the customer’s payment token.
 4. **Settle and return change.** A packaged service can charge a fixed
-   price. Metered inference uses the published input and output rates and
+   price. Metered inference uses the quoted rates and
    reported usage, rounding the total up once to whole credits. The client
    verifies the receipt and saves any returned token for its next call.
 5. **Resolve interruptions.** A client with an uncertain result keeps the
