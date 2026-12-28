@@ -389,3 +389,19 @@ refresh names. Names never authorize payments or select a model.
 
 The disposable launcher publishes Clear Inference Credits. Set
 CLEAR402_DEMO_PORT to run a second demo alongside the default on 3342.
+
+### Market Research Wizard pilot
+
+To offer a one-credit market report, add the optional OpenRouter
+`perplexity/sonar-pro` row from `rates.example.yaml` to the active rate sheet
+with the Clear Brazil Inference Credit identity. Append
+`inference-sonar-pro=100000` to the comma-separated `CLEAR402_CHANGE_LIMITS`
+and keep the existing OpenRouter credential, change journal and funding
+refresh configuration. The tender limit is separate from the one-credit
+price. The operator pays upstream search and generation costs.
+
+The fixed-price completion includes a numbered Sources section from provider
+citations or URL annotations. Only complete replies with usable HTTPS sources
+proceed to payment. Recovery returns the saved report and change under the
+original request key. Source links do not guarantee accuracy. The pilot
+is disabled unless configured and requires no change to other model rates.

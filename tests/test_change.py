@@ -853,3 +853,50 @@ async def test_exact_cancel_during_inference_blocks_commit_across_workers(case):
         with closing(sqlite3.connect(case.db)) as db:
             assert db.execute("SELECT count(*) FROM purchases").fetchone() == (0,)
         case.w.stage_pasted_clear_token.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_sonar_report_change_and_recovery(case, monkeypatch):
+    from clear402 import generate, hosted
+
+    policy = replace(INFERENCE, route_id="inference-sonar-pro")
+    payload = {
+        "choices": [{"finish_reason": "stop", "message": {"content": "Brief [1]"}}]
+    }
+    completion = AsyncMock(return_value=payload)
+    monkeypatch.setattr(hosted, "_completion", completion)
+    monkeypatch.setenv("CLEAR402_OPENROUTER_API_KEY", "synthetic")
+    app = create_app(
+        OTHER,
+        case.w,
+        case.db,
+        routes={OTHER: MODEL, policy: hosted.SONAR_PRO},
+        infer=generate,
+        cipher=receiver_cipher(SECRET),
+        change_secret=SECRET,
+        change_limits="inference-sonar-pro=100000",
+    )
+    async with TestClient(TestServer(app)) as c:
+        terms = await (await c.get("/api/terms?route=inference-sonar-pro")).json()
+        assert terms["price"] == 1 and terms["change"]["max_tender"] == 100000
+        headers = {
+            CHANGE: terms["change"]["quote"],
+            KEY: "b" * 64,
+            "Authorization": "Bearer " + TENDER,
+        }
+        path = "/v1/chat/completions?route=inference-sonar-pro"
+        body = dict(CHAT, model=hosted.SONAR_PRO)
+        assert (await c.post(path, json=body, headers=headers)).status == 502
+        case.split.assert_not_awaited()
+        payload["citations"] = ["https://example.org/prices"]
+        first = await (await c.post(path, json=body, headers=headers)).json()
+        assert first["payment"]["charged"] == 1 and first["payment"]["change"] == 9
+        assert first["choices"][0]["message"]["content"].endswith(
+            "[1] https://example.org/prices"
+        )
+        case.split.assert_awaited_once()
+        # The disposable wallet has no durable split journal. Simulate its completed record.
+        monkeypatch.setattr(change.ClearSplitJournal, "status", lambda *_: "complete")
+        assert await (await c.post(path, json=body, headers=headers)).json() == first
+        assert case.split.await_args_list[0] == case.split.await_args_list[1]
+        assert completion.await_count == 2

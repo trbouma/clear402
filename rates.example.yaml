@@ -17,6 +17,13 @@ rates:
     lightning_sats: null
     prices: {brazil: 1}
 
+  # Taskwell Market Research Wizard. Enable the inference credit below and
+  # append inference-sonar-pro=100000 to CLEAR402_CHANGE_LIMITS.
+  # - provider: openrouter
+  #   model: "perplexity/sonar-pro"
+  #   lightning_sats: null
+  #   prices: {inference: {price: 1, route_id: inference-sonar-pro}}
+
   # Optional with CLEAR402_NUMES_API_KEY. Uncomment all four lines.
   # - provider: numes
   #   model: "deepseek/deepseek-v4.1-flash:free"

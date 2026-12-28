@@ -2,6 +2,7 @@
 
 import os
 import re
+from urllib.parse import urlsplit
 
 from aiohttp import ClientSession, ClientTimeout
 
@@ -39,7 +40,9 @@ def route_model(provider, model):
         and re.fullmatch(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+(?::[a-zA-Z0-9_-]+)?", model)
     ):
         return provider + "://" + model
-    raise ValueError("Expected ollama, openrouter, numes or numes-btc with a valid model ID")
+    raise ValueError(
+        "Expected ollama, openrouter, numes or numes-btc with a valid model ID"
+    )
 
 
 def settings(provider):
@@ -47,7 +50,10 @@ def settings(provider):
     key = os.getenv(f"{prefix}_API_KEY", "").strip()
     if not key or not key.isascii() or not key.isprintable() or " " in key:
         raise ValueError(f"Configure {prefix}_API_KEY for hosted routes")
-    if provider == "numes-btc" and key == os.getenv("CLEAR402_NUMES_API_KEY", "").strip():
+    if (
+        provider == "numes-btc"
+        and key == os.getenv("CLEAR402_NUMES_API_KEY", "").strip()
+    ):
         raise ValueError("Configure a separate Numes BTC inference key")
     default = "1024" if provider == "numes-btc" else "384"
     limit = int(os.getenv(f"{prefix}_MAX_TOKENS", default))
@@ -119,6 +125,51 @@ async def metered_chat(model, messages, max_tokens):
     return await _completion(model, messages, max_tokens=max_tokens)
 
 
+SONAR_PRO = "openrouter://perplexity/sonar-pro"
+
+
+def sourced_report(body, message, text):
+    """Keep citation numbering and URLs in the same recoverable answer as the report."""
+    urls = body.get("citations") or message.get("citations")
+    if not urls:
+        urls = [
+            a["url_citation"].get("url")
+            for a in message.get("annotations") or []
+            if isinstance(a, dict)
+            and a.get("type") == "url_citation"
+            and isinstance(a.get("url_citation"), dict)
+        ]
+    if not isinstance(urls, list):
+        raise TypeError("Invalid research source list")
+    sources = []
+    for index, url in enumerate(urls[:32], 1):
+        if (
+            not isinstance(url, str)
+            or len(url) > 2048
+            or re.search(r"[\s\\\x00-\x1f]", url)
+        ):
+            continue
+        try:
+            parsed = urlsplit(url)
+            if (
+                parsed.scheme != "https"
+                or not parsed.hostname
+                or parsed.username is not None
+            ):
+                continue
+            if parsed.port not in (None, 443):
+                continue
+        except ValueError:
+            continue
+        sources.append(f"[{index}] {url}")
+    if not sources:
+        raise ValueError("Missing research sources")
+    report = text + "\n\nSources\n" + "\n".join(sources)
+    if len(report) > 12000:
+        raise ValueError("Research report exceeds the saved answer limit")
+    return report
+
+
 async def generate(model, message, history):
     provider = provider_for(model)
     body = await _completion(model, conversation.messages(message, history))
@@ -132,6 +183,8 @@ async def generate(model, message, history):
             and isinstance(text, str)
             and text.strip()
         ):
+            if model == SONAR_PRO:
+                return sourced_report(body, choice["message"], text.strip())
             return text.strip()
     except (KeyError, IndexError, TypeError, AttributeError):
         pass
