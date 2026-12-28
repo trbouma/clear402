@@ -5,6 +5,8 @@ It accepts Lightning and Clear Mint Notes through a dedicated Safebox-Acorn
 receiving wallet. The Chat Completions API also supports opt-in
 [Cashu sat payments with change](website/api.md#cashu-sats-with-change). The gateway needs no mint secrets or treasury credentials.
 
+[026 · Automatic Model and Rate Discovery](docs/026-automatic-model-and-rate-discovery.md) — [Follow one Credit Key across two coding models](website/milestone-026.md). Goose paid one credit for Mistral Small and used the change to buy a metered Qwen3 Coder answer for 210 credits. It kept **761 credits**.
+
 [025 · Credit Keys and Prepaid Intelligence](docs/025-credit-keys-and-prepaid-intelligence.md) — **An API Key grants access. A Credit Key carries value.** [Follow a purchase](website/milestone-025.md) from a prepaid allowance to an answer and a replacement Credit Key holding the change.
 
 **Prepaid intelligence in Goose.** The Clear402 provider holds a Cashu bearer token in place of a provider API key. It pays for each answer, verifies settlement and saves any change for the next turn. Goose keeps its usual planning and tool loop. The same payment pattern works for [fixed and metered offers](website/deployment.md#metered-rate-sheet).

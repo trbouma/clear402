@@ -24,6 +24,12 @@ title: Clear402
 See how a neocloud could pre-sell 10,000 credits to one manufacturer
 without provisioning API keys for 1,000 devices.
 
+## 026 · Automatic Model and Rate Discovery
+
+[Can you pay one AI model with the change from another?](milestone-026.md)
+Goose started with 972 credits, bought a fixed-price answer from Mistral
+Small and a metered answer from Qwen3 Coder, and kept **761 credits**.
+
 ## 025 · Credit Keys and Prepaid Intelligence
 
 [What’s the difference between an API Key and a Credit Key?](milestone-025.md)
