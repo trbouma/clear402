@@ -20,7 +20,7 @@ Include prior turns in each request. The default is four previous exchanges with
 ## Metered inference
 
 **019 has separate opt-in text and [coding](#metered-coding-conversations) offers.** For text, check `GET /v1/models?operation=metered`
-for a `data` entry with `pricing` equal to `metered-v1` and the desired
+for a `data` entry with `pricing` equal to `metered-v1` or `metered-v2` and the desired
 model and credit identity. Use its exact `route_id` for quoting, paying and
 cancelling. The DeepSeek examples below illustrate the protocol for all
 [configured metered offers](../deployment.md#metered-rate-sheet). An empty list or absent marker means unavailable.
@@ -68,9 +68,27 @@ A successful response adds `usage`, the saved terms in `metering`,
 returned terms against the quote. Compute the charge using integer arithmetic.
 
 ```text
-weighted = usage.prompt_tokens * metering.input_per_million
+# For metered-v1 use cached = 0 and cached_rate = 0.
+# For metered-v2 use the receipt fields below.
+cached = usage.prompt_tokens_details.cached_tokens
+cached_rate = metering.cached_input_per_million
+weighted = (usage.prompt_tokens - cached) * metering.input_per_million
+         + cached * cached_rate
          + usage.completion_tokens * metering.output_per_million
 charge = (weighted + 999999) // 1000000
+```
+
+In pass-through mode apply `charge = min(charge, metering.max_charge)`
+after rounding. For `metered-v2`, verify that the cached count is an
+integer between zero and the full prompt count. Clear402 treats a missing
+provider cache count as zero and rejects malformed counts before settlement.
+Only cache reads qualify. A prompt with 9,000 cached and 1,000 uncached
+tokens plus 500 output tokens costs **3,900 credits** at these example rates.
+
+```yaml
+input_per_million: 1000000
+cached_input_per_million: 100000
+output_per_million: 4000000
 ```
 
 Require `charge == payment.charged`, `charge <= max_charge` and
@@ -92,7 +110,7 @@ A saved purchase must be recovered instead.
 ### Metered coding conversations
 
 Check `GET /v1/models?operation=metered-coding`. Require a matching
-`data[]` offer with `pricing: metered-v1`, `coding.version: 1` and
+`data[]` offer with supported pricing (`metered-v1` or `metered-v2`), `coding.version: 1` and
 `coding.tools: true`. An empty list means no new coding quotes.
 Use the metered headers and receipt checks above for each turn.
 
@@ -429,8 +447,9 @@ Select `openrouter://qwen/qwen3-coder` from the metered coding catalog.
 Use `route=metered-openrouter-qwen3-coder` on both
 `/v1/chat/completions` and `/v1/payments/cancel`. Preserve that route,
 the exact request, mode, original quote and retry key for recovery.
-The rate is one Inference Credit per reported input or output token,
-including cached input. The gateway accepts up to 262,144 compact request
+The original `metered-v1` rate is one Inference Credit per reported input
+or output token, including cached input. For `metered-v2`, use the three
+rates in the signed quote. The gateway accepts up to 262,144 compact request
 characters within 384 KiB. Omit DeepSeek's `clear402_context` field.
 Check the unpaid quote before sending funds. Pass-through is optional.
 

@@ -16,6 +16,9 @@ Each result is an offer. The same model may have multiple credit types
 and rates. Match the route, model, mint, unit and keyset. Check
 `input_per_million`, `output_per_million`, `rate_version`, `max_tender`
 and `output_limit` before [requesting a quote](chat-completions.md#metered-inference).
+For `metered-v2`, also check `cached_input_per_million`. The input
+rate applies only to uncached tokens. Skip unfamiliar pricing versions
+before tendering credits.
 An empty list means that operation has no active metered offers.
 [Configure the rate sheet](../deployment.md#metered-rate-sheet).
 

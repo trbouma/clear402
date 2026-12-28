@@ -180,8 +180,14 @@ def render(template, info, offers, credits, preview, stub):
             model = escape(row["model"])
             route = escape(row.get("route_id", ""))
             if name.startswith("metered"):
+                inputs = f"{row['input_per_million']:,} input"
+                if "cached_input_per_million" in row:
+                    inputs = (
+                        f"{row['input_per_million']:,} uncached input · "
+                        f"{row['cached_input_per_million']:,} cached input"
+                    )
                 price = (
-                    f"{row['input_per_million']:,} input · {row['output_per_million']:,} output"
+                    f"{inputs} · {row['output_per_million']:,} output"
                     "<small>Credits per million tokens</small>"
                 )
             else:

@@ -415,3 +415,41 @@ async def test_whole_token_rate_normalization(setup):
     del row["output_per_token"]
     with pytest.raises(ValueError):
         start([row])
+
+
+@pytest.mark.parametrize("bad", [True, -1, 1001, 0.5, None, "100"])
+async def test_invalid_cache_rate(setup, bad):
+    start, _, _ = setup
+    with pytest.raises(ValueError):
+        start([dict(PRESET, cached_input_per_million=bad)])
+    with pytest.raises(ValueError):
+        start([dict(PRESET, cached_input_per_token=0)])
+
+
+async def test_cache_discount_and_validation(setup, monkeypatch):
+    start, w, _ = setup
+    row = dict(PRESET, input_per_million=5000, cached_input_per_million=1000)
+    body = response("test/model")
+    gen = AsyncMock(return_value=body)
+    monkeypatch.setattr(hosted, "metered_chat", gen)
+    path = PATH + "usage"
+    async with start([row]) as c:
+        q = await (await c.post(path, json=CHAT)).json()
+        h = receipt(q)
+        terms = q["terms"]
+        assert terms["cached_input_per_million"] == 1000
+        assert metered.measure(body, terms)[2] == 2
+        for invalid in [-1, 202, True, 2.5, None, "5"]:
+            body["usage"]["prompt_tokens_details"] = {"cached_tokens": invalid}
+            assert (await c.post(path, json=CHAT, headers=h)).status == 502
+        w.accept_clear_payment_with_change.assert_not_awaited()
+        # 101 * 5000 + 100 * 1000 + 50 * 4000 = 805000, rounded once.
+        body["usage"]["prompt_tokens_details"] = {"cached_tokens": 100}
+        result = await (await c.post(path, json=CHAT, headers=h)).json()
+        assert result["payment"]["charged"] == 1
+        assert result["payment"]["change"] == 9
+        assert result["usage"]["prompt_tokens_details"]["cached_tokens"] == 100
+    async with start([dict(row, cached_input_per_million=2000)]) as c:
+        new = await (await c.post(path, json=CHAT)).json()
+        assert new["terms"]["rate_version"] != terms["rate_version"]
+        assert await (await c.post(path, json=CHAT, headers=h)).json() == result

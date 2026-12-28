@@ -144,3 +144,71 @@ async def test_qwen_large_context_cap_and_cancel(case, monkeypatch):
     ]:
         with pytest.raises(ValueError):
             case.start(metered_sheet=[bad])
+
+
+@pytest.mark.parametrize("output, charge", [(100, 1400), (3000, 10000)])
+async def test_cached_qwen_cap_and_replay(case, monkeypatch, output, charge):
+    monkeypatch.setenv("CLEAR402_OPENROUTER_API_KEY", "fake")
+    body = dict(response(i=11000, o=output), model="qwen/qwen3-coder")
+    body["usage"]["prompt_tokens_details"] = {
+        "cached_tokens": 10000,
+        "extra": "private",
+    }
+    generate = AsyncMock(return_value=body)
+    monkeypatch.setattr(coding, "generate", generate)
+    row = dict(ROW, cached_input_per_token=0, output_per_token=4)
+    case.split.return_value = split(62294, charge, "discount")
+    case.split.return_value.change_token = token(62294 - charge, "discount")
+    async with case.start(rates="", metered_sheet=[row]) as c:
+        page = await (await c.get("/services")).text()
+        assert "0 cached input" in page and "4,000,000 output" in page
+        h = await headers(c, BODY)
+        result = await (await c.post(PATH, json=BODY, headers=h)).json()
+        assert result["metering"]["pricing"] == "metered-v2"
+        assert result["payment"]["charged"] == charge
+        assert result["payment"]["change"] == 62294 - charge
+        assert result["usage"]["prompt_tokens_details"] == {"cached_tokens": 10000}
+    async with case.start(rates="", metered_sheet=[ROW]) as c:
+        assert await (await c.post(PATH, json=BODY, headers=h)).json() == result
+    generate.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "mode,output,charge",
+    [
+        ({}, 267, 1068),
+        ({}, 2500, 10000),
+        (PASS_HEADERS, 267, 1068),
+        (PASS_HEADERS, 16384, 10000),
+    ],
+)
+async def test_output_only_qwen(case, monkeypatch, mode, output, charge):
+    monkeypatch.setenv("CLEAR402_OPENROUTER_API_KEY", "fake")
+    row = dict(
+        ROW, input_per_million=0, cached_input_per_million=0, output_per_million=4000000
+    )
+    del row["input_per_token"], row["output_per_token"]
+    for bad in [dict(row, output_per_million=0), dict(row, cached_input_per_million=1)]:
+        with pytest.raises(ValueError):
+            case.start(rates="", metered_sheet=[bad])
+    body = dict(response(i=320, o=output), model="qwen/qwen3-coder")
+    body["usage"]["prompt_tokens_details"] = {"cached_tokens": 100}
+    generate = AsyncMock(return_value=body)
+    monkeypatch.setattr(coding, "generate", generate)
+    case.split.return_value = split(62294, charge, "output")
+    case.split.return_value.change_token = token(62294 - charge, "output")
+    async with case.start(rates="", metered_sheet=[row]) as c:
+        q = await (await c.post(PATH, json=BODY, headers=mode)).json()
+        assert q["terms"]["max_tokens"] == (16384 if mode else 2500)
+        assert q["terms"]["max_charge"] == 10000
+        h = {
+            **mode,
+            m.QUOTE: q["quote"],
+            KEY: "a" * 64,
+            "X-Cashu": token(62294, "initial"),
+        }
+        result = await (await c.post(PATH, json=BODY, headers=h)).json()
+        assert result["payment"]["charged"] == charge
+        assert result["payment"]["change"] == 62294 - charge
+        assert await (await c.post(PATH, json=BODY, headers=h)).json() == result
+    generate.assert_awaited_once()

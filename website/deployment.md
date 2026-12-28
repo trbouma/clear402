@@ -164,14 +164,40 @@ fixed price and existing QR, prepaid, Lightning and packaged services intact.
 - **Source.** Use the same unique Clear selector as the change configuration.
   Keep the durable receiver, recovery database and change journal. Cashu sats
   and Lightning retain their own payment paths.
-- **Price.** Use positive whole credit rates per million input and output
+- **Price.** By default, use positive whole credit rates per million input and output
   tokens. With the example rates, 1,000 input plus 200 output tokens cost
   18 credits. The gateway adds both costs before rounding up once.
   For whole credits per token, replace both per-million fields with
   `input_per_token: 1` and `output_per_token: 1` (or another pair of integers
   from 1 to 999). Discovery and receipts always use per-million units.
-  Cached input counts at the input rate. The optional `max_tender` defaults
+  Without a cache rate, all prompt tokens count at the input rate. The optional `max_tender` defaults
   to the source limit and cannot exceed it or 10,000 credits.
+- **Optional cache discount.** Add `cached_input_per_million` to select
+  `metered-v2` for a chat or coding row. Use `cached_input_per_token`
+  when both other rates use whole tokens. The cached rate must be a whole
+  number from zero through the uncached rate. Standard mode budgets for
+  a cache miss. Settlement uses the provider's reported cache reads.
+  Verify the provider reports them and upgrade receipt validation in
+  clients such as Goose and Taskwell before switching a live route.
+  Leave the field out to retain the original `metered-v1` offer.
+  Saved purchases keep their original rates. Obtain a new quote for any
+  unpaid request after changing rates.
+- **Output-only pricing.** For a compatible Qwen client, replace the rate
+  fields on the metered coding row with the following three fields.
+  Keep the remaining route settings unchanged. Both input rates must
+  explicitly be zero. The output rate must remain positive.
+
+  ```yaml
+  input_per_million: 0
+  cached_input_per_million: 0
+  output_per_million: 4000000
+  ```
+
+  Each output token costs 4 credits. A 267-token reply costs 1,068 credits.
+  With a 10,000-credit cap, Standard mode allows at most 2,500 output tokens.
+  Pass-through can allow 16,384 while charging at most 10,000 credits.
+  The operator covers any excess. Input still counts toward context limits and the
+  operator pays any upstream input charges.
 - **Capacity.** Set a positive `prompt_overhead` for each model and operation.
   Validate the conservative input estimate against full conversations and
   tool schemas. Test provider usage, output limits and tool support before

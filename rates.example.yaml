@@ -70,6 +70,16 @@ credits:
 # default:cmu-0021d2d6267eec95=1000 in CLEAR402_CHANGE_LIMITS.
 # For 1 credit per token, replace both per-million fields in a row with
 # input_per_token: 1 and output_per_token: 1. Check the tender covers context.
+# Optional metered-v2 pricing requires a compatible client. Add
+# cached_input_per_million: 1000 to the first row for a 90% cache discount.
+# With whole-token shorthand use cached_input_per_token instead.
+
+# Optional Qwen metered-v2 pilot. Replace the existing Qwen rate fields
+# with these three values, keeping the same route and other settings.
+#     input_per_million: 0
+#     cached_input_per_million: 0
+#     output_per_million: 4000000
+
 # metered:
 #   - source: "default:cmu-0021d2d6267eec95"
 #     route_id: usage-mistral-chat

@@ -122,18 +122,27 @@ def measure(body, terms, payload=None):
         or total != i + o
     ):
         raise ValueError
+    counts = {"prompt_tokens": i, "completion_tokens": o, "total_tokens": total}
     weighted = i * terms["input_per_million"] + o * terms["output_per_million"]
+    if "cached_input_per_million" in terms:
+        # Cache reads are a subset of prompt tokens. Never trust client counts.
+        details = usage.get("prompt_tokens_details", {})
+        if not isinstance(details, dict):
+            raise ValueError("Invalid prompt usage")
+        cached = details.get("cached_tokens", 0)
+        if type(cached) is not int or not 0 <= cached <= i:
+            raise ValueError("Invalid cached input count")
+        counts["prompt_tokens_details"] = {"cached_tokens": cached}
+        weighted -= cached * (
+            terms["input_per_million"] - terms["cached_input_per_million"]
+        )
     price = (weighted + SCALE - 1) // SCALE
     if passthrough:
         # Preserve actual usage even when the operator covers an overrun.
         price = min(price, terms["max_charge"])
     if not 0 < price <= terms["max_charge"]:
         raise ValueError
-    return (
-        answer.strip(),
-        {"prompt_tokens": i, "completion_tokens": o, "total_tokens": total},
-        price,
-    )
+    return answer.strip(), counts, price
 
 
 @dataclass(frozen=True, repr=False)
@@ -261,21 +270,29 @@ def configure(
                 raise ValueError("Expected a boolean Qwen pass-through flag")
         # Normalize whole-credit shorthand before hashing or saving the offer.
         per_token = {"input_per_token", "output_per_token"}
+        if isinstance(row, dict) and "cached_input_per_token" in row:
+            per_token.add("cached_input_per_token")
         if isinstance(row, dict) and per_token.intersection(row):
             if (
                 not per_token.issubset(row)
-                or {"input_per_million", "output_per_million"}.intersection(row)
+                or {
+                    "input_per_million",
+                    "output_per_million",
+                    "cached_input_per_million",
+                }.intersection(row)
                 or any(type(row[k]) is not int for k in per_token)
             ):
                 raise ValueError("Use one complete pair of integer metered rates")
             row = row.copy()
-            for direction in ("input", "output"):
-                row[f"{direction}_per_million"] = (
-                    row.pop(f"{direction}_per_token") * 1_000_000
+            for field in per_token:
+                row[field.replace("_per_token", "_per_million")] = (
+                    row.pop(field) * SCALE
                 )
         if (
             not isinstance(row, dict)
-            or set(row) - {"max_tender", "response_model", "paused"} != required
+            or set(row)
+            - {"max_tender", "response_model", "paused", "cached_input_per_million"}
+            != required
         ):
             raise ValueError("Invalid metered rate fields")
         route = row["route_id"]
@@ -298,13 +315,27 @@ def configure(
         if row["operation"] not in ("chat", "coding"):
             raise ValueError("Expected chat or coding metered operation")
         model = routes[p]
+        cached_rate = row.get("cached_input_per_million")
+        if "cached_input_per_million" in row and (
+            type(cached_rate) is not int
+            or type(row["input_per_million"]) is not int
+            or not 0 <= cached_rate <= row["input_per_million"]
+        ):
+            raise ValueError(
+                "Expected cached input rate between zero and the input rate"
+            )
         if qwen:
             if (
                 route != QWEN_ROUTE
                 or row["operation"] != "coding"
                 or (p.mint, p.unit, p.keyset) != (MINT, UNIT, KEYSET)
-                or row["input_per_million"] != SCALE
-                or row["output_per_million"] != SCALE
+                or (
+                    cached_rate is None
+                    and (
+                        row["input_per_million"] != SCALE
+                        or row["output_per_million"] != SCALE
+                    )
+                )
                 or row["prompt_overhead"] != 256
                 or row["output_limit"] != 16384
                 or row.get("max_tender") != MAX_INFERENCE_TENDER
@@ -340,7 +371,9 @@ def configure(
                 MAX_INFERENCE_TENDER if qwen else min(changes[p].limit, 10_000),
             ),
         ]:
-            if type(value) is not int or not 1 <= value <= upper:
+            # Only explicit three-rate offers can make all input free.
+            minimum = 0 if name == "input_per_million" and cached_rate == 0 else 1
+            if type(value) is not int or not minimum <= value <= upper:
                 raise ValueError(f"Invalid metered {name} for {route}")
         pilots[route] = Pilot(
             route=route,
@@ -355,6 +388,7 @@ def configure(
             key=secret.encode(),
             friendly_name=names.get(p) or p.unit,
             input_rate=row["input_per_million"],
+            cached_input_rate=cached_rate,
             output_rate=row["output_per_million"],
             overhead=row["prompt_overhead"],
             limit=row["output_limit"],
@@ -393,6 +427,7 @@ class Pilot:
     allow_passthrough: bool = False
     extended: bool = False
     qwen: bool = False
+    cached_input_rate: int | None = None
 
     @property
     def dedicated_coding(self):
@@ -425,6 +460,10 @@ class Pilot:
             "prompt_overhead": self.overhead,
             "output_limit": self.limit,
         }
+        if self.cached_input_rate is not None:
+            terms["pricing"] = "metered-v2"
+            terms["cached_input_per_million"] = self.cached_input_rate
+            terms["usage_fields"].append("prompt_tokens_details.cached_tokens")
         # Preserve signed terms for existing offers and saved purchases.
         if self.dedicated_coding and self.tender_limit > MAX_CODING_CHARGE:
             terms["max_charge_limit"] = MAX_CODING_CHARGE
