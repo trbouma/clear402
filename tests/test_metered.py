@@ -412,14 +412,14 @@ async def test_retired_grant_can_finish_without_new_prepayment(case, monkeypatch
     owner = {"X-Clear402-Pass": "e"*32}
     async with case.start(active_default=True) as c:
         with closing(sqlite3.connect(case.db)) as db, db:
-            prepaid.grant(db, "original", dict(
-                account=prepaid.digest(["e"*32, POLICY.terms(), m.MODEL]), requests=2))
+            prepaid.grant(db, "original", {
+                "account": prepaid.digest(["e"*32, POLICY.terms(), m.MODEL]), "requests": 2})
         terms = await (await c.get("/api/terms"+suffix, headers=owner)).json()
         assert terms["retired"] and terms["challenge"] is None
         assert (await c.get("/api/terms"+suffix, headers={"X-Clear402-Pass": "d"*32})).status == 410
-        pack = dict(requests=2, model=m.MODEL, keyset=m.KEYSET, price=2)
+        pack = {"requests": 2, "model": m.MODEL, "keyset": m.KEYSET, "price": 2}
         assert (await c.post("/api/prepay"+suffix, headers=owner, json=pack)).status == 410
         monkeypatch.setattr("clear402.prepaid.conversation.respond", AsyncMock(return_value="ok"))
         r = await c.post("/api/prepay/chat"+suffix, headers={**owner, KEY:"a"*32},
-                         json=dict(model=m.MODEL, message="test"))
+                         json={"model": m.MODEL, "message": "test"})
         assert (await r.json())["remaining"] == 1
