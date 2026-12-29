@@ -1,6 +1,6 @@
 # 029 — Ecash-Backed Ephemeral API Sessions
 
-**Phase 2 · Private funding and model discovery, disabled by default. Session inference is still planned.**
+**Phase 3 · Private Qwen3 Coder session inference, disabled by default. Tested with synthetic funds.**
 
 [Visitor overview](../website/milestone-029.md) · [Credit Keys](025-credit-keys-and-prepaid-intelligence.md) · [Funding Gateway](016-clear402-funding-gateway.md) · [Model discovery](026-automatic-model-and-rate-discovery.md) · [Self-hosted inference](027-self-hosted-prepaid-intelligence.md)
 
@@ -13,7 +13,7 @@ use the same offers.
 
 ## One payment engine, two ways to hold change
 
-| Step | Native Clear402 today | Proposed funded session |
+| Step | Native Clear402 today | Funded session pilot |
 | --- | --- | --- |
 | Present authority | Client supplies a Credit Key in `X-Cashu` | Client supplies a Session API Key as a bearer credential |
 | Obtain payment proofs | Read the tender from the request | Load the session’s reserved proofs |
@@ -71,7 +71,7 @@ Enabling the pilot against a real mint would swap real funds.
 3. Read `GET /v1/session/balance` with either bearer key. Both creation
    and balance return `session_id`, `state`, `mint`, `unit`, `keyset_id`,
    `available` and `reserved`. Pending deposits have zero available value.
-   An active session holds refreshed proofs. No spending is enabled yet.
+   An active session holds refreshed proofs. Spending requires the separate Phase 3 switch.
 4. Send an empty `POST /v1/session/close` with the Recovery Key as bearer.
    Save the returned `token` and `refund` amount. Request
    `X-Clear-Token-Format: bech32m` for sharing or omit it for cashuB.
@@ -112,13 +112,74 @@ In a local test, the existing Goose binary used its standard OpenAI
 provider and a synthetic spending key. It fetched `/v1/models` (HTTP 200)
 and sent `openrouter://qwen/qwen3-coder` to `/v1/chat/completions` with
 system and user messages, `stream: true` and `stream_options`. We also
-observed `tools` and `tool_choice`. Phase 2 returns HTTP 400 with
+observed `tools` and `tool_choice`. With discovery alone, Phase 2 returns HTTP 400 with
 `session_inference_disabled` before dispatch. Goose treats HTTP 403 as
 bad credentials, so it would misreport this boundary.
 
-No tool was executed. Streaming responses, tool-result round trips,
-disconnect recovery and paid inference still need end-to-end verification.
-The existing native coding path remains non-streaming.
+## Phase 3 funded inference with Qwen3 Coder
+
+For a private test, configure the Phase 1 gateway, durable payment storage,
+a change-enabled source and the metered OpenRouter Qwen3 Coder coding route.
+Set both `CLEAR402_SESSIONS=1` and `CLEAR402_SESSION_INFERENCE=1`.
+The second switch defaults to off. Keep the data volume, encryption secret
+and signing secret stable. Use a single host with local SQLite and file
+locking. Leave the pilot private until live settlement and operational
+recovery have been verified.
+
+Use Goose's standard `openai` provider with the Phase 2 settings. The only
+session model in this mode is `openrouter://qwen/qwen3-coder`. Public and
+native clients retain their existing offers. The session entry's `session`
+field describes streaming delivery separately from the native coding limits.
+
+1. Authenticate the spending key and validate the conversation, including
+   system instructions, tool definitions, call IDs and results. The client
+   sends no Cashu payment headers, route selector or spending parameters.
+2. Reserve the session's current token before dispatch. Only one purchase
+   may be in flight. A distinct overlapping request can wait in the same
+   process and gets a new budget based on the resulting change.
+3. Apply the configured standard rates and cap each purchase at the lesser
+   of the remaining allowance and 10,000 credits. Reduce the output limit
+   to fit. Reject an unaffordable request before inference. The full token
+   can temporarily appear under `reserved` even when the cap is smaller.
+4. Use the existing metered receipt and wallet settlement paths. Persist
+   the validated answer before spending. Commit the replacement proofs
+   and encrypted replay record together before delivering the answer.
+   Exact payment leaves zero and closes without issuing a refund token.
+5. Return an OpenAI completion, or for `stream: true`, buffered server-sent
+   events with content or indexed tool calls, a finish reason, optional
+   usage and `[DONE]`. The first event waits for settlement. A client
+   disconnect does not undo a settled purchase. Keep proofs, change,
+   credentials and internal receipts out of the completion.
+
+### Recovery and retries
+
+A stable `Idempotency-Key` of 1–128 printable non-space ASCII characters
+binds a successful purchase to the session and normalized request. Reuse
+it to retrieve the same result after a lost reply. Conflicting reuse
+returns HTTP 409. Identical prompts without a key are separate purchases.
+In our test Goose sent no such key and made a background request. One
+user turn can therefore involve several charges. Check the balance before
+repeating an interrupted turn.
+
+While payment is unresolved, new spending and closure are blocked. Send
+an empty `POST /v1/session/recover` with `Authorization: Bearer rk-…`.
+This returns balance metadata only. It can finish a saved purchase at
+its original price without rerunning inference. If there is no receipt,
+it requires verified unspent proofs before releasing the reservation.
+If uncertain, keep the journal and retry recovery. Pause the Qwen route
+to drain existing purchases before disabling session inference. Keep
+the route configured for recovery.
+
+### Repeatable offline check
+
+Run `CLEAR402_TEST_GOOSE=/absolute/path/to/goose python -m pytest -q tests/goose_session_smoke.py`
+with a trusted local CLI. The test creates a disposable profile and local
+greeting fixture. The standard OpenAI provider discovered Qwen, read the
+streamed tool call, returned the fixture and displayed the final answer.
+Three simulated five-credit calls left 60 of 75 credits for withdrawal.
+The regular suite separately exercises a local OpenRouter stand-in,
+exact payment, concurrent requests, replay and restart recovery.
+No live provider, mint or real funds were used.
 
 ## Target interface
 
@@ -129,7 +190,8 @@ outside the agent harness.
 | --- | --- |
 | `POST /v1/session/create` | Funder supplies one Credit Key and a stable creation request ID. Establish recovery authority before swapping the deposit. Register the client-generated spending key hash and return the session ID, confirmed credit identity and value. |
 | `GET /v1/session/balance` | Either session credential returns the state, unit, available value and any reserved value. Never return proofs here. |
-| `POST /v1/session/close` | Recovery Key freezes new spending, resolves outstanding operations and returns any remaining value as a Credit Key. |
+| `POST /v1/session/recover` | Recovery Key reconciles a pending purchase without buying another answer. |
+| `POST /v1/session/close` | Recovery Key closes an idle session and returns any remaining value as a Credit Key. Recover pending operations first. |
 | `GET /v1/models` | With a Session API Key, list compatible active offers for the session. Preserve public discovery for existing clients. |
 | `POST /v1/chat/completions` | With a Session API Key, select an eligible offer, reserve funds and return an ordinary completion. Keep change inside the session. |
 

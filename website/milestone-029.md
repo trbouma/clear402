@@ -12,10 +12,10 @@ assistant already has fields for a provider address and an API key.
 You want to pay for the project, keep your own account private and
 collect whatever he doesn’t spend.
 
-A temporary prepaid session could do that. **The first prototype is
-private.** Tests with simulated credits cover making a deposit, checking
-the balance, discovering compatible models and getting the credits back. Paying for AI answers with
-a Session API Key is still planned.
+**A private prototype now does this with simulated credits.** Goose
+used its standard OpenAI connection to discover Qwen3 Coder, request
+a tool and display an answer. Clear402 kept the change between calls.
+The pilot is disabled by default.
 
 ## One allowance, two keys
 
@@ -59,19 +59,25 @@ protect the funds and return them. Keep both keys private. Someone who
 copies the spending key could use up the allowance. Someone who copies
 the Recovery Key could take the change.
 
-## What still needs to be proven?
+## What happened when we tried it?
 
-[Goose has already bought answers with credits](milestone-026.md) and
-[used our own GPU to build a timer](milestone-027.md). Those tests used
-a version of Goose we modified.
+Our [earlier Goose tests](milestone-026.md) used a custom payment
+integration. This time we selected the built-in OpenAI provider and
+gave it a Session API Key. We used a simulated model and wallet.
 
-In a local test, Goose’s **standard OpenAI connection** used a Session
-API Key to retrieve the list of compatible coding models. Goose then
-asked for a streamed answer. Clear402 stopped there, without spending
-any credits.
+Goose started with **75 credits**. It made a background request,
+received a tool call to read a sample greeting, then returned that
+greeting to get the final answer. The three calls cost five credits
+each. The funder could collect **60 credits** with the Recovery Key.
 
-The next step is to deliver an answer, handle tool calls and return
-the right change even if the connection drops.
+One instruction can lead to several paid calls. Clear402 settles each
+one before sending the answer in the streaming format Goose expects.
+That means waiting for the complete answer before the first words
+appear. If delivery is interrupted, check the balance before trying
+again. Goose did not supply a retry identifier in this test, so
+repeating the prompt could pay for another answer.
+
+Live testing with OpenRouter and real credits is still ahead.
 
 [How Credit Keys work](milestone-025.md){ .md-button .md-button--primary }
 [Read the technical proposal](https://github.com/trbouma/clear402/blob/main/docs/029-ecash-backed-ephemeral-api-sessions.md){ .md-button }

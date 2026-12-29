@@ -1,4 +1,4 @@
-"""Private phase-one session custody. No inference or revenue wallet access."""
+"""Encrypted session custody and authorization for the optional inference pilot."""
 
 import json
 import secrets
@@ -17,13 +17,17 @@ from .sharing import standard
 
 def describe(job):
     # Pending inputs are unverified. A closed result is only a replayable refund.
-    available = f.inspect(job["token"], f.CREDIT)[0] if job["state"] == "active" else 0
+    available = (
+        f.inspect(job["token"], f.CREDIT)[0]
+        if job["state"] == "active" and job["token"]
+        else 0
+    )
     return {
         **f.TERMS,
         "session_id": job["id"],
         "state": job["state"],
-        "available": available,
-        "reserved": 0,
+        "available": 0 if "purchase" in job else available,
+        "reserved": available if "purchase" in job else 0,
     }
 
 
@@ -38,6 +42,7 @@ class Sessions:
                 "Sessions require Clear Brazil Inference Credits"
             ) from None
         self.gateway = gateway
+        self.inference = None
         self.busy = set()
         self.active = 0
         with self.transaction() as db:
@@ -184,6 +189,11 @@ class Sessions:
             if not close:
                 return describe(job)
             require(job["state"] in ("active", "closed"), 409, "deposit_pending")
+            require("purchase" not in job, 409, "purchase_pending")
+            if not job["token"]:
+                job["state"] = "closed"
+                self.save(db, job)
+                return {**describe(job), "refund": 0}
             amount, notes = f.inspect(job["token"], f.CREDIT)
             if job["state"] == "active":
                 # Release only the returned proofs. Keep spent deposit tombstones.
@@ -237,10 +247,12 @@ class Sessions:
             return error(503, "Session unavailable.", "session_unavailable")
         return None
 
-    def reject_completion(self, request):
+    async def complete(self, request):
         failure = self.authenticate(request)
         if failure is not None:
             return failure
+        if self.inference:
+            return await self.inference.complete(request)
         return error(
             400,
             "This session supports discovery only. Session inference is not enabled.",
@@ -253,8 +265,11 @@ class Sessions:
             return failure
         if request.query_string:
             return error(400, "Session discovery takes no selectors.", "invalid_route")
+        models = coding_models(pilot, changes, meters, retired)
+        if self.inference:
+            models = self.inference.catalogue(models)
         return web.json_response(
-            {"object": "list", "data": coding_models(pilot, changes, meters, retired)},
+            {"object": "list", "data": models},
             headers={"Cache-Control": "private, no-store", "Vary": "Authorization"},
         )
 

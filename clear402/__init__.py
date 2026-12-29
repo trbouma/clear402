@@ -195,6 +195,7 @@ def create_app(
     funding_routes="",
     funding_tokens=False,
     sessions=False,
+    session_inference=False,
     cashu_sats="",
     change_limits="",
     metered_sheet=(),
@@ -1031,6 +1032,16 @@ def create_app(
     elif sessions:
         raise ValueError("Sessions require the Funding Gateway")
 
+    if session_inference:
+        from .session_inference import SessionInference
+
+        if not session_store:
+            raise ValueError("Session inference requires sessions")
+        session_store.inference = SessionInference(
+            session_store, meters, lock, wallet_lock, wallet, check_notes, accept
+        )
+        app.router.add_post("/v1/session/recover", session_store.inference.recover)
+
     async def logo(request):
         return web.FileResponse(Path(__file__).with_name("logo.svg"))
 
@@ -1190,6 +1201,7 @@ async def startup():
         funding_socket=os.getenv("CLEAR402_FUNDING_SOCKET", ""),
         funding_tokens=os.getenv("CLEAR402_FUNDING_TOKENS") == "1",
         sessions=os.getenv("CLEAR402_SESSIONS") == "1",
+        session_inference=os.getenv("CLEAR402_SESSION_INFERENCE") == "1",
         cashu_sats=cashu_sats,
         change_limits=os.getenv("CLEAR402_CHANGE_LIMITS", ""),
         metered_coding_rates=os.getenv("CLEAR402_METERED_CODING_RATES", ""),

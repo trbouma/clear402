@@ -114,7 +114,7 @@ def register(
 
     async def complete(request):
         if sessions and sessions.present(request):
-            return sessions.reject_completion(request)
+            return await sessions.complete(request)
         try:
             route = (meters or {}).get(request.query.get("route"))
             reader = request

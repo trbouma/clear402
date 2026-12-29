@@ -1,0 +1,361 @@
+"""Opt-in OpenAI adapter around the existing metered Qwen purchase journal."""
+
+import asyncio
+import fcntl
+import json
+import re
+import secrets
+import sqlite3
+import time
+from contextlib import closing, contextmanager
+
+from aiohttp import web
+
+from . import change, coding, funding, metered
+from .completions import error
+from .funding import Failure, digest, require
+from .sessions import describe
+
+
+def parse(data):
+    # Request a complete upstream answer. Emit SSE only after durable settlement.
+    stream = data.pop("stream", False)
+    options = data.pop("stream_options", {})
+    coding.require(type(stream) is bool and isinstance(options, dict))
+    coding.require(not options or (stream and set(options) == {"include_usage"}))
+    usage = options.get("include_usage", False)
+    coding.require(type(usage) is bool and "clear402_context" not in data)
+    coding.require(data.get("model") == metered.QWEN_MODEL)
+    data["stream"] = False
+    # Goose can represent plain text using OpenAI content parts.
+    for message in data.get("messages", []):
+        coding.require(isinstance(message, dict))
+        content = message.get("content")
+        if isinstance(content, list):
+            coding.require(
+                all(
+                    isinstance(p, dict)
+                    and set(p) == {"type", "text"}
+                    and p["type"] == "text"
+                    and isinstance(p["text"], str)
+                    for p in content
+                )
+            )
+            message["content"] = "".join(p["text"] for p in content)
+    _, canonical, _ = coding.parse(data, request_limit=16384, extended=True)
+    return json.loads(canonical), stream, usage
+
+
+def events(answer, usage):
+    base = {k: answer[k] for k in ("id", "created", "model")}
+    base["object"] = "chat.completion.chunk"
+    choice = answer["choices"][0]
+    message = choice["message"]
+
+    def chunk(delta, finish=None):
+        return dict(
+            base, choices=[{"index": 0, "delta": delta, "finish_reason": finish}]
+        )
+
+    yield chunk({"role": "assistant"})
+    content = message.get("content") or ""
+    for offset in range(0, len(content), 512):
+        yield chunk({"content": content[offset : offset + 512]})
+    for i, call in enumerate(message.get("tool_calls", [])):
+        yield chunk({"tool_calls": [dict(call, index=i)]})
+    yield chunk({}, choice["finish_reason"])
+    if usage:
+        yield dict(base, choices=[], usage=answer["usage"])
+
+
+def deliver(answer, stream, usage):
+    if not stream:
+        return web.json_response(answer, headers=metered.PRIVATE)
+    # Buffered SSE also works behind a buffering proxy. No credentials, proofs
+    # or settlement fields are ever part of the OpenAI response.
+    body = "".join(
+        "data: " + json.dumps(item) + "\n\n" for item in events(answer, usage)
+    )
+    return web.Response(
+        text=body + "data: [DONE]\n\n",
+        content_type="text/event-stream",
+        headers={**metered.PRIVATE, "X-Accel-Buffering": "no"},
+    )
+
+
+class SessionInference:
+    def __init__(self, store, meters, lock, wallet_lock, wallet, check_notes, accept):
+        self.store = store
+        self.meter = meters.get(metered.QWEN_ROUTE)
+        if (
+            not self.meter
+            or not self.meter.qwen
+            or not self.meter.structured
+            or sum(
+                m.structured and m.model == metered.QWEN_MODEL for m in meters.values()
+            )
+            != 1
+        ):
+            raise ValueError("Session inference requires one metered Qwen3 Coder offer")
+        self.turns = {}
+        self.lock = lock
+        self.wallet_lock = wallet_lock
+        self.wallet = wallet
+        self.check_notes = check_notes
+        self.accept = accept
+        with store.transaction() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS session_answers (
+                creation TEXT NOT NULL, request TEXT NOT NULL, sealed BLOB NOT NULL,
+                PRIMARY KEY(creation,request))""")
+
+    def catalogue(self, models):
+        result = []
+        for model in models:
+            if (
+                model["id"] == self.meter.model
+                and model["clear402"][0]["route_id"] == self.meter.route
+            ):
+                model["session"] = {"stream": True, "delivery": "after_settlement"}
+                result.append(model)
+        return result
+
+    @contextmanager
+    def exclusive(self, role, key):
+        # Hold a process-safe lock through provider and wallet I/O, never a
+        # SQLite write transaction. Crash releases the lock, not the reservation.
+        with closing(sqlite3.connect(self.store.gateway.db)) as db:
+            job = self.store.load(db, role, key)
+        require(job and job["state"] == "active", 401, "invalid_api_key")
+        with open(self.store.gateway.db + "." + job["id"] + ".lock", "ab") as handle:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise Failure(409, "purchase_busy") from None
+            yield job["creation"]
+
+    def replay(self, db, creation, key, binding):
+        row = db.execute(
+            "SELECT sealed FROM session_answers WHERE creation=? AND request=?",
+            (creation, key),
+        ).fetchone()
+        if not row:
+            return None
+        saved = json.loads(self.store.gateway.cipher.decrypt(row[0]))
+        funding.verified(saved["creation"] == creation and saved["request"] == key)
+        require(saved["binding"] == binding, 409, "request_already_bound")
+        return saved["answer"]
+
+    def reserve(self, job, data, key, binding):
+        meter = self.meter
+        require(meter.available, 503, "provider_unavailable")
+        require(job["token"], 402, "insufficient_credits")
+        available = describe(job)["available"]
+        require(available <= meter.tender_limit, 409, "tender_limit_exceeded")
+        cap = min(available, metered.MAX_CALL_CHARGE)
+        try:
+            terms = meter.terms(data, cap, int(time.time()) + 300)
+        except ValueError:
+            raise Failure(402, "insufficient_credits") from None
+        retry = secrets.token_hex(32)
+        return {
+            "request": key,
+            "binding": binding,
+            "cap": cap,
+            "retry": retry,
+            "quote": meter.quote(terms),
+            "operation": change.digest("session-qwen-v1", job["id"], retry, binding),
+        }
+
+    def update(self, job, answer=None, token=None):
+        with self.store.transaction() as db:
+            current = self.store.load(db, "creation", job["creation"])
+            funding.verified(current == job)
+            saved = current.pop("purchase")
+            if answer is not None:
+                if token:
+                    _, notes = funding.inspect(token, funding.CREDIT)
+                    self.store.reserve(db, job["creation"], notes)
+                current["token"] = token
+                record = {
+                    "creation": job["creation"],
+                    "request": saved["request"],
+                    "binding": saved["binding"],
+                    "answer": answer,
+                }
+                db.execute(
+                    "INSERT INTO session_answers VALUES (?,?,?)",
+                    (
+                        job["creation"],
+                        saved["request"],
+                        self.store.gateway.seal(record),
+                    ),
+                )
+            self.store.save(db, current)
+
+    async def settle(self, job, data):
+        # Only the caller that persisted a fresh reservation may generate.
+        # Recovery can finish an existing receipt but never buy another answer.
+        meter = self.meter
+        saved = job["purchase"]
+        token = job["token"]
+        proofs = meter.tender(token)
+        amount = sum(p.amount for p in proofs)
+        purchase = metered.Purchase(
+            saved["retry"], saved["operation"], token, proofs, amount, saved["quote"]
+        )
+        async with self.lock:
+            with closing(sqlite3.connect(meter.database)) as db:
+                prior = db.execute(
+                    "SELECT operation FROM metered_receipts WHERE retry=?",
+                    (purchase.retry,),
+                ).fetchone()
+                if prior:
+                    funding.verified(prior[0] == purchase.operation)
+                elif data is None:
+                    # Interrupted before the durable metered receipt. Never release
+                    # a missing receipt on its own as evidence of unspent value.
+                    require(
+                        await self.check_notes(meter.policy, proofs) is None,
+                        503,
+                        "purchase_pending",
+                    )
+                    self.update(job)
+                    return None
+                else:
+                    failure = await meter.prepare(
+                        db, purchase, data, saved["cap"], self.check_notes
+                    )
+                    if failure is not None:
+                        if (
+                            failure.status == 409
+                            and "X-Clear402-Failure" not in failure.headers
+                        ):
+                            raise Failure(409, "review_required")
+                        self.update(job)
+                        return failure
+                async with self.wallet_lock:
+                    result = await meter.finish(db, self.wallet, self.accept, purchase)
+                require(result.status == 200, 503, "purchase_pending")
+                body = json.loads(result.body)
+                payment = body["payment"]
+                remaining = amount - payment["charged"]
+                replacement = payment.get("change_token")
+                funding.verified(
+                    body["settlement"] == "settled"
+                    and 0 < payment["charged"] <= saved["cap"]
+                    and payment["received"] == amount
+                    and payment["change"] == remaining
+                    and (
+                        funding.inspect(replacement, funding.CREDIT)[0]
+                        if replacement
+                        else 0
+                    )
+                    == remaining
+                )
+                answer = {
+                    k: body[k]
+                    for k in ("id", "object", "created", "model", "choices", "usage")
+                }
+                self.update(job, answer, replacement)
+                return answer
+
+    async def run(self, spend, data, key):
+        # Goose can start a background request alongside the main turn.
+        # Admit one distinct waiter. Recheck custody and price after it wakes.
+        binding = change.digest(data)
+        lock, admitted = self.turns.setdefault(spend, (asyncio.Lock(), {}))
+        require(
+            len(admitted) < 2
+            and key not in admitted
+            and binding not in admitted.values(),
+            409,
+            "purchase_busy",
+        )
+        admitted[key] = binding
+        try:
+            async with lock:
+                return await self.purchase(spend, data, key, binding)
+        finally:
+            del admitted[key]
+            if not admitted:
+                del self.turns[spend]
+
+    async def purchase(self, spend, data, key, binding):
+        with self.exclusive("spend", spend) as creation:
+            with self.store.transaction() as db:
+                job = self.store.load(db, "creation", creation)
+                require(job["state"] == "active", 401, "invalid_api_key")
+                replay = self.replay(db, creation, key, binding)
+                if replay:
+                    return replay
+                pending = job.get("purchase")
+                if pending:
+                    require(
+                        pending["request"] == key and pending["binding"] == binding,
+                        409,
+                        "purchase_pending",
+                    )
+                else:
+                    job["purchase"] = self.reserve(job, data, key, binding)
+                    self.store.save(db, job)
+            result = await self.settle(job, None if pending else data)
+            require(result is not None, 409, "purchase_not_charged")
+            return result
+
+    async def complete(self, request):
+        try:
+            require(
+                not request.query_string
+                and request.content_type == "application/json"
+                and "X-Clear-Token-Format" not in request.headers
+            )
+            keys = request.headers.getall("Idempotency-Key", [])
+            require(
+                not keys or (len(keys) == 1 and re.fullmatch(r"[!-~]{1,128}", keys[0]))
+            )
+            key = digest(keys[0]) if keys else secrets.token_hex(32)
+            spend = digest(request.headers["Authorization"].partition(" ")[2][3:])
+            try:
+                data, stream, usage = parse(
+                    await funding.read(
+                        request.content, self.meter.context_bytes or 96 * 1024
+                    )
+                )
+            except (ValueError, TypeError, RecursionError):
+                return error(400, "Invalid Qwen coding request.", "invalid_messages")
+            result = await self.run(spend, data, key)
+            if isinstance(result, web.Response):
+                return result
+            return deliver(result, stream, usage)
+        except Failure as exc:
+            return error(exc.status, exc.code.replace("_", " "), exc.code)
+        except Exception:  # noqa: BLE001 - keep uncertain payments reserved
+            return error(
+                503,
+                "Check session balance and recover pending payment.",
+                "purchase_pending",
+            )
+
+    async def recover(self, request):
+        try:
+            require(
+                not request.query_string
+                and not request.can_read_body
+                and "X-Cashu" not in request.headers
+            )
+            require(
+                not request.headers.get("Authorization", "").startswith("Bearer sk-"),
+                403,
+                "recovery_required",
+            )
+            key = digest(funding.credential(request, "Authorization", "Bearer rk-"))
+            with self.exclusive("recovery", key) as creation:
+                with self.store.transaction() as db:
+                    job = self.store.load(db, "creation", creation)
+                if "purchase" in job:
+                    await self.settle(job, None)
+                return web.json_response(self.store.lookup("recovery", key, False))
+        except Failure as exc:
+            return error(exc.status, exc.code.replace("_", " "), exc.code)
+        except Exception:  # noqa: BLE001 - never expose custody details
+            return error(503, "Purchase pending.", "purchase_pending")
