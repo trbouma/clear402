@@ -260,7 +260,7 @@ remain outside funded session inference.
 | Model ID | Backend | Maximum output tokens | Maximum credits per call |
 | --- | --- | ---: | ---: |
 | `openrouter://qwen/qwen3-coder` | OpenRouter | 16,384 | 10,000 |
-| `qwen3:8b` | Boumster · Ollama | 2,048 | 1,024 |
+| `qwen3:8b` | Boumster · Ollama | 4,096 | 2,048 |
 
 Authenticated `GET /v1/models` lists available models with their own
 rates, tool capabilities and limits. The `session` field describes
@@ -303,8 +303,7 @@ the original messages and tools to Ollama, never the sizing template.
 
 For example, one previously rejected 18,183-byte request with 17 tools
 measured 4,029 tokens in an offline replay. Adding the 256-token margin
-leaves 3,907 tokens in the 8,192-token window. The answer still has a
-2,048-token ceiling and must fit the available credits and caller limit.
+leaves 3,907 tokens in the 8,192-token window. With the 4,096-token profile, that leaves room for an answer costing at most 1,954 credits, subject to the available balance and caller limit.
 The count is an estimate because Ollama can serialize tools differently.
 
 The signed input bound includes the margin. Actual reported usage still

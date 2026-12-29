@@ -193,7 +193,14 @@ def parse(data, *, request_limit=8192, extended=False):
 
 
 async def generate(
-    model, payload, limit, *, ollama_base=None, btc_coding_limit=None, connect_timeout=None
+    model,
+    payload,
+    limit,
+    *,
+    ollama_base=None,
+    btc_coding_limit=None,
+    connect_timeout=None,
+    total_timeout=None,
 ):
     provider = hosted.provider_for(model)
     if provider == "ollama":
@@ -223,7 +230,12 @@ async def generate(
     body["max_tokens"] = min(limit, requested_limit)
     async with (
         ClientSession(
-            timeout=ClientTimeout(total=CODING_TIMEOUT_SECONDS, connect=connect_timeout)
+            timeout=ClientTimeout(
+                total=CODING_TIMEOUT_SECONDS
+                if total_timeout is None
+                else total_timeout,
+                connect=connect_timeout,
+            )
         ) as client,
         client.post(
             endpoint + "/chat/completions",

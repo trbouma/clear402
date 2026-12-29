@@ -27,7 +27,8 @@ BOUMSTER_MODELS = {
 }
 BOUMSTER_CODING = "metered-boumster-qwen3-8b-coding"
 BOUMSTER_MODELS[BOUMSTER_CODING] = "qwen3:8b"
-BOUMSTER_CODING_CAP = 1024
+# Output limit selects a tested profile. Preserve the original signed offer.
+BOUMSTER_CODING_TIMEOUTS = {2048: coding.CODING_TIMEOUT_SECONDS, 4096: 480}
 BOUMSTER_CONTEXT = 2048
 BOUMSTER_7B_OUTPUT = 2048
 BOUMSTER_LARGE_CONTEXT = 8192
@@ -362,7 +363,8 @@ def configure(
                 row["input_per_million"] != 0
                 or cached_rate != 0
                 or row["output_per_million"] != 500_000
-                or row["output_limit"] != 2048
+                or type(row["output_limit"]) is not int
+                or row["output_limit"] not in BOUMSTER_CODING_TIMEOUTS
                 or row.get("max_tender") != MAX_INFERENCE_TENDER
             ):
                 raise ValueError("Invalid Boumster Qwen3 coding profile")
@@ -409,7 +411,7 @@ def configure(
         structured = row["operation"] == "coding"
         maximum = 16384 if qwen else 8192
         if boumster:
-            maximum = 2048 if local_coding else 512
+            maximum = max(BOUMSTER_CODING_TIMEOUTS) if local_coding else 512
             if (
                 model == "qwen2.5-coder:7b"
                 and row["output_limit"] == BOUMSTER_7B_OUTPUT
@@ -551,9 +553,13 @@ class Pilot:
         if self.structured:
             terms["coding"] = coding.capabilities(self.limit)
             if self.boumster:
-                terms["max_charge_limit"] = BOUMSTER_CODING_CAP
+                terms["max_charge_limit"] = (
+                    self.limit // 2
+                )  # fixed half-credit output rate
                 terms["coding"].update(
-                    context_tokens=BOUMSTER_LARGE_CONTEXT, thinking=False
+                    context_tokens=BOUMSTER_LARGE_CONTEXT,
+                    thinking=False,
+                    timeout_seconds=BOUMSTER_CODING_TIMEOUTS[self.limit],
                 )
             if self.extended:
                 terms["coding"].update(
@@ -814,6 +820,11 @@ class Pilot:
                 payload,
                 limit,
                 ollama_base=self.ollama_base,
+                **(
+                    {"total_timeout": BOUMSTER_CODING_TIMEOUTS[self.limit]}
+                    if self.route == BOUMSTER_CODING
+                    else {}
+                ),
                 **({"connect_timeout": TIMEOUT} if self.monitor else {}),
             )
         if self.route == CODING_ROUTE:
@@ -871,6 +882,19 @@ class Pilot:
                 passthrough=passthrough,
                 session_tokens=session_tokens,
             )
+            if (
+                self.route == BOUMSTER_CODING
+                and self.limit == 4096
+                and not hmac.compare_digest(quote, self.quote(terms))
+            ):
+                # Reconstruct the previous signed offer during a profile upgrade.
+                terms = replace(self, limit=2048).terms(
+                    messages,
+                    cap,
+                    expiry,
+                    passthrough=passthrough,
+                    session_tokens=session_tokens,
+                )
             if (
                 self.boumster
                 and not self.structured

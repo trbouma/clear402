@@ -37,7 +37,9 @@ Goose provider. Keep the same Session API Key when you switch.
 | Model ID | Where it runs | Maximum credits per call |
 | --- | --- | ---: |
 | `openrouter://qwen/qwen3-coder` | OpenRouter | 10,000 |
-| `qwen3:8b` | Boumster, our own Ollama server | 1,024 |
+| `qwen3:8b` | Boumster, our own Ollama server | 2,048 |
+
+Boumster can now return up to 4,096 tokens per answer. A long conversation leaves less space for the reply. You pay one credit for every two output tokens, rounded up.
 
 Each model has its own rate. In a simulated test, we started with 75
 credits. Boumster used three credits to request a tool, then the

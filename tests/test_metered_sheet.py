@@ -867,17 +867,21 @@ LOCAL_CODING = yaml.safe_load("""
 """)[0]
 
 
-async def test_boumster_structured_payment_and_recovery(setup, monkeypatch):
+@pytest.mark.parametrize("limit,original", [(2048, 2048), (4096, 2048), (4096, 4096)])
+async def test_boumster_structured_payment_and_recovery(
+    setup, monkeypatch, limit, original
+):
     from test_coding import FOLLOW
     from test_funding import token
     from test_metered_coding import response as tool_response
     from test_metered_coding import split
 
     start, w, _ = setup
-    row = LOCAL_CODING
+    row = dict(LOCAL_CODING, output_limit=original)
     routes = {MISTRAL: hosted.MISTRAL_SMALL}
     path = PATH + row["route_id"]
-    body = dict(BODY, model=row["model"], max_charge=761)
+    body = dict(BODY, model=row["model"], max_charge=original // 2)
+    charge = original // 2
     calls = []
 
     async def upstream(request):
@@ -885,11 +889,13 @@ async def test_boumster_structured_payment_and_recovery(setup, monkeypatch):
             "Authorization" not in request.headers and "X-Cashu" not in request.headers
         )
         calls.append(await request.json())
-        return web.json_response(dict(tool_response(), model=row["model"]))
+        return web.json_response(
+            dict(tool_response(o=original - 1), model=row["model"])
+        )
 
     app = web.Application()
     app.router.add_post("/v1/chat/completions", upstream)
-    w.accept_clear_payment_with_change.return_value = split(100000, 49, "qwen3")
+    w.accept_clear_payment_with_change.return_value = split(100000, charge, "qwen3")
     async with TestServer(app) as server:
         monkeypatch.setenv("CLEAR402_BOUMSTER_OLLAMA_URL", str(server.make_url("/")))
         async with start([row], routes) as c:
@@ -901,7 +907,8 @@ async def test_boumster_structured_payment_and_recovery(setup, monkeypatch):
             )
             q = await (await c.post(path, json=body)).json()
             t = q["terms"]
-            assert t["max_tokens"] == 1522 and t["max_charge_limit"] == 1024
+            assert t["max_tokens"] == original and t["max_charge_limit"] == charge
+            assert t["coding"]["timeout_seconds"] == (480 if original == 4096 else 180)
             assert (
                 t["coding"]["thinking"] is False
                 and t["coding"]["context_tokens"] == 8192
@@ -910,7 +917,9 @@ async def test_boumster_structured_payment_and_recovery(setup, monkeypatch):
             assert (await (await c.post(path, json=follow)).json())["terms"][
                 "max_tokens"
             ] == 2048
-            assert (await c.post(path, json=dict(body, max_charge=1025))).status == 400
+            assert (
+                await c.post(path, json=dict(body, max_charge=charge + 1))
+            ).status == 400
             assert (
                 await c.post(
                     path, json=body, headers={metered.MODE_HEADER: metered.PASS}
@@ -921,15 +930,17 @@ async def test_boumster_structured_payment_and_recovery(setup, monkeypatch):
             assert not calls
             h = receipt(q)
             h["X-Cashu"] = token(100000, "allowance")
+        row = dict(row, output_limit=limit)
+        async with start([row], routes) as c:
             paid = await c.post(path, json=body, headers=h)
             result = await paid.json()
             assert paid.status == 200, result
             assert result["choices"][0]["finish_reason"] == "tool_calls"
-            assert result["payment"]["change"] == 99951
-            assert result["payment"]["charged"] == 49
+            assert result["payment"]["change"] == 100000 - charge
+            assert result["payment"]["charged"] == charge
             assert (
                 calls[0]["reasoning_effort"] == "none"
-                and calls[0]["max_tokens"] == 1522
+                and calls[0]["max_tokens"] == original
             )
             assert "max_charge" not in calls[0]
         async with start([dict(row, paused=True)], routes) as c:
@@ -950,7 +961,8 @@ async def test_boumster_coding_isolation_and_cancel(setup, monkeypatch):
         {"model": "qwen2.5-coder:7b"},
         {"output_per_million": 1},
         {"input_per_million": 1},
-        {"output_limit": 4096},
+        {"output_limit": 4097},
+        {"output_limit": 3072},
     ):
         with pytest.raises(ValueError):
             start([dict(row, **bad)], routes)

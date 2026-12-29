@@ -433,14 +433,15 @@ async def test_local_recovery_never_redirects_to_cloud(setup, case, monkeypatch)
         assert pay.await_count == 2
 
 
-async def test_local_context_and_spending_limits(setup, case, monkeypatch):
+@pytest.mark.parametrize("limit", [2048, 4096])
+async def test_local_context_and_spending_limits(setup, case, monkeypatch, limit):
     monkeypatch.setenv("CLEAR402_BOUMSTER_OLLAMA_URL", "http://localhost:11434")
     gen = AsyncMock(return_value=dict(output(), model=LOCAL))
     monkeypatch.setattr(metered.Pilot, "generate", gen)
     pay = setup[1].accept_clear_payment_with_change
     pay.side_effect = [change(100000, 3), change(99997, 3, "next")]
     case.refresh_amount = 100000
-    async with multi(setup, case) as c:
+    async with multi(setup, case, dict(discovery.LOCAL, output_limit=limit)) as c:
         r = await c.post(
             CREATE, headers=HEADERS, json=dict(BODY, token=mint.token(100000, "large"))
         )
@@ -459,7 +460,7 @@ async def test_local_context_and_spending_limits(setup, case, monkeypatch):
         for n in (10, 6700):
             r = await c.post(CHAT, json=prompt(n), headers=SPEND)
             assert r.status == 200, await r.text()
-        assert gen.await_args_list[0].args[-1] == 2048
+        assert gen.await_args_list[0].args[-1] == limit
         assert 0 < gen.await_args_list[1].args[-1] < 1500
         assert await balance(c) == (99994, 0)
     with closing(sqlite3.connect(setup[2])) as db:
@@ -468,7 +469,7 @@ async def test_local_context_and_spending_limits(setup, case, monkeypatch):
         ]
         assert len(terms) == 2
         assert all(
-            t["max_charge"] == 1024 and t["max_tokens"] + t["input_bound"] <= 8192
+            t["max_charge"] == limit // 2 and t["max_tokens"] + t["input_bound"] <= 8192
             for t in terms
         )
 

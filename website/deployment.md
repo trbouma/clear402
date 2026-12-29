@@ -739,10 +739,17 @@ metered:
     cached_input_per_million: 0
     output_per_million: 500000
     prompt_overhead: 256
-    output_limit: 2048
+    output_limit: 4096
     max_tender: 100000
 ```
 
-Discover the offer through `/v1/models?operation=metered-coding`. Clear402 sets `reasoning_effort=none` upstream and returns structured tool calls for the client to approve and execute. Use standard mode and a compact tool list. The gateway counts canonical request bytes plus 256 and reserves room for the answer before accepting payment. Start a fresh session if history no longer fits.
+Discover the offer through `/v1/models?operation=metered-coding`. Clear402 sets `reasoning_effort=none` upstream and returns structured tool calls for the client to approve and execute. Use standard mode and a compact tool list. Direct Credit Key requests count canonical request bytes plus 256. Session API Key requests use the Qwen3 tokenizer plus the same margin. Clear402 checks the 8,192-token window and reserves room for the answer before accepting payment. Start a fresh session if history no longer fits.
 
-Input and cached input are free. Each answer costs one credit per two output tokens, rounded up, with a maximum of 2,048 tokens and 1,024 credits. A smaller spending ceiling reduces the answer limit. For recovery, retain the same route and set `paused: true` to stop new purchases while preserving existing receipts.
+Input and cached input are free. Each answer costs one credit per two output tokens, rounded up, with two supported profiles selected by `output_limit` for this model.
+
+| Output tokens | Maximum credits per call | Inference timeout |
+| ---: | ---: | ---: |
+| 2,048 | 1,024 | 180 seconds |
+| 4,096 | 2,048 | 480 seconds |
+
+For the larger profile, set Nginx `proxy_read_timeout 570s` for Session API Key inference and direct requests to this route. Allow client time for queueing and settlement. The timeout and credit ceiling follow the profile in Clear402 code. Other providers retain their own limits. A smaller spending ceiling reduces the answer limit. For recovery, retain the same route and set `paused: true` to stop new purchases while preserving existing receipts.
