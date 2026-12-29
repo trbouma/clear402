@@ -14,7 +14,7 @@ collect whatever he doesn’t spend.
 
 A temporary prepaid session could do that. **The first prototype is
 private.** Tests with simulated credits cover making a deposit, checking
-the balance and getting the credits back. Paying for AI answers with
+the balance, discovering compatible models and getting the credits back. Paying for AI answers with
 a Session API Key is still planned.
 
 ## One allowance, two keys
@@ -65,10 +65,13 @@ the Recovery Key could take the change.
 [used our own GPU to build a timer](milestone-027.md). Those tests used
 a version of Goose we modified.
 
-The next test is to use an **unmodified** coding assistant. We need to
-show it can discover a compatible model, use tools and finish the work
-with its usual settings. We also need to show you can get your change
-back if the connection drops while you’re collecting it.
+In a local test, Goose’s **standard OpenAI connection** used a Session
+API Key to retrieve the list of compatible coding models. Goose then
+asked for a streamed answer. Clear402 stopped there, without spending
+any credits.
+
+The next step is to deliver an answer, handle tool calls and return
+the right change even if the connection drops.
 
 [How Credit Keys work](milestone-025.md){ .md-button .md-button--primary }
 [Read the technical proposal](https://github.com/trbouma/clear402/blob/main/docs/029-ecash-backed-ephemeral-api-sessions.md){ .md-button }

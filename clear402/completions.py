@@ -73,13 +73,15 @@ def parse_chat(data, history_turns, *, question_limit=500):
 
 def register(
     app, routes, describe, charge, history_turns, changes,
-    pilot=None, briefing=None, coding_pilot=None, meters=None, meter=None, retired=(),
+    pilot=None, briefing=None, coding_pilot=None, meters=None, meter=None, retired=(), sessions=None,
 ):
     offers = {}
     for policy, model in routes.items():
         offers.setdefault(model, []).append(policy)
 
     async def models(request):
+        if sessions and sessions.present(request):
+            return sessions.discovery(request, coding_pilot, changes, meters, retired)
         operation = request.query.get("operation")
         if operation in ("metered", "metered-coding"):
             data = [
@@ -111,6 +113,8 @@ def register(
         )
 
     async def complete(request):
+        if sessions and sessions.present(request):
+            return sessions.reject_completion(request)
         try:
             route = (meters or {}).get(request.query.get("route"))
             reader = request

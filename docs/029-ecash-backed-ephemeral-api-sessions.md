@@ -1,6 +1,6 @@
 # 029 — Ecash-Backed Ephemeral API Sessions
 
-**Phase 1 · Private funding prototype, disabled by default. Session inference is still proposed.**
+**Phase 2 · Private funding and model discovery, disabled by default. Session inference is still planned.**
 
 [Visitor overview](../website/milestone-029.md) · [Credit Keys](025-credit-keys-and-prepaid-intelligence.md) · [Funding Gateway](016-clear402-funding-gateway.md) · [Model discovery](026-automatic-model-and-rate-discovery.md) · [Self-hosted inference](027-self-hosted-prepaid-intelligence.md)
 
@@ -83,6 +83,42 @@ restart. There is no background retry. Pending deposits cannot close.
 After 24 hours from creation, unresolved deposits require operator review.
 Treat `review_required` as uncertain and never submit a second deposit
 as a substitute. Completed creation retries cannot reopen a closed session.
+
+## Phase 2 discovery with Goose
+
+With the same private pilot enabled, configure Goose’s built-in `openai`
+provider with `OPENAI_BASE_URL` set to the test server’s `/v1` URL and
+`OPENAI_API_KEY` set to the Session API Key. Keep the Recovery Key and
+deposit outside Goose. Use synthetic credits only.
+
+`GET /v1/models` with `Authorization: Bearer sk-…` returns an OpenAI
+`list` with one entry per compatible coding model. Each entry identifies
+text and tool support and includes a single `clear402` offer with its
+pricing and coding limits. When the served context window is known,
+`context_length` reports it in tokens. Discovery does not quote a prompt,
+reserve credits or guarantee the balance can pay for a given request.
+
+- Match the session’s mint, unit and keyset. Include fixed coding with
+  change and structured metered offers. Exclude chat-only models, retired
+  routes, paused offers and monitored models until they are online.
+- Omit ambiguous model IDs even when only one of two coding offers is
+  currently online. Never infer a pricing preference from availability.
+- Invalid, pending or closed Session API Keys and Recovery Keys receive
+  HTTP 401. Mixing session and direct payment headers or using catalogue
+  selectors with a session returns HTTP 400. Public discovery still works
+  without a key.
+
+In a local test, the existing Goose binary used its standard OpenAI
+provider and a synthetic spending key. It fetched `/v1/models` (HTTP 200)
+and sent `openrouter://qwen/qwen3-coder` to `/v1/chat/completions` with
+system and user messages, `stream: true` and `stream_options`. We also
+observed `tools` and `tool_choice`. Phase 2 returns HTTP 400 with
+`session_inference_disabled` before dispatch. Goose treats HTTP 403 as
+bad credentials, so it would misreport this boundary.
+
+No tool was executed. Streaming responses, tool-result round trips,
+disconnect recovery and paid inference still need end-to-end verification.
+The existing native coding path remains non-streaming.
 
 ## Target interface
 

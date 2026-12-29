@@ -9,6 +9,7 @@ from contextlib import closing, contextmanager
 from aiohttp import web
 
 from . import funding as f
+from .completions import error
 from .funding import Failure, digest, require
 from .settlement import fingerprint
 from .sharing import standard
@@ -196,6 +197,67 @@ class Sessions:
                 self.save(db, job)
             return {**describe(job), "refund": amount, "token": job["token"]}
 
+    @staticmethod
+    def present(request):
+        # Reserve only session credential prefixes. Native Cashu bearer requests
+        # and unauthenticated catalogues retain their existing semantics.
+        return any(
+            part.lower().startswith(("sk-", "rk-"))
+            for header in request.headers.getall("Authorization", [])
+            for part in header.replace(",", " ").split()
+        )
+
+    def authenticate(self, request):
+        if any(
+            name in request.headers
+            for name in (
+                "X-Cashu",
+                "X-Clear402-Change",
+                "X-Clear402-Metered",
+                "X-Clear402-Metering",
+                "X-Clear402-Pass",
+            )
+        ):
+            return error(400, "Choose one payment method.", "invalid_payment")
+        headers = request.headers.getall("Authorization", [])
+        scheme, _, key = headers[0].partition(" ")
+        if (
+            len(headers) != 1
+            or scheme.lower() != "bearer"
+            or not key.startswith("sk-")
+            or not f.KEY.fullmatch(key[3:])
+        ):
+            return unauthorized()
+        try:
+            with closing(sqlite3.connect(self.gateway.db)) as db:
+                job = self.load(db, "spend", digest(key[3:]))
+            if not job or job["state"] != "active":
+                return unauthorized()
+        except Exception:  # noqa: BLE001 - fail closed without exposing journal details
+            return error(503, "Session unavailable.", "session_unavailable")
+        return None
+
+    def reject_completion(self, request):
+        failure = self.authenticate(request)
+        if failure is not None:
+            return failure
+        return error(
+            400,
+            "This session supports discovery only. Session inference is not enabled.",
+            "session_inference_disabled",
+        )
+
+    def discovery(self, request, pilot, changes, meters, retired):
+        failure = self.authenticate(request)
+        if failure is not None:
+            return failure
+        if request.query_string:
+            return error(400, "Session discovery takes no selectors.", "invalid_route")
+        return web.json_response(
+            {"object": "list", "data": coding_models(pilot, changes, meters, retired)},
+            headers={"Cache-Control": "private, no-store", "Vary": "Authorization"},
+        )
+
     async def dispatch(self, request):
         require(not request.query_string and "X-Cashu" not in request.headers)
         balance = request.method == "GET"
@@ -229,3 +291,64 @@ class Sessions:
         app.router.add_post("/v1/session/create", self.handle)
         app.router.add_get("/v1/session/balance", self.handle, allow_head=False)
         app.router.add_post("/v1/session/close", self.handle)
+
+
+def unauthorized():
+    return error(
+        401,
+        "An active Session API Key is required.",
+        "invalid_api_key",
+        **{"WWW-Authenticate": "Bearer"},
+    )
+
+
+def coding_models(pilot, changes, meters, retired):
+    """Describe one unambiguous tool-capable offer per OpenAI model ID."""
+
+    def compatible(policy):
+        return (policy.mint, policy.unit, policy.keyset) == (
+            f.CREDIT.mint,
+            f.CREDIT.unit,
+            f.CREDIT.keyset,
+        )
+
+    candidates = {}
+    if pilot and pilot.policy in changes and compatible(pilot.policy):
+        candidates[pilot.model] = [
+            {
+                "pricing": "fixed",
+                "price": pilot.policy.price,
+                "route_id": pilot.route,
+                "coding": pilot.describe(),
+                "max_tender": changes[pilot.policy].limit,
+                "mint": pilot.policy.mint,
+                "unit": pilot.policy.unit,
+                "keyset": pilot.policy.keyset,
+            }
+        ]
+    for meter in (meters or {}).values():
+        if meter.structured and compatible(meter.policy):
+            # Count paused/offline duplicates too. Never switch prices on outages.
+            candidates.setdefault(meter.model, []).append(
+                meter.describe() if meter.available else None
+            )
+
+    models = []
+    for model, offers in sorted(candidates.items()):
+        if model in retired or len(offers) != 1 or offers[0] is None:
+            continue
+        offer = offers[0]
+        entry = {
+            "id": model,
+            "object": "model",
+            "created": 0,
+            "owned_by": "clear402",
+            "supported_api_endpoints": ["chat.completions"],
+            "architecture": {"input_modalities": ["text"]},
+            "supported_parameters": ["tools"],
+            "clear402": [offer],
+        }
+        if context := offer["coding"].get("context_tokens"):
+            entry["context_length"] = context
+        models.append(entry)
+    return models

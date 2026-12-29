@@ -1012,6 +1012,7 @@ def create_app(
             }
         )
 
+    session_store = None
     funding_info = {}
     if funding_socket or funding_routes:
         from .funding import Gateway
@@ -1025,7 +1026,8 @@ def create_app(
         funding_info = gateway.register(app)
         if sessions:
             from .sessions import Sessions
-            Sessions(gateway).register(app)
+            session_store = Sessions(gateway)
+            session_store.register(app)
     elif sessions:
         raise ValueError("Sessions require the Funding Gateway")
 
@@ -1119,7 +1121,7 @@ def create_app(
 
         completions.register(
             app, api_routes, describe, charge, history_turns, changes, pilot, briefing, coding_pilot,
-            meters=meters, meter=metered_chat, retired=retired,
+            meters=meters, meter=metered_chat, retired=retired, sessions=session_store,
         )
         if pilot:
             pilot.register(app, charge, previous_decision)
