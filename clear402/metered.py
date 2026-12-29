@@ -25,6 +25,8 @@ BOUMSTER_MODELS = {
     for size in ("3b", "7b")
 }
 BOUMSTER_CONTEXT = 2048
+BOUMSTER_7B_OUTPUT = 2048
+BOUMSTER_7B_CONTEXT = 8192
 MISTRAL_CHAT_ROUTE = "metered-openrouter-mistral-small"
 QWEN_ROUTE = "metered-openrouter-qwen3-coder"
 QWEN_MODEL = "openrouter://qwen/qwen3-coder"
@@ -395,6 +397,11 @@ def configure(
         maximum = 16384 if qwen else 8192
         if boumster:
             maximum = 512
+            if (
+                model == "qwen2.5-coder:7b"
+                and row["output_limit"] == BOUMSTER_7B_OUTPUT
+            ):
+                maximum = BOUMSTER_7B_OUTPUT
         if provider != "ollama":
             provider_limit = hosted.settings(provider)[1]
             if mistral_chat:
@@ -577,7 +584,13 @@ class Pilot:
         # Ollama can silently trim older turns. Bound the entire exchange
         # before quoting, including the template and space for the answer.
         if self.boumster:
-            limit = min(limit, BOUMSTER_CONTEXT - bound)
+            # The original 512-token profile keeps its original signed bounds.
+            context = (
+                BOUMSTER_7B_CONTEXT
+                if self.limit == BOUMSTER_7B_OUTPUT
+                else BOUMSTER_CONTEXT
+            )
+            limit = min(limit, context - bound)
             if limit < 1:
                 raise ValueError("Boumster context full")
         available = (cap * SCALE - self.input_rate * bound) // self.output_rate
@@ -788,6 +801,16 @@ class Pilot:
         expiry = int(quote.split(".")[0])
         try:
             terms = self.terms(messages, cap, expiry, passthrough=passthrough)
+            if (
+                self.boumster
+                and self.limit == BOUMSTER_7B_OUTPUT
+                and not hmac.compare_digest(quote, self.quote(terms))
+            ):
+                # A still-live quote from before the upgrade must match the
+                # original output/context pair and every other signed field.
+                terms = replace(self, limit=512).terms(
+                    messages, cap, expiry, passthrough=passthrough
+                )
             if (
                 amount > terms["max_tender"]
                 or expiry <= time.time()

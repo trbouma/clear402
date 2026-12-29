@@ -680,7 +680,7 @@ Inference Credit. Input and cached input are free.
     cached_input_per_token: 0
     output_per_token: 1
     prompt_overhead: 256
-    output_limit: 512
+    output_limit: 2048
     max_tender: 100000
 ```
 
@@ -688,7 +688,10 @@ Discover both models through `/info` and `/v1/models?operation=metered`.
 Use the advertised route ID and model with the metered chat endpoint.
 These models support conversation only. The gateway reserves 256 tokens
 for template overhead and counts UTF-8 message bytes conservatively against
-the 2,048-token context. It lowers the 512-token answer limit as needed
+the configured context. Set Ollama’s `OLLAMA_CONTEXT_LENGTH=8192` and
+verify the running 7B model uses that context before enabling its 2,048-token
+output profile. The 3B route retains its 2,048-token context budget and
+512-token output limit. The gateway lowers each answer limit as needed
 and rejects requests with no room for an answer before payment.
 
 To stop new purchases while retaining recovery, keep the route and origin

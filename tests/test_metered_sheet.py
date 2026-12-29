@@ -763,3 +763,41 @@ async def test_extended_chat_prompt_and_history_limits(setup, monkeypatch):
                 await c.post(path, json=dict(body, messages=messages[:1]))
             ).status == 400
     w.accept_clear_payment_with_change.assert_not_awaited()
+
+
+@pytest.mark.parametrize("legacy", [True, False])
+async def test_boumster_7b_upgrade_and_replay(setup, monkeypatch, legacy):
+    from test_funding import token
+    from test_metered_coding import split
+
+    start, w, _ = setup
+    monkeypatch.setenv("CLEAR402_BOUMSTER_OLLAMA_URL", "http://boumster:11434")
+    old = boumster_row("7b")
+    new = dict(old, output_limit=2048)
+    routes = {MISTRAL: hosted.MISTRAL_SMALL}
+    path = PATH + old["route_id"]
+    body = dict(MISTRAL_BODY, model=old["model"], max_charge=2048)
+    gen = AsyncMock(return_value=response(old["model"]))
+    monkeypatch.setattr(metered.coding, "generate", gen)
+    w.accept_clear_payment_with_change.return_value = split(100000, 50, "upgrade")
+    with pytest.raises(ValueError):
+        start([dict(new, output_limit=2049)], routes)
+    async with start([old], routes) as c:
+        first = await (await c.post(path, json=body)).json()
+        assert first["terms"]["max_tokens"] == 512
+    async with start([new, boumster_row("3b")], routes) as c:
+        current = await (await c.post(path, json=body)).json()
+        assert current["terms"]["max_tokens"] == 2048
+        assert first["terms"]["rate_version"] != current["terms"]["rate_version"]
+        limited = await (await c.post(path, json=dict(body, max_charge=300))).json()
+        assert limited["terms"]["max_tokens"] == 300
+        h = receipt(first if legacy else current)
+        h["X-Cashu"] = token(100000, "allowance")
+        paid = await c.post(path, json=body, headers=h)
+        assert paid.status == 200
+        result = await paid.json()
+        assert result["payment"]["change"] == 99950
+        assert gen.await_args.args[2] == (512 if legacy else 2048)
+    async with start([dict(new, paused=True)], routes) as c:
+        assert await (await c.post(path, json=body, headers=h)).json() == result
+    gen.assert_awaited_once()
