@@ -66,6 +66,7 @@ def response(model):
 
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLEAR402_BOUMSTER_MONITOR", "0")
     db = tmp_path / "test.db"
     w = wallet()
     w.pubkey_hex = "a" * 64

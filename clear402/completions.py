@@ -84,7 +84,7 @@ def register(
         if operation in ("metered", "metered-coding"):
             data = [
                 item.describe() for item in (meters or {}).values()
-                if not item.paused and item.structured == (operation == "metered-coding")
+                if item.available and item.structured == (operation == "metered-coding")
             ]
             return web.json_response(
                 {"object": "list", "data": data},

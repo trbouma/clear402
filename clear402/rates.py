@@ -22,7 +22,7 @@ def chat_link(policy, text, *, sats=False):
 def metered_table(offers):
     rows = []
     for offer in offers:
-        if offer.paused:
+        if not offer.available:
             continue
         terms = offer.describe()
         rows.append(f"""<tr><th scope="row">{escape(offer.model)}<small>{escape(offer.route)}</small></th>
@@ -101,11 +101,9 @@ def rates_handler(routes, describe, preview, paid_stub, briefing=None, meters=()
         if briefing.wire:
             page = page.replace("</table>", f'</table><p><a href="/briefings/gdelt">World Brief · GDELT · Nemotron 3.5 Super VL</a> — 1 {asset} per briefing</p>', 1)
 
-    page = page.replace("</main>", metered_table(meters) + "</main>")
-
     async def rates(request):
         return web.Response(
-            text=page,
+            text=page.replace("</main>", metered_table(meters) + "</main>"),
             content_type="text/html",
             headers={
                 "Content-Security-Policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"

@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
 from . import (
+    availability,
     briefings,
     cash,
     change,
@@ -298,6 +299,14 @@ def create_app(
     for route, meter in meters.items():
         if meter.model in retired:
             meters[route] = replace(meter, paused=True)
+    if os.getenv("CLEAR402_BOUMSTER_MONITOR", "1") != "0":
+        monitor = None
+        for route, meter in meters.items():
+            if meter.boumster and not meter.paused:
+                if monitor is None:
+                    monitor = availability.Boumster(meter.ollama_base)
+                    app.cleanup_ctx.append(monitor.lifecycle)
+                meters[route] = replace(meter, monitor=monitor)
     if coding_source and (preview or paid_stub):
         raise ValueError("Coding requires a real inference backend")
     coding_pilot = (

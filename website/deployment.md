@@ -699,6 +699,31 @@ and rejects requests with no room for an answer before payment.
 To stop new purchases while retaining recovery, keep the route and origin
 configured and set `paused: true` on its row.
 
+### Boumster availability
+
+With an active Boumster offer, Clear402 checks the private Ollama
+`GET /api/tags` inventory at startup and 15 seconds after each check.
+Each check has a three-second timeout. One background task checks all
+configured Boumster models without loading them or generating text.
+
+Refresh **Services** to see the latest result. **Checking** means the first
+probe is pending. **Online** means Ollama listed that exact model tag.
+**Offline** means the tag was missing or inventory could not be verified.
+A successful check restores the matching offers automatically. The check
+cannot guarantee GPU capacity or completion of an individual answer.
+
+While a model is unavailable, Clear402 omits it from the metered catalogues,
+active offer counts and rates. A new request for its route receives HTTP 502
+with `provider_unavailable`. The gateway stays healthy. Saved receipts can
+still be replayed and verified cancellation remains available. If a client
+already submitted payment, use its existing recovery or cancellation flow
+before reusing the funds.
+
+An outage can occur between probes. Monitored connections have three seconds
+to connect. The existing 180-second total inference timeout still applies
+to a connected request. To restore static discovery, set
+`CLEAR402_BOUMSTER_MONITOR=0` and recreate the gateway container.
+
 ### Boumster Qwen3 8B coding
 
 Use the private `CLEAR402_BOUMSTER_OLLAMA_URL` backend with `qwen3:8b` installed and an 8,192-token context. Add this entry under `metered` in the rate sheet. The source supplies the existing Inference Credit payment identity. The request goes to Ollama.

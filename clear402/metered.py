@@ -14,6 +14,7 @@ from dataclasses import dataclass, replace
 from aiohttp import ClientConnectionError, web
 
 from . import change, coding, completions, continuation, conversation, hosted
+from .availability import TIMEOUT, Boumster
 from .routes import Policy
 from .settlement import fingerprint
 
@@ -499,6 +500,13 @@ class Pilot:
     boumster: bool = False
     mistral_chat: bool = False
     cached_input_rate: int | None = None
+    monitor: Boumster | None = None
+
+    @property
+    def available(self):
+        return not self.paused and (
+            self.monitor is None or self.monitor.status(self.model) == "Online"
+        )
 
     @property
     def dedicated_coding(self):
@@ -703,6 +711,8 @@ class Pilot:
                 return error(
                     400, "unsupported_coding" if structured else "metered_paused"
                 )
+            if not self.available:
+                return error(502, "provider_unavailable")
             try:
                 terms = self.terms(
                     messages, cap, int(time.time()) + 300, passthrough=passthrough
@@ -761,6 +771,9 @@ class Pilot:
                                 if structured
                                 else "metered_paused",
                             )
+                        # Saved purchases bypass availability and replay their original receipt.
+                        if not self.available:
+                            return error(502, "provider_unavailable")
                         failure = await self.prepare(
                             db,
                             purchase,
@@ -786,7 +799,11 @@ class Pilot:
                 # mutate the canonical request used for payment and replay.
                 payload = dict(payload, reasoning_effort="none")
             return await coding.generate(
-                self.model, payload, limit, ollama_base=self.ollama_base
+                self.model,
+                payload,
+                limit,
+                ollama_base=self.ollama_base,
+                **({"connect_timeout": TIMEOUT} if self.monitor else {}),
             )
         if self.route == CODING_ROUTE:
             return await coding.generate(
@@ -861,6 +878,8 @@ class Pilot:
             return failure
         if not await change.eligible(self.policy):
             return error(503, "mint_unavailable")
+        if not self.available:  # A probe may have failed during proof validation.
+            return error(502, "provider_unavailable")
         if self.structured:
             body = None
             limit = terms["max_tokens"]

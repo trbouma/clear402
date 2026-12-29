@@ -130,14 +130,46 @@ def register(
         if briefing.wire:
             info["links"]["gdelt"] = "/briefings/gdelt"
 
+    monitored = {m.route: m for m in meters if m.monitor and not m.paused}
+
+    def snapshot():
+        # Keep volatile status out of signed terms and recovery identities.
+        status = {route: m.monitor.status(m.model) for route, m in monitored.items()}
+        if all(state == "Online" for state in status.values()):
+            return info, offers, status
+        active = offers.copy()
+        available = services.copy()
+        for name in ("metered", "metered-coding"):
+            if name not in offers:
+                continue
+            rows = [
+                row
+                for row in offers[name]
+                if status.get(row["route_id"], "Online") == "Online"
+            ]
+            if rows:
+                active[name] = rows
+                available[name] = dict(services[name], offers=len(rows))
+            else:
+                del active[name], available[name]
+        return dict(info, services=available), active, status
+
     async def directory(request):
-        return web.json_response(info)
+        return web.json_response(snapshot()[0])
 
     template = Template(Path(__file__).with_name("services.html").read_text())
 
     async def page(request):
+        current, active, status = snapshot()
+        unavailable = [
+            (monitored[route].model, state)
+            for route, state in status.items()
+            if state != "Online"
+        ]
         return web.Response(
-            text=render(template, info, offers, credits, preview, stub),
+            text=render(
+                template, current, active, credits, preview, stub, status, unavailable
+            ),
             content_type="text/html",
             headers={
                 "Content-Security-Policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
@@ -208,7 +240,7 @@ def price_label(row):
     return f"<b>Credits per million tokens</b><small>{rates}</small>"
 
 
-def offer_row(name, row, names, simulated):
+def offer_row(name, row, names, simulated, status):
     asset = escape(row.get("friendly_name") or names.get(identity(row)) or row["unit"])
     model = row["model"]
     route = row.get("route_id", "")
@@ -220,7 +252,7 @@ def offer_row(name, row, names, simulated):
     elif metered.BOUMSTER_MODELS.get(route) == model:
         provider = "Boumster · Ollama"
     coding = row.get("coding") or {}
-    tags = []
+    tags = [status[route]] if route in status else []
     if coding.get("tools"):
         tags.append("Tool calls")
     elif name in ("metered", "fixed") and not simulated:
@@ -250,7 +282,7 @@ def offer_row(name, row, names, simulated):
     )
 
 
-def render(template, info, offers, credits, preview, stub):
+def render(template, info, offers, credits, preview, stub, status, unavailable):
     services = info["services"]
     names = {
         identity(r): r["friendly_name"] for r in info["routes"] if r["friendly_name"]
@@ -264,7 +296,9 @@ def render(template, info, offers, credits, preview, stub):
         service = services[name]
         title = TITLES[name]
         jumps.append(f'<a href="#{name}">{title} <span>{len(rows)}</span></a>')
-        cells = "".join(offer_row(name, row, names, preview or stub) for row in rows)
+        cells = "".join(
+            offer_row(name, row, names, preview or stub, status) for row in rows
+        )
         if name.startswith("metered"):
             description += " Charges round up to whole credits per call. Your budget and context can reduce the output limit."
         sections.append(
@@ -329,7 +363,19 @@ def render(template, info, offers, credits, preview, stub):
             else "Compare active offers, model capabilities and accepted credits. Browsing is free."
         )
     )
+    notice = ""
+    if unavailable:
+        models = "".join(
+            f'<div><b>{escape(model)}</b> <span class="badge">{state}</span></div>'
+            for model, state in unavailable
+        )
+        notice = (
+            '<aside role="status"><strong>Boumster · Ollama</strong>'
+            f"{models}<p>New requests for these models are unavailable. "
+            "Refresh the page to check again. Saved payments can still be recovered.</p></aside>"
+        )
     return template.substitute(
+        notice=notice,
         note=note,
         jumps="".join(jumps),
         links=links,
