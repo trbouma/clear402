@@ -291,6 +291,27 @@ three whole credits after rounding.
    disconnect does not undo a settled purchase. Keep proofs, change,
    credentials and internal receipts out of the completion.
 
+### Qwen3 8B session context
+
+A fresh Goose Desktop conversation can include more text in its tool
+definitions than in the user’s message. For session requests to
+`qwen3:8b`, Clear402 approximates the prompt Ollama will build, including
+system instructions, tool schemas, prior calls and results, and the
+non-thinking assistant prefix. It counts this text locally with the
+[bundled Qwen3 tokenizer](../clear402/qwen3_data/README.md). It sends
+the original messages and tools to Ollama, never the sizing template.
+
+For example, one previously rejected 18,183-byte request with 17 tools
+measured 4,029 tokens in an offline replay. Adding the 256-token margin
+leaves 3,907 tokens in the 8,192-token window. The answer still has a
+2,048-token ceiling and must fit the available credits and caller limit.
+The count is an estimate because Ollama can serialize tools differently.
+
+The signed input bound includes the margin. Actual reported usage still
+determines settlement. If sizing fails, the previous conservative byte
+check applies. Native metered clients continue to verify byte-based
+quotes. Recovery uses the original receipt and requires no tokenizer.
+
 ### Concurrent Goose requests
 
 Goose can submit background work while a response is settling. Each

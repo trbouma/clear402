@@ -11,7 +11,7 @@ from contextlib import closing, contextmanager
 
 from aiohttp import web
 
-from . import change, coding, funding, metered
+from . import change, coding, funding, metered, qwen3
 from .completions import error
 from .funding import Failure, digest, require
 from .sessions import describe
@@ -169,7 +169,7 @@ class SessionInference:
         require(saved["binding"] == binding, 409, "request_already_bound")
         return saved["answer"]
 
-    def reserve(self, job, data, key, binding):
+    def reserve(self, job, data, key, binding, session_tokens=None):
         meter = self.meters[data["model"]]
         require(meter.available, 503, "provider_unavailable")
         require(job["token"], 402, "insufficient_credits")
@@ -186,14 +186,20 @@ class SessionInference:
             )
             data = dict(data)
             data[field] = min(data.get(field, meter.limit), meter.limit)
-            bound = meter.overhead + len(
-                coding.canonical(data, max_chars=coding.EXTENDED_CHARS).encode()
+            bound = meter.overhead + (
+                session_tokens
+                if session_tokens is not None
+                else len(
+                    coding.canonical(data, max_chars=coding.EXTENDED_CHARS).encode()
+                )
             )
             room = metered.BOUMSTER_LARGE_CONTEXT - bound
             require(room > 0, 400, "context_length_exceeded")
             data[field] = min(room, data[field])
         try:
-            terms = meter.terms(data, cap, int(time.time()) + 300)
+            terms = meter.terms(
+                data, cap, int(time.time()) + 300, session_tokens=session_tokens
+            )
         except ValueError:
             raise Failure(402, "insufficient_credits") from None
         retry = secrets.token_hex(32)
@@ -238,7 +244,7 @@ class SessionInference:
             else:
                 self.store.save(db, current)
 
-    async def settle(self, job, data):
+    async def settle(self, job, data, session_tokens=None):
         # Only the caller that persisted a fresh reservation may generate.
         # Recovery can finish an existing receipt but never buy another answer.
         saved = job["purchase"]
@@ -275,7 +281,12 @@ class SessionInference:
                     return None
                 else:
                     failure = await meter.prepare(
-                        db, purchase, data, saved["cap"], self.check_notes
+                        db,
+                        purchase,
+                        data,
+                        saved["cap"],
+                        self.check_notes,
+                        session_tokens=session_tokens,
                     )
                     if failure is not None:
                         if (
@@ -360,6 +371,11 @@ class SessionInference:
                 del self.turns[spend]
 
     async def purchase(self, spend, data, key, binding):
+        # Keep tokenizer initialization and encoding off the event loop and
+        # outside database transactions. Replay and recovery use saved receipts.
+        session_tokens = None
+        if self.meters[data["model"]].route == metered.BOUMSTER_CODING:
+            session_tokens = await asyncio.to_thread(qwen3.estimate, data)
         with self.exclusive("spend", spend) as creation:
             with self.store.transaction() as db:
                 job = self.store.load(db, "creation", creation)
@@ -376,9 +392,11 @@ class SessionInference:
                         "purchase_pending",
                     )
                 else:
-                    job["purchase"], data = self.reserve(job, data, key, binding)
+                    job["purchase"], data = self.reserve(
+                        job, data, key, binding, session_tokens
+                    )
                     self.store.save(db, job)
-            result = await self.settle(job, None if pending else data)
+            result = await self.settle(job, None if pending else data, session_tokens)
             require(result is not None, 409, "purchase_not_charged")
             return result
 

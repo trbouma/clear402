@@ -163,6 +163,17 @@ doesn’t need your OpenRouter credentials or access to your wallet.
 Closing stops new purchases. A call already underway can still finish
 and spend credits before Clear402 returns the remaining balance.
 
+## Why can a short prompt fill the context window?
+
+Goose also sends instructions and descriptions of its tools. In one
+clock-building request, Goose included 17 tools. Clear402 previously
+counted all 18,183 bytes as tokens. The local Qwen3 tokenizer estimated
+4,029 tokens for the same request, leaving room for the full 2,048-token
+answer on Boumster. This was an offline check of the request size.
+
+If a conversation still exceeds the model’s limit, try a fresh Goose conversation
+or disable tools you don’t need. The same Session API Key still works.
+
 ## What if Goose sends several requests at once?
 
 Goose can send background requests while you wait for an answer.

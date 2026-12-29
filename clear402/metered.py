@@ -565,7 +565,7 @@ class Pilot:
             terms["response_model"] = self.response_model
         return dict(terms, rate_version=change.digest(terms))
 
-    def terms(self, messages, cap, expiry, *, passthrough=False):
+    def terms(self, messages, cap, expiry, *, passthrough=False, session_tokens=None):
         offer = self.describe()
         if cap > offer.get("max_charge_limit", offer["max_tender"]):
             raise ValueError("Tender limit exceeded")
@@ -595,7 +595,18 @@ class Pilot:
             if not (self.allow_passthrough and self.dedicated_coding and structured):
                 raise ValueError("Pass-through unavailable")
             return dict(terms, metering_mode=PASS, max_tokens=limit)
-        if structured:
+        # Native coding clients reproduce the original byte-based quote.
+        # Only the session adapter supplies a locally counted prompt.
+        if session_tokens is not None:
+            if (
+                self.route != BOUMSTER_CODING
+                or not structured
+                or type(session_tokens) is not int
+                or session_tokens <= 0
+            ):
+                raise ValueError("Invalid session token count")
+            bound = self.overhead + session_tokens
+        elif structured:
             bound = self.overhead + len(
                 coding.canonical(
                     messages,
@@ -820,7 +831,15 @@ class Pilot:
         return await hosted.metered_chat(self.model, messages, limit)
 
     async def prepare(
-        self, db, purchase, messages, cap, check_notes, *, passthrough=False
+        self,
+        db,
+        purchase,
+        messages,
+        cap,
+        check_notes,
+        *,
+        passthrough=False,
+        session_tokens=None,
     ):
         """Only the first attempt may dispatch. Save the outcome before settlement."""
         retry, op, payment = purchase.retry, purchase.operation, purchase.payment
@@ -845,7 +864,13 @@ class Pilot:
             return error(409, "payment_already_bound")
         expiry = int(quote.split(".")[0])
         try:
-            terms = self.terms(messages, cap, expiry, passthrough=passthrough)
+            terms = self.terms(
+                messages,
+                cap,
+                expiry,
+                passthrough=passthrough,
+                session_tokens=session_tokens,
+            )
             if (
                 self.boumster
                 and not self.structured

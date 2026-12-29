@@ -450,7 +450,7 @@ async def test_local_context_and_spending_limits(setup, case, monkeypatch):
             return dict(
                 LOCAL_TEXT,
                 max_completion_tokens=16384,
-                messages=[{"role": "user", "content": "x" * n}],
+                messages=[{"role": "user", "content": "7" * n}],
             )
 
         assert (await c.post(CHAT, json=prompt(8200), headers=SPEND)).status == 400
