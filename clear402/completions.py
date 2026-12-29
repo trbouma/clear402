@@ -18,7 +18,7 @@ def error(status, message, code, **headers):
     )
 
 
-def parse_chat(data, history_turns):
+def parse_chat(data, history_turns, *, question_limit=500):
     if not isinstance(data, dict) or set(data) - {"model", "messages", "stream", "n"}:
         raise ValueError("Supported fields: model, messages, stream=false and n=1.")
     if (
@@ -49,8 +49,8 @@ def parse_chat(data, history_turns):
                 "Alternate plain text user and assistant messages, starting with user."
             )
     message = messages[-1]["content"].strip()
-    if not 1 <= len(message) <= 500:
-        raise ValueError("Enter a message of up to 500 characters.")
+    if not 1 <= len(message) <= question_limit:
+        raise ValueError(f"Enter a message of up to {question_limit} characters.")
     try:
         message.encode("utf-8")
         history = conversation.validate_history(
@@ -62,6 +62,7 @@ def parse_chat(data, history_turns):
                 for i in range(0, len(messages) - 1, 2)
             ],
             history_turns,
+            question_limit=question_limit,
         )
     except ValueError:
         raise ValueError(

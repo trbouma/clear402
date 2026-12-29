@@ -20,7 +20,7 @@ Use `Content-Type: application/json`. Select an [offer](models.md) with `?route=
 | `stream` | boolean, optional | Only `false`. |
 | `n` | integer, optional | Only `1`. |
 
-Include prior turns in each request. The default is four previous exchanges with up to 6,000 characters of history in total. Check `/api/terms` for the configured limits. Each question must contain 1–500 characters. Keep the JSON body below 96 KiB.
+Include prior turns in each request. The default is four previous exchanges with up to 6,000 characters of history in total. Check `/api/terms` for the configured limits. Each question must contain 1–500 characters. Metered Mistral Small and Boumster chat allow up to 2,304 characters per question, including prior questions. The 6,000-character history limit and model context limits still apply. Keep the JSON body below 96 KiB.
 
 ## Metered inference
 

@@ -646,7 +646,11 @@ class Pilot:
                     raise ValueError
                 messages = json.loads(canonical)
             else:
-                model, message, history = completions.parse_chat(data, history_turns)
+                model, message, history = completions.parse_chat(
+                    data,
+                    history_turns,
+                    question_limit=2304 if self.mistral_chat or self.boumster else 500,
+                )
                 messages = conversation.messages(message, history)
             if model != self.model or type(cap) is not int or not 1 <= cap <= 2**53 - 1:
                 raise ValueError

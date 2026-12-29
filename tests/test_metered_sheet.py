@@ -738,3 +738,28 @@ async def test_boumster_requires_matching_private_profile(setup, monkeypatch):
     ):
         with pytest.raises(ValueError):
             start([dict(row, **bad)], {**routes, SOURCE: MODEL})
+
+
+async def test_extended_chat_prompt_and_history_limits(setup, monkeypatch):
+    start, w, _ = setup
+    monkeypatch.setenv("CLEAR402_BOUMSTER_OLLAMA_URL", "http://boumster:11434")
+    local = boumster_row("7b")
+    async with start([MISTRAL_ROW, local], {MISTRAL: hosted.MISTRAL_SMALL}) as c:
+        for row, length in [(MISTRAL_ROW, 2304), (local, 1122)]:
+            path = PATH + row["route_id"]
+            messages = [{"role": "user", "content": "x" * length}]
+            body = {"model": row["model"], "messages": messages, "max_charge": 512}
+            assert (await c.post(path, json=body)).status == 402
+            messages.extend(
+                [
+                    {"role": "assistant", "content": "OK"},
+                    {"role": "user", "content": "Explain."},
+                ]
+            )
+            assert (await c.post(path, json=body)).status == 402
+            messages[0]["content"] = "x" * 2305
+            assert (await c.post(path, json=body)).status == 400
+            assert (
+                await c.post(path, json=dict(body, messages=messages[:1]))
+            ).status == 400
+    w.accept_clear_payment_with_change.assert_not_awaited()

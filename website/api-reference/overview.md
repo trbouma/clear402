@@ -308,7 +308,7 @@ print("1 Inference Credit copied to the clipboard.")
 
 ## Limits and SDKs
 
-One request buys one answer. The last question can contain up to 500 characters. The gateway advertises [history and payment limits](models.md#route-terms) per offer. Network rate limits depend on the deployment.
+One request buys one answer. The last question can contain up to 500 characters. Metered Mistral Small and Boumster chat allow up to 2,304 characters per question, including prior questions. The 6,000-character history limit and model context limits still apply. The gateway advertises [history and payment limits](models.md#route-terms) per offer. Network rate limits depend on the deployment.
 
 - **[OpenAI Python client](chat-completions.md#exact-clear-payment)** — pay for one answer with an exact-value Clear token.
 - **[Clear402 Python Agent SDK](https://github.com/trbouma/clear402/blob/main/sdk/README.md)** — manage a funded budget, payment checks, encrypted recovery and change.

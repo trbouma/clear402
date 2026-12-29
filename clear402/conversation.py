@@ -5,7 +5,7 @@ MAX_TURNS = 8
 MAX_CHARS = 6000
 
 
-def validate_history(history, limit):
+def validate_history(history, limit, *, question_limit=500):
     if not isinstance(history, list) or len(history) > limit:
         raise ValueError("Invalid conversation length")
     pairs = []
@@ -19,7 +19,7 @@ def validate_history(history, limit):
                 raise ValueError("Empty conversation text")
             text.encode("utf-8")
             remaining -= len(text)
-        if len(question) > 500 or remaining < 0:
+        if len(question) > question_limit or remaining < 0:
             raise ValueError("Conversation too long")
         # Canonical key order keeps retry digests stable across JSON clients.
         pairs.append({"question": question, "answer": answer})
