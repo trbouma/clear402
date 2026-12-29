@@ -26,7 +26,9 @@ BOUMSTER_MODELS = {
     for size in ("3b", "7b")
 }
 BOUMSTER_CODING = "metered-boumster-qwen3-8b-coding"
+BOUMSTER_SECONDARY = "metered-boumster-qwen3-8b-secondary"
 BOUMSTER_MODELS[BOUMSTER_CODING] = "qwen3:8b"
+BOUMSTER_MODELS[BOUMSTER_SECONDARY] = BOUMSTER_MODELS[BOUMSTER_CODING]
 # Output limit selects a tested profile. Preserve the original signed offer.
 BOUMSTER_CODING_TIMEOUTS = {2048: coding.CODING_TIMEOUT_SECONDS, 4096: 480}
 BOUMSTER_CONTEXT = 2048
@@ -365,13 +367,18 @@ def configure(
                 "Expected cached input rate between zero and the input rate"
             )
         if boumster:
-            local_coding = route == BOUMSTER_CODING
+            local_coding = route in (BOUMSTER_CODING, BOUMSTER_SECONDARY)
+            # Secondary sessions borrow only the configured Clear identity and journal.
+            primary = (
+                not secondary
+                and source == "inference-mistral"
+                and model == hosted.MISTRAL_SMALL
+            )
             if (
                 local_model != BOUMSTER_MODELS[route]
-                or source != "inference-mistral"
-                or model != hosted.MISTRAL_SMALL
+                or extra_session != (route == BOUMSTER_SECONDARY)
+                or (not extra_session and not primary)
                 or row["operation"] != ("coding" if local_coding else "chat")
-                or (p.mint, p.unit, p.keyset) != (MINT, UNIT, KEYSET)
                 or cached_rate is None
                 or row["prompt_overhead"] != 256
                 or "response_model" in row
@@ -383,7 +390,7 @@ def configure(
                 or row["output_per_million"] != 500_000
                 or type(row["output_limit"]) is not int
                 or row["output_limit"] not in BOUMSTER_CODING_TIMEOUTS
-                or row.get("max_tender") != MAX_INFERENCE_TENDER
+                or (not extra_session and row.get("max_tender") != MAX_INFERENCE_TENDER)
             ):
                 raise ValueError("Invalid Boumster Qwen3 coding profile")
             model = local_model
@@ -466,7 +473,7 @@ def configure(
                 "max_tender",
                 tender,
                 MAX_INFERENCE_TENDER
-                if (qwen and not extra_session) or mistral_chat or boumster or google
+                if ((qwen or boumster) and not extra_session) or mistral_chat or google
                 else min(changes[p].limit, 10_000),
             ),
         ]:
@@ -645,7 +652,7 @@ class Pilot:
         # Only the session adapter supplies a locally counted prompt.
         if session_tokens is not None:
             if (
-                self.route != BOUMSTER_CODING
+                not self.boumster
                 or not structured
                 or type(session_tokens) is not int
                 or session_tokens <= 0
@@ -864,7 +871,7 @@ class Pilot:
                 ollama_base=self.ollama_base,
                 **(
                     {"total_timeout": BOUMSTER_CODING_TIMEOUTS[self.limit]}
-                    if self.route == BOUMSTER_CODING
+                    if self.boumster and self.structured
                     else {}
                 ),
                 **({"connect_timeout": TIMEOUT} if self.monitor else {}),

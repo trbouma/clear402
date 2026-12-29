@@ -487,6 +487,7 @@ async def test_documented_output_only_mistral_profile(tmp_path, monkeypatch, set
 
     source = (Path(__file__).resolve().parents[1] / "rates.example.yaml").read_text()
     base, _, profile = source.split("# metered:\n")
+    profile = profile.split("\n\n", 1)[0] + "\n"
     base = base.replace("    prices: {brazil: 1}", "").replace(
         "    # prices: {brazil:", "    prices: {brazil:"
     )

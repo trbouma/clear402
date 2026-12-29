@@ -138,3 +138,17 @@ credits:
 #     prompt_overhead: 256
 #     output_limit: 16384
 #     max_tender: 1000
+
+# Optional Boumster Qwen3 8B offer using the same ImagineIF funding settings.
+#   - source: "default:cmu-00edb0f368474cc2"
+#     route_id: metered-boumster-qwen3-8b-secondary
+#     backend: boumster
+#     model: qwen3:8b
+#     operation: coding
+#     session: true
+#     input_per_million: 0
+#     cached_input_per_million: 0
+#     output_per_million: 500000
+#     prompt_overhead: 256
+#     output_limit: 4096
+#     max_tender: 1000

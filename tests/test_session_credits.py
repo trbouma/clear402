@@ -239,3 +239,35 @@ async def test_decline_ambiguous_or_unpinned_routes(multi, setup):
     multi.extra = multi.extra[1:]
     with pytest.raises(ValueError, match="matching funded"):
         start(setup, multi, [SECOND_ROW])
+
+
+async def test_secondary_boumster_key_only_sees_local_model(multi, setup, monkeypatch):
+    monkeypatch.setenv("CLEAR402_BOUMSTER_OLLAMA_URL", "http://localhost:11434")
+    local = dict(pilot.discovery.LOCAL, output_limit=4096)
+    row = dict(
+        local,
+        source="other",
+        route_id=metered.BOUMSTER_SECONDARY,
+        session=True,
+        max_tender=100,
+    )
+    multi.exchange_credit = OTHER
+    gen = AsyncMock(return_value=dict(pilot.output(), model=pilot.LOCAL))
+    monkeypatch.setattr(metered.Pilot, "generate", gen)
+    change = pilot.change(75, 3)
+    change.mint = OTHER.mint
+    change.unit, change.keyset = OTHER.unit, OTHER.keyset
+    change.change_token = mint.token(72, "change", credit=OTHER)
+    setup[1].accept_clear_payment_with_change.return_value = change
+    async with start(setup, multi, [local, row]) as c:
+        await create(c, OTHER)
+        (model,) = (await (await c.get("/v1/models", headers=SPEND)).json())["data"]
+        (offer,) = model["clear402"]
+        assert model["id"] == pilot.LOCAL
+        assert offer["route_id"] == row["route_id"] and offer["unit"] == OTHER.unit
+        assert offer["output_per_million"] == 500000
+        assert (await c.post(pilot.CHAT, headers=SPEND, json=pilot.TEXT)).status == 400
+        gen.assert_not_awaited()
+        r = await c.post(pilot.CHAT, headers=pilot.KEY, json=pilot.LOCAL_TEXT)
+        assert r.status == 200, await r.text()
+        assert await pilot.balance(c) == (72, 0)
