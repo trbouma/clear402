@@ -24,6 +24,12 @@ title: Clear402
 See how a neocloud could pre-sell 10,000 credits to one manufacturer
 without provisioning API keys for 1,000 devices.
 
+## 031 · Token Estimation and Context Management
+
+[Why did a short request to build a clock look too large?](milestone-031.md)
+Goose sent 17 tool descriptions along with the conversation. See how
+Clear402 found room for a reply and why the call cost only 55 credits.
+
 ## 030 · The Economics of Successful Task Completion
 
 [Which AI built the best timer for the credits?](milestone-030.md)
