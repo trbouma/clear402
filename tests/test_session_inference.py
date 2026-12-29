@@ -139,7 +139,6 @@ async def test_recover_after_restart(setup, case, monkeypatch):
         await fund(c)
         assert (await c.post(CHAT, json=TEXT, headers=KEY)).status == 503
         assert await balance(c) == (0, 75)
-        assert (await c.post(CLOSE, headers=OWNER)).status == 409
         assert (await c.post(CHAT, json=TEXT, headers=SPEND)).status == 409
         assert (await c.post(RECOVER, headers=SPEND)).status == 403
     async with start(setup, case, dict(ROW, paused=True)) as c:
@@ -170,11 +169,13 @@ async def test_concurrent_and_failed_generation(setup, case, monkeypatch):
             assert await balance(c) == (0, 75)
             assert (await c.post(CHAT, json=TEXT, headers=KEY)).status == 409
             assert (await c.post(RECOVER, headers=OWNER)).status == 409
-            assert (await c.post(CLOSE, headers=OWNER)).status == 409
+            assert (await c.post(CLOSE, headers=OWNER)).status == 202
         finally:
             release.set()
         assert (await first).status == 502
-        assert await balance(c) == (75, 0)
+        assert await balance(c) == (0, 0)
+        refund = await (await c.post(CLOSE, headers=OWNER)).json()
+        assert refund["refund"] == 75 and refund["token"] == mint.token(75, "fresh")
         assert not setup[1].method_calls
 
 
@@ -191,8 +192,9 @@ async def test_exact_depletion(setup, case, monkeypatch):
         assert await balance(c) == (0, 0)
         assert (await c.post(CHAT, json=TEXT, headers=KEY)).status == 200
         assert (await c.post(CHAT, json=TEXT, headers=SPEND)).status == 402
-        for _ in range(2):
-            refund = await (await c.post(CLOSE, headers=OWNER)).json()
+        for fmt in ("bech32m", "cashuB"):
+            headers = {**OWNER, "X-Clear-Token-Format": fmt}
+            refund = await (await c.post(CLOSE, headers=headers)).json()
             assert refund["refund"] == 0 and "token" not in refund
         gen.assert_awaited_once()
 

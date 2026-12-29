@@ -73,6 +73,8 @@ async def token_format(request, handler):
     # Only convert known outbound token fields. Never traverse model output.
     try:
         result = json.loads(response.body)
+        if path == "/v1/session/close" and result.get("refund") == 0:
+            return response
         if path in FUNDING:
             legs = (
                 [result] if "token" in result else [result["payment"], result["change"]]

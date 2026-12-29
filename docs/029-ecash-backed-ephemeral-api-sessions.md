@@ -1,6 +1,6 @@
 # 029 — Ecash-Backed Ephemeral API Sessions
 
-**Phase 3 · Private Qwen3 Coder session inference, disabled by default. Tested with synthetic funds.**
+**Phase 4 · Session closure and recovery. Private pilot, disabled by default. Tested with synthetic funds.**
 
 [Visitor overview](../website/milestone-029.md) · [Credit Keys](025-credit-keys-and-prepaid-intelligence.md) · [Funding Gateway](016-clear402-funding-gateway.md) · [Model discovery](026-automatic-model-and-rate-discovery.md) · [Self-hosted inference](027-self-hosted-prepaid-intelligence.md)
 
@@ -161,7 +161,7 @@ In our test Goose sent no such key and made a background request. One
 user turn can therefore involve several charges. Check the balance before
 repeating an interrupted turn.
 
-While payment is unresolved, new spending and closure are blocked. Send
+While payment is unresolved, new spending is blocked. To reconcile a purchase without requesting closure, send
 an empty `POST /v1/session/recover` with `Authorization: Bearer rk-…`.
 This returns balance metadata only. It can finish a saved purchase at
 its original price without rerunning inference. If there is no receipt,
@@ -181,6 +181,52 @@ The regular suite separately exercises a local OpenRouter stand-in,
 exact payment, concurrent requests, replay and restart recovery.
 No live provider, mint or real funds were used.
 
+## Phase 4 closure and recovery
+
+Use the Recovery Key outside Goose. Closing is irreversible. Send an empty
+`POST /v1/session/close` with `Authorization: Bearer rk-…`. The spending
+key cannot close or recover a session. Only the close response can contain
+a refund.
+
+| Situation | Close response | What the funder should do |
+| --- | --- | --- |
+| Deposit still pending | HTTP 409, `deposit_pending` | Recover the original deposit using its saved creation request first. |
+| Active and idle | HTTP 200, `closed` | Save the returned Credit Key. A zero refund has no token. |
+| Purchase reserved | HTTP 202, `closing` | Spending has stopped. Wait for the reserved call to finish, then repeat close. |
+| Already closed | HTTP 200, `closed` | Retrieve the same refund again if the first response was lost. |
+
+The first authorized close during a purchase commits `closing` before
+responding. The Session API Key immediately loses access to discovery,
+balance, inference and answer replay. A queued turn cannot spend the
+change. The reserved call may still finish and incur a charge.
+`GET /v1/session/balance` with the Recovery Key shows the reserved
+amount and zero available credits while closing.
+
+Settlement records the final proofs and closes the session in one
+transaction in the encrypted session journal. If interrupted, send an
+empty `POST /v1/session/recover` with the Recovery Key. A busy purchase
+can return HTTP 409. Wait before retrying. For an uncertain payment,
+keep the journal intact and reconcile the original operation. Recovery
+never generates another answer. It returns metadata only. When the state
+is `closed`, repeat `POST /v1/session/close` to collect the refund.
+A normal recovery without a close request leaves spending enabled.
+
+The sealed session retains the refund for replay across restarts. The
+default cashuB and optional `X-Clear-Token-Format: bech32m` responses
+encode the same proofs. After redemption, another copy carries no new
+value. Keep the Recovery Key private even after closing.
+
+### Offline verification
+
+The regression suite covers a queued turn, close during settlement,
+provider failure, interrupted payment recovery with the offer paused,
+zero change, and concurrent refund retrieval after restart.
+Run `CLEAR402_TEST_OAKGATE=/absolute/path/to/oakgate python -m pytest -q tests/oakgate_session_smoke.py`
+with a trusted OakGate checkout and its test environment. With a mock
+wallet and mint, OakGate's scan handler accepted the 70-credit Bech32m
+refund once and identified the cashuB replay as spent. This check uses
+no live funds.
+
 ## Target interface
 
 These paths describe a candidate contract. The management operations run
@@ -191,7 +237,7 @@ outside the agent harness.
 | `POST /v1/session/create` | Funder supplies one Credit Key and a stable creation request ID. Establish recovery authority before swapping the deposit. Register the client-generated spending key hash and return the session ID, confirmed credit identity and value. |
 | `GET /v1/session/balance` | Either session credential returns the state, unit, available value and any reserved value. Never return proofs here. |
 | `POST /v1/session/recover` | Recovery Key reconciles a pending purchase without buying another answer. |
-| `POST /v1/session/close` | Recovery Key closes an idle session and returns any remaining value as a Credit Key. Recover pending operations first. |
+| `POST /v1/session/close` | Recovery Key freezes spending and returns the remainder once any reserved payment is resolved. |
 | `GET /v1/models` | With a Session API Key, list compatible active offers for the session. Preserve public discovery for existing clients. |
 | `POST /v1/chat/completions` | With a Session API Key, select an eligible offer, reserve funds and return an ordinary completion. Keep change inside the session. |
 

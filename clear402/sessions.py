@@ -19,7 +19,7 @@ def describe(job):
     # Pending inputs are unverified. A closed result is only a replayable refund.
     available = (
         f.inspect(job["token"], f.CREDIT)[0]
-        if job["state"] == "active" and job["token"]
+        if job["state"] in ("active", "closing") and job["token"]
         else 0
     )
     return {
@@ -178,33 +178,45 @@ class Sessions:
         finally:
             self.busy.remove(creation)
 
+    def finalize(self, db, job):
+        """Retain the refund in the sealed session and release its proofs once."""
+        f.verified(job["state"] in ("active", "closing") and "purchase" not in job)
+        if job["token"]:
+            _, notes = f.inspect(job["token"], f.CREDIT)
+            for note in notes:
+                deleted = db.execute(
+                    "DELETE FROM session_proofs WHERE fingerprint=? AND creation=?",
+                    (fingerprint(f.CREDIT.mint, note), job["creation"]),
+                )
+                f.verified(deleted.rowcount == 1)
+        job["state"] = "closed"
+        self.save(db, job)
+
     def lookup(self, role, key, close):
+        require(not close or role == "recovery", 403, "recovery_required")
         with self.transaction() as db:
             job = self.load(db, role, key)
             require(
-                job and (role == "recovery" or job["state"] != "closed"),
+                job and (role == "recovery" or job["state"] in ("pending", "active")),
                 401,
                 "invalid_key",
             )
             if not close:
                 return describe(job)
-            require(job["state"] in ("active", "closed"), 409, "deposit_pending")
-            require("purchase" not in job, 409, "purchase_pending")
+            require(job["state"] != "pending", 409, "deposit_pending")
+            if "purchase" in job:
+                # Commit the spending freeze before returning. Settlement may
+                # already hold the inference lock, so never wait on it here.
+                if job["state"] == "active":
+                    job["state"] = "closing"
+                    self.save(db, job)
+                f.verified(job["state"] == "closing")
+                return describe(job)
+            if job["state"] != "closed":
+                self.finalize(db, job)
             if not job["token"]:
-                job["state"] = "closed"
-                self.save(db, job)
                 return {**describe(job), "refund": 0}
-            amount, notes = f.inspect(job["token"], f.CREDIT)
-            if job["state"] == "active":
-                # Release only the returned proofs. Keep spent deposit tombstones.
-                for note in notes:
-                    deleted = db.execute(
-                        "DELETE FROM session_proofs WHERE fingerprint=? AND creation=?",
-                        (fingerprint(f.CREDIT.mint, note), job["creation"]),
-                    )
-                    f.verified(deleted.rowcount == 1)
-                job["state"] = "closed"
-                self.save(db, job)
+            amount, _ = f.inspect(job["token"], f.CREDIT)
             return {**describe(job), "refund": amount, "token": job["token"]}
 
     @staticmethod
@@ -294,7 +306,11 @@ class Sessions:
             return web.json_response({"error": "retry_later"}, status=429)
         self.active += 1
         try:
-            return web.json_response(await self.dispatch(request))
+            result = await self.dispatch(request)
+            waiting = (
+                request.path == "/v1/session/close" and result["state"] == "closing"
+            )
+            return web.json_response(result, status=202 if waiting else 200)
         except Failure as exc:
             return web.json_response({"error": exc.code}, status=exc.status)
         except Exception:  # noqa: BLE001 - never expose upstream or storage details

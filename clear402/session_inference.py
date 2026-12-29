@@ -125,7 +125,8 @@ class SessionInference:
         # SQLite write transaction. Crash releases the lock, not the reservation.
         with closing(sqlite3.connect(self.store.gateway.db)) as db:
             job = self.store.load(db, role, key)
-        require(job and job["state"] == "active", 401, "invalid_api_key")
+        allowed = ("active", "closing", "closed") if role == "recovery" else ("active",)
+        require(job and job["state"] in allowed, 401, "invalid_api_key")
         with open(self.store.gateway.db + "." + job["id"] + ".lock", "ab") as handle:
             try:
                 fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -169,7 +170,8 @@ class SessionInference:
     def update(self, job, answer=None, token=None):
         with self.store.transaction() as db:
             current = self.store.load(db, "creation", job["creation"])
-            funding.verified(current == job)
+            # The only allowed concurrent mutation is the funder's close.
+            funding.verified(current == job or current == dict(job, state="closing"))
             saved = current.pop("purchase")
             if answer is not None:
                 if token:
@@ -190,7 +192,10 @@ class SessionInference:
                         self.store.gateway.seal(record),
                     ),
                 )
-            self.store.save(db, current)
+            if current["state"] == "closing":
+                self.store.finalize(db, current)
+            else:
+                self.store.save(db, current)
 
     async def settle(self, job, data):
         # Only the caller that persisted a fresh reservation may generate.

@@ -43,10 +43,23 @@ Suppose the game is finished after **63,000 credits** of work.
 | The assistant spends | 63,000 |
 | You collect in OakGate | **37,000** |
 
-In this example there are no mint fees. You would close the session
-with your Recovery Key. Once any purchase in progress settles, Clear402
-would return the remaining 37,000 credits as a [Credit Key](milestone-025.md)
-you could accept into OakGate. The assistant’s API key would stop working.
+In this example there are no mint fees. You close the session with
+your Recovery Key. **New spending stops immediately**, including any
+requests waiting in line. A purchase already underway can finish.
+Clear402 then returns the remaining 37,000 credits as a
+[Credit Key](milestone-025.md) you can accept in OakGate.
+
+## What if the connection drops?
+
+Keep your Recovery Key. If a payment was interrupted, you can use it
+to check the balance and settle the outstanding purchase without asking
+the model for another answer. Once the session is closed, you can request
+the same refund again.
+
+We tested this with OakGate’s scan handler and a simulated wallet and
+mint. A session started with 75 credits and spent five. OakGate accepted
+the 70-credit refund in Bech32m format. When we retrieved it again as
+cashuB, OakGate recognized the same credits as already spent.
 
 ## Who do you trust with the funds?
 
