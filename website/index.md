@@ -26,10 +26,10 @@ without provisioning API keys for 1,000 devices.
 
 ## 029 · Ecash-Backed Ephemeral API Sessions
 
-[How did an unmodified Goose client spend a prepaid allowance?](milestone-029.md)
-In a private live test, OakGate funded a session with 100 Inference
-Credits. Two Qwen3 Coder calls through OpenRouter cost seven credits.
-The funder collected **93 credits** back in OakGate.
+[Can you top up an AI assistant without changing its API key?](milestone-029.md)
+In a private live test, OakGate funded and replenished the same session.
+Unmodified Goose spent 19 of 200 Inference Credits on Qwen3 Coder through
+OpenRouter. The funder collected **181 credits** in OakGate.
 
 ## 028 · Prepaid Intelligence: What We’ve Accomplished and What We’ve Learned
 

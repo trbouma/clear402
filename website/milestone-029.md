@@ -1,22 +1,51 @@
 ---
 title: Ecash-Backed Ephemeral API Sessions
-description: OakGate funded an unmodified Goose client with 100 Inference Credits. Two Qwen3 Coder calls cost seven credits and the wallet received 93 back.
+description: Goose kept the same API key through an OakGate top-up. Four Qwen3 Coder calls cost 19 credits. The funder collected 181 credits in OakGate.
 ---
 
 # 029 — Ecash-Backed Ephemeral API Sessions
 
-**We gave Goose 100 Inference Credits. It spent seven and we collected
-the remaining 93 in OakGate.**
+**We topped up Goose’s allowance without changing its API key.**
+
+On 29 December 2026, we used OakGate to give Goose 100 Inference Credits
+and added another 100 after its first answer. Goose spent 19 credits
+across two questions. We collected the remaining **181 credits** in OakGate.
 
 In our [earlier Goose tests](milestone-026.md), we changed the software
-so it could pay with digital cash. On 29 December 2026 we used the
-official Goose 1.64.0 release exactly as shipped. We selected its built-in
-OpenAI connection and gave it a server address, a model name and a
-Session API Key. Clear402 handled the payments.
+so it could pay with digital cash. This time we used the official Goose
+1.64.0 release exactly as shipped. We selected its built-in OpenAI
+connection and gave it a server address, a model name and a Session API
+Key. Clear402 handled the payments.
+
+## Two questions, one Session API Key
+
+We asked Qwen3 Coder through OpenRouter two small questions so we could
+follow each purchase. Each question triggered two paid calls.
+
+| What happened | Available credits |
+| --- | ---: |
+| We scanned the first QR with OakGate | 100 |
+| Goose answered **12 × 13 = 156** for 12 credits | 88 |
+| We scanned a second QR to add 100 credits | 188 |
+| Goose answered **14 × 15 = 210** for 7 credits | 181 |
+| We closed the session and collected 181 credits in OakGate | **0** |
+
+With just the Session API Key, we could check the balance and request
+a top-up. The page showed the original 88 credits as **reserved** while
+we paid. Once Clear Brazil combined the funds, all 188 credits became
+available. Goose used the same key and session for the second question.
+
+The four calls used 2,378 input tokens and 19 output tokens. At this rate
+input was free and each output token cost one credit. We used the
+Recovery Key to close the session. OakGate accepted the refund once,
+and Clear Brazil confirmed redemption of all five notes.
+
+**Availability.** Both trials ran on a private Beelink deployment.
+The public Clear402 service still has sessions disabled.
 
 ## One question, two purchases
 
-We scanned a QR code with OakGate to fund the session. Then we asked
+In an earlier, separate trial we funded a session with 100 credits and asked
 Qwen3 Coder through OpenRouter to multiply **17 × 23**. Goose answered
 **391**. A small question let us follow every credit through the system.
 
@@ -35,9 +64,6 @@ We used the Recovery Key to close the session. The assistant’s key
 immediately stopped working. Asking for the refund again returned the
 same [Credit Key](milestone-025.md). OakGate accepted it once, and Clear
 Brazil confirmed that all five digital notes in the refund were redeemed.
-
-**Availability.** We ran this test on a private Beelink deployment.
-The public Clear402 service still has sessions disabled.
 
 ## How the funding page works
 
@@ -66,12 +92,9 @@ Scan the QR code, check the amount and approve once. Spending pauses
 while the payment settles. If you leave, reopen the same session to
 check the payment before trying again.
 
-For example, adding 100 credits to a balance of 93 leaves 193 credits.
-Even if the balance reaches zero, you can replenish it and keep using the
-same key in Goose. **Closing the session is permanent.** Only the funder
-with the Recovery Key can close it and collect change.
-
-We tested top-ups separately with simulated credits.
+A session that runs out of credits can also be topped up. We tested
+that case with simulated credits. **Closing the session is permanent.**
+Only the holder of the Recovery Key can close it and collect change.
 
 ## One allowance, two keys
 

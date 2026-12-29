@@ -1,6 +1,6 @@
 # 029 — Ecash-Backed Ephemeral API Sessions
 
-**Phase 5 · OakGate QR funding and key management. Live round trip verified on 29 December 2026. Private pilot, disabled by default.**
+**Phase 5 · OakGate QR funding and key management. Live funding, top-up and refund verified on 29 December 2026. Private pilot, disabled by default.**
 
 [Visitor overview](../website/milestone-029.md) · [Credit Keys](025-credit-keys-and-prepaid-intelligence.md) · [Funding Gateway](016-clear402-funding-gateway.md) · [Model discovery](026-automatic-model-and-rate-discovery.md) · [Self-hosted inference](027-self-hosted-prepaid-intelligence.md)
 
@@ -51,6 +51,59 @@ This verifies live funding, discovery, metered settlement, buffered
 streaming, closure and repeatable refund retrieval. Tool execution and
 interrupted-payment scenarios remain separate synthetic tests. The pilot
 does not implement automatic expiry.
+
+## Live top-up
+
+Later on 29 December 2026, the first session was already closed.
+We funded a fresh session on the private Beelink pilot to test whether an assistant could keep using
+its original key after someone added funds. We verified the official
+Goose CLI 1.64.0 binary against the release archive and used its built-in
+OpenAI provider. Both runs used the same Session API Key and Clear402
+session ID. Only the funder held the Recovery Key.
+
+### Funding and balance inspection
+
+1. OakGate scanned the first QR and paid 100 Clear Brazil Inference
+   Credits. Both keys returned the same balance from
+   `GET /v1/session/balance` for `cmu-008057f10479383f`.
+2. Goose answered **12 × 13 = 156**. Its two calls cost 12 credits.
+   Opening the Sessions page with only the Session API Key showed
+   88 available, the mint and credit unit. Withdrawal controls were hidden.
+3. We requested another 100 credits using **Top up with OakGate**.
+   While the second QR was outstanding, the page showed zero available
+   and 88 reserved. Clear Brazil marked both distinct payment requests
+   `CLAIMED` via `wss://spurline.safebox.dev`. The Funding Gateway
+   recorded 100 newly funded and 188 consolidated. Both credentials
+   then showed **188 available and zero reserved**.
+4. Goose answered **14 × 15 = 210** with the same spending key. Two
+   more calls cost seven credits, leaving 181 for withdrawal.
+
+### Settlement and refund
+
+All four Qwen3 Coder requests through OpenRouter returned HTTP 200 with
+buffered streaming responses. Clear402 charged one Inference Credit per
+output token. Input and cached input were free.
+
+| Session activity | Input tokens | Output tokens | Credits charged | Balance after settlement |
+| --- | ---: | ---: | ---: | ---: |
+| Initial QR payment | — | — | — | 100 |
+| First prompt · call 1 | 420 | 8 | 8 | 92 |
+| First prompt · call 2 | 769 | 4 | 4 | 88 |
+| OakGate QR top-up | — | — | — | 188 |
+| Second prompt · call 1 | 420 | 3 | 3 | 185 |
+| Second prompt · call 2 | 769 | 4 | 4 | 181 |
+| **Total before closure** | **2,378** | **19** | **19** | **181** |
+
+The funder closed the session with the Recovery Key. A second close
+returned the identical Bech32m Credit Key, and the spending key received
+HTTP 401 on model discovery. OakGate recorded one accepted receipt for
+that exact refund. All five proofs matched Clear Brazil’s spent records.
+The mint signed five replacement proofs worth 181 credits.
+
+**100 initial + 100 added = 19 charged + 181 returned.** No mint fees,
+open purchases, pending top-ups or reserved credits remained. This run
+tested an active session with a positive balance. Replenishment after
+depletion and interruption recovery have separate synthetic tests.
 
 ## One payment engine, two ways to hold change
 
@@ -312,7 +365,7 @@ Playwright and Chrome installed. Set `CLEAR402_PLAYWRIGHT` to the
 Playwright module path if needed. The mobile browser test uses a mock
 mint and a temporary profile. It exercises QR display, reload, Recovery
 Key resumption, model discovery, closure and retrieval in both formats.
-The live run above used a real OakGate payment and refund.
+Both live trials above used real OakGate payments and refunds.
 
 ## Inspect and replenish an existing session
 
@@ -343,8 +396,9 @@ to recover an interrupted one.
   Key to finish polling and collect the final refund after payment or
   expiry. Keep the page and gateway enabled while checkouts are pending.
 
-The top-up tests use synthetic credits. The December live trial above
-verified initial funding, spending and closure only.
+The [live top-up](#live-top-up) verified the active-session
+path. Run `tests/test_session_page.py` for synthetic coverage of depletion,
+expiry, interrupted settlement and closure during checkout.
 
 ## Target interface
 
