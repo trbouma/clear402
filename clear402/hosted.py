@@ -14,7 +14,10 @@ APIS = {
     "numes": "https://api.numes.ai/api/v1",
     "numes-btc": "https://api.numes.ai/api/v1",
 }
+GEMINI_MODEL = "gemini://gemini-3.1-flash-lite"
+GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/openai"
 NAMES = {
+    "gemini": "Google Gemini",
     "openrouter": "OpenRouter",
     "numes": "Numes",
     "numes-btc": "Numes (BTC)",
@@ -27,6 +30,8 @@ class ProviderUnavailable(ValueError):
 
 
 def provider_for(model):
+    if model == GEMINI_MODEL:
+        return "gemini"
     prefix, sep, _ = model.partition("://")
     return prefix if sep and prefix in APIS else "ollama"
 
@@ -55,6 +60,8 @@ def settings(provider):
         and key == os.getenv("CLEAR402_NUMES_API_KEY", "").strip()
     ):
         raise ValueError("Configure a separate Numes BTC inference key")
+    if provider == "gemini":
+        return {"Authorization": "Bearer " + key}, 8192
     default = "1024" if provider == "numes-btc" else "384"
     limit = int(os.getenv(f"{prefix}_MAX_TOKENS", default))
     if not 1 <= limit <= 8192:

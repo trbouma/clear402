@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 
 from aiohttp import ClientConnectionError, web
 
-from . import change, coding, completions, continuation, conversation, hosted
+from . import change, coding, completions, continuation, conversation, gemini, hosted
 from .availability import TIMEOUT, Boumster
 from .routes import Policy
 from .settlement import fingerprint
@@ -282,7 +282,8 @@ def configure(
         mistral_chat = (
             isinstance(row, dict) and row.get("model") == hosted.MISTRAL_SMALL
         )
-        if qwen or mistral_chat:
+        google = isinstance(row, dict) and row.get("model") == gemini.MODEL
+        if qwen or mistral_chat or google:
             row = row.copy()
             row.pop("model")
         if qwen:
@@ -323,6 +324,7 @@ def configure(
             or route in pilots
             or route in used
             or (route in BOUMSTER_MODELS) != boumster
+            or (route == gemini.ROUTE) != google
             or route in (ROUTE, CODING_ROUTE)
         ):
             raise ValueError("Invalid or conflicting metered route ID")
@@ -388,6 +390,22 @@ def configure(
             ):
                 raise ValueError("Invalid Qwen Inference Credit coding profile")
             model = QWEN_MODEL
+        if google:
+            if (
+                source != "inference-mistral"
+                or model != hosted.MISTRAL_SMALL
+                or row["operation"] != "coding"
+                or (p.mint, p.unit, p.keyset) != (MINT, UNIT, KEYSET)
+                or cached_rate != 0
+                or row["input_per_million"] != 0
+                or row["output_per_million"] != SCALE
+                or row["prompt_overhead"] != 256
+                or row["output_limit"] != gemini.LIMIT
+                or row.get("max_tender") != MAX_INFERENCE_TENDER
+                or "response_model" in row
+            ):
+                raise ValueError("Invalid Gemini coding profile")
+            model = gemini.MODEL
         if mistral_chat and (
             route != MISTRAL_CHAT_ROUTE
             or source != "inference-mistral"
@@ -433,7 +451,7 @@ def configure(
                 "max_tender",
                 tender,
                 MAX_INFERENCE_TENDER
-                if qwen or mistral_chat or boumster
+                if qwen or mistral_chat or boumster or google
                 else min(changes[p].limit, 10_000),
             ),
         ]:
@@ -445,12 +463,12 @@ def configure(
             route=route,
             policy=p,
             offer=change.Offer.build(p, model, tender, changes[p].journal)
-            if qwen or mistral_chat or boumster
+            if qwen or mistral_chat or boumster or google
             else changes[p],
             boumster=boumster,
             mistral_chat=mistral_chat,
             qwen=qwen,
-            extended=qwen,
+            extended=qwen or google,
             allow_passthrough=passthrough if qwen else False,
             database=database,
             key=secret.encode(),
@@ -472,6 +490,9 @@ def configure(
         )
     if pilots:
         with closing(sqlite3.connect(database)) as db, db:
+            if gemini.ROUTE in pilots:
+                db.execute("""CREATE TABLE IF NOT EXISTS gemini_tool_context (
+                    handle TEXT PRIMARY KEY, sealed BLOB NOT NULL)""")
             db.execute("""CREATE TABLE IF NOT EXISTS metered_receipts (
                 retry TEXT PRIMARY KEY, operation TEXT UNIQUE NOT NULL,
                 terms TEXT NOT NULL, usage TEXT NOT NULL, charged INTEGER NOT NULL,
@@ -512,7 +533,7 @@ class Pilot:
 
     @property
     def dedicated_coding(self):
-        return self.route == CODING_ROUTE or self.qwen
+        return self.route in (CODING_ROUTE, gemini.ROUTE) or self.qwen
 
     @property
     def context_bytes(self):
@@ -561,11 +582,13 @@ class Pilot:
                     thinking=False,
                     timeout_seconds=BOUMSTER_CODING_TIMEOUTS[self.limit],
                 )
+            if self.route == gemini.ROUTE:
+                terms["max_charge_limit"] = gemini.LIMIT
             if self.extended:
                 terms["coding"].update(
                     max_chars=coding.EXTENDED_CHARS,
                     max_bytes=coding.EXTENDED_BYTES,
-                    sealed_tool_context=not self.qwen,
+                    sealed_tool_context=self.route == CODING_ROUTE,
                 )
         if self.response_model:
             terms["response_model"] = self.response_model
@@ -704,7 +727,9 @@ class Pilot:
                     extended=self.dedicated_coding
                     and (self.extended or QUOTE in request.headers),
                 )
-                if self.qwen and "clear402_context" in data:
+                if (
+                    self.qwen or self.route == gemini.ROUTE
+                ) and "clear402_context" in data:
                     raise ValueError
                 messages = json.loads(canonical)
             else:
@@ -929,6 +954,7 @@ class Pilot:
             return error(503, "mint_unavailable")
         if not self.available:  # A probe may have failed during proof validation.
             return error(502, "provider_unavailable")
+        signatures = []
         if self.structured:
             body = None
             limit = terms["max_tokens"]
@@ -946,7 +972,11 @@ class Pilot:
                 upstream = (
                     continuation.restore(messages, self.key) if enabled else messages
                 )
+                if self.route == gemini.ROUTE:
+                    upstream = gemini.restore(db, messages, self.key)
                 body = await self.generate(upstream, limit)
+                if self.route == gemini.ROUTE:
+                    signatures = gemini.capture(body, self.key)
                 answer, usage, price = measure(body, terms, messages)
                 if enabled:
                     answer = continuation.seal(answer, body, self.key)
@@ -978,6 +1008,10 @@ class Pilot:
                 "INSERT INTO purchases VALUES (?,?,NULL,NULL)",
                 (op, payment),
             )
+            if signatures:
+                db.executemany(
+                    "INSERT INTO gemini_tool_context VALUES (?,?)", signatures
+                )
             db.execute("INSERT INTO pending_answers VALUES (?,?)", (op, answer))
             db.execute(
                 "INSERT INTO metered_receipts VALUES (?,?,?,?,?,?)",

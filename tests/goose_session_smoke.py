@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
+import test_gemini as google
 import test_session_inference as pilot
 from aiohttp import web
 
@@ -14,9 +15,12 @@ setup = pilot.setup
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("model", [pilot.MODEL, pilot.LOCAL])
+@pytest.mark.parametrize("model", [pilot.MODEL, pilot.LOCAL, google.gemini.MODEL])
 async def test_goose_openai(case, setup, monkeypatch, tmp_path, model):
     local = model == pilot.LOCAL
+    gemini = model == google.gemini.MODEL
+    if gemini:
+        monkeypatch.setenv("CLEAR402_GEMINI_API_KEY", "synthetic")
     monkeypatch.setenv("CLEAR402_BOUMSTER_OLLAMA_URL", "http://localhost:11434")
     exe = Path(os.environ["CLEAR402_TEST_GOOSE"]).resolve(strict=True)
     received = []
@@ -26,7 +30,7 @@ async def test_goose_openai(case, setup, monkeypatch, tmp_path, model):
         await asyncio.sleep(0.15)  # allow a concurrent background request
         assert data["model"] == model
         tool = bool(data.get("tools") and data["messages"][-1]["role"] == "user")
-        answer = pilot.output(tool=tool)
+        answer = google.answer(tool) if gemini else pilot.output(tool=tool)
         if local:
             answer["model"] = model
         if tool:
@@ -36,6 +40,11 @@ async def test_goose_openai(case, setup, monkeypatch, tmp_path, model):
             }
             return answer
         if data["messages"][-1]["role"] == "tool":
+            if gemini:
+                assert (
+                    data["messages"][-2]["tool_calls"][0]["extra_content"]
+                    == google.EXTRA
+                )
             received.append(data["messages"][-1]["content"])
         return answer
 
@@ -55,7 +64,10 @@ async def test_goose_openai(case, setup, monkeypatch, tmp_path, model):
             requests.append((request.path, response.status))
         return response
 
-    client = pilot.multi(setup, case) if local else pilot.start(setup, case)
+    if gemini:
+        client = pilot.multi(setup, case, google.PROFILE)
+    else:
+        client = pilot.multi(setup, case) if local else pilot.start(setup, case)
     client.app.middlewares.append(record)
     home = tmp_path / "home"
     skill = home / ".agents/skills/demo-greeting/SKILL.md"

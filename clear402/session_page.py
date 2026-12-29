@@ -57,6 +57,11 @@ class SessionPage:
             name = (
                 "Qwen3 8B · Boumster" if meter.boumster else "Qwen3 Coder · OpenRouter"
             )
+            if rates["provider"] == "gemini":
+                name = "Gemini 3.1 Flash-Lite · Google"
+                prices.append(
+                    "<p>Google processes Gemini prompts and tool results. On the free tier, Google may use them to improve its products. Avoid sensitive data.</p>"
+                )
             prices.append(
                 f"<p><strong>{name}</strong><br>"
                 f"{rates['input_per_million']:,} input · {cached:,} cached input · "

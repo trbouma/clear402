@@ -223,7 +223,9 @@ async def generate(
             require(1 <= limit <= provider_limit)
         if provider == "numes-btc":
             await hosted.verify_btc_key(headers)
-        endpoint = hosted.APIS[provider]
+        endpoint = (
+            hosted.GEMINI_ENDPOINT if provider == "gemini" else hosted.APIS[provider]
+        )
         upstream = model.partition("://")[2]
     body = dict(payload, model=upstream, stream=False)
     requested_limit = body.pop("max_completion_tokens", body.get("max_tokens", limit))
@@ -247,7 +249,7 @@ async def generate(
         if response.status in (408, 504):
             raise CodingTimeout
         if response.status in (429, 503) or (
-            provider == "numes-btc" and 500 <= response.status < 600
+            provider in ("numes-btc", "gemini") and 500 <= response.status < 600
         ):
             raise hosted.ProviderUnavailable("Provider busy or rate limited")
         require(response.status == 200)

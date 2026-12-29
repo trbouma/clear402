@@ -753,3 +753,45 @@ Input and cached input are free. Each answer costs one credit per two output tok
 | 4,096 | 2,048 | 480 seconds |
 
 For the larger profile, set Nginx `proxy_read_timeout 570s` for Session API Key inference and direct requests to this route. Allow client time for queueing and settlement. The timeout and credit ceiling follow the profile in Clear402 code. Other providers retain their own limits. A smaller spending ceiling reduces the answer limit. For recovery, retain the same route and set `paused: true` to stop new purchases while preserving existing receipts.
+
+## Direct Google Gemini for Goose
+
+This optional offer sends conversations and tool results directly to Google.
+Review [Google's pricing and data use](https://ai.google.dev/gemini-api/docs/pricing)
+before enabling it. Google may use free-tier content to improve its products.
+Use synthetic tasks for free-tier trials. A paid Google project can incur charges.
+Clear402 still charges Inference Credits independently of Google's pricing.
+
+Set `CLEAR402_GEMINI_API_KEY` in the private server environment. Keep the existing
+`inference-mistral` credit source with change enabled. Append this entry to the
+`metered` list. The source supplies the Clear Brazil credit identity and change
+journal. Only Google receives the inference request.
+
+```yaml
+  - source: inference-mistral
+    route_id: metered-gemini-3-1-flash-lite
+    model: gemini://gemini-3.1-flash-lite
+    operation: coding
+    input_per_million: 0
+    cached_input_per_million: 0
+    output_per_million: 1000000
+    prompt_overhead: 256
+    output_limit: 8192
+    max_tender: 100000
+```
+
+With session inference enabled, retain the Qwen3 Coder base offer.
+Select `gemini://gemini-3.1-flash-lite` in the existing OpenAI-compatible
+Goose provider using your Session API Key. Check the Sessions page or
+authenticated `GET /v1/models` for availability. Each completed call costs
+one credit per reported completion token. The answer limit is the smallest
+of 8,192 tokens, the requested output and the available credits. Clear402
+delivers the stream after settlement. Google quota failures do not trigger
+a fallback to another provider.
+
+Clear402 stores encrypted Google tool signatures in `gemini_tool_context`
+in the receipts database together with the corresponding purchase. Preserve
+the database and existing change secret across restarts. The client must
+return the original tool-call IDs and arguments. Start a new conversation
+when switching providers with tool history. Keep the route configured
+with `paused: true` to stop new calls while allowing recovery.

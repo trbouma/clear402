@@ -11,7 +11,7 @@ from contextlib import closing, contextmanager
 
 from aiohttp import web
 
-from . import change, coding, funding, metered, qwen3
+from . import change, coding, funding, gemini, metered, qwen3
 from .completions import error
 from .funding import Failure, digest, require
 from .sessions import describe
@@ -46,7 +46,15 @@ def parse(data, meter):
                 )
             )
             message["content"] = "".join(p["text"] for p in content)
-    _, canonical, _ = coding.parse(data, request_limit=16384, extended=meter.extended)
+    # Stock Goose uses Gemini's native 65,536-token request default.
+    # Keep it in the request binding. The offer and balance constrain generation.
+    request_limit = 16384
+    if meter.route == gemini.ROUTE:
+        coding.require(data.pop("reasoning_effort", "minimal") == "minimal")
+        request_limit = 65536
+    _, canonical, _ = coding.parse(
+        data, request_limit=request_limit, extended=meter.extended
+    )
     return json.loads(canonical), stream, usage
 
 
@@ -95,16 +103,19 @@ class SessionInference:
         self.meters = {}
         for route, model in (
             (metered.QWEN_ROUTE, metered.QWEN_MODEL),
+            (gemini.ROUTE, gemini.MODEL),
             (metered.BOUMSTER_CODING, metered.BOUMSTER_MODELS[metered.BOUMSTER_CODING]),
         ):
             meter = meters.get(route)
-            if meter is None and route == metered.BOUMSTER_CODING:
+            if meter is None and route != metered.QWEN_ROUTE:
                 continue
             if (
                 not meter
                 or not meter.structured
                 or meter.model != model
-                or not (meter.qwen if route == metered.QWEN_ROUTE else meter.boumster)
+                or meter.route != route
+                or (route == metered.QWEN_ROUTE and not meter.qwen)
+                or (route == metered.BOUMSTER_CODING and not meter.boumster)
                 or sum(m.structured and m.model == model for m in meters.values()) != 1
             ):
                 raise ValueError(
