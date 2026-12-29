@@ -28,6 +28,7 @@ def describe(job):
     return {
         **f.TERMS,
         "session_id": job["id"],
+        **({"credit_only": True} if job.get("credit_only") else {}),
         "state": "depleted" if depleted else job["state"],
         "available": 0 if held else available,
         "reserved": available if held else 0,
@@ -175,7 +176,12 @@ class Sessions:
                 self.reserve(db, creation, notes)
                 job.update(token=result["token"], state="active")
                 del job["retry"]
-                self.save(db, job)
+                if job.get("credit_only"):
+                    # Issue a standalone Credit Key. No spending credential is
+                    # exposed, even if the browser disconnects during activation.
+                    self.finalize(db, job)
+                else:
+                    self.save(db, job)
                 return describe(job)
         except sqlite3.IntegrityError:
             raise Failure(409, "review_required") from None
@@ -295,6 +301,8 @@ class Sessions:
 
     async def dispatch(self, request):
         require(not request.query_string and "X-Cashu" not in request.headers)
+        if self.page and request.path == "/v1/session/inspect":
+            return await self.page.inspect_credit(request)
         balance = request.method == "GET"
         spend = request.headers.get("Authorization", "").startswith("Bearer sk-")
         topup = self.page and request.path == "/v1/session/topup"

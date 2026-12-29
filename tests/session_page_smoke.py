@@ -117,3 +117,88 @@ async def test_page(setup, case):
                 proc.kill()
                 await proc.wait()
         assert case.claims == 2 and len(case.keys) == 2
+
+
+KEYS_BROWSER = (
+    BROWSER.split(" await p.fill('#amount'")[0]
+    + r"""
+ await p.selectOption('#kind','credit');
+ await p.fill('#amount','100');
+ await p.click('#generate');
+ const rk=await p.inputValue('#rk');
+ assert(await p.isHidden('#sk'));
+ await p.check('#saved');
+ await p.click('#request');
+ await p.waitForSelector('#qr');
+ console.log('scan');
+ await p.waitForSelector('#token');
+ const token=await p.inputValue('#token');
+ assert(token.startsWith('cashub1'));
+ await fit();
+ await p.reload();
+ await p.fill('#restoreKey',rk);
+ await p.click('#resume');
+ await p.waitForSelector('#token');
+ assert.equal(await p.inputValue('#token'),token);
+ await p.reload();
+ await p.click('#pasteNew');
+ await p.fill('#incoming',token);
+ await p.click('#review');
+ await p.waitForSelector('#apply');
+ assert((await p.innerText('#preview')).includes('100 Inference Credits'));
+ await p.click('#apply');
+ const sk=await p.inputValue('#sk');
+ await p.check('#saved');
+ console.log('create');
+ await p.click('#request');
+ await p.waitForSelector('#settings');
+ assert.equal(await p.innerText('#available'),'100');
+ await p.reload();
+ await p.fill('#restoreKey',sk);
+ await p.click('#resume');
+ await p.click('#pasteMore');
+ await p.fill('#incoming',process.argv[2]);
+ await p.click('#review');
+ await p.waitForSelector('#apply');
+ await fit();
+ console.log('add');
+ await p.click('#apply');
+ await p.waitForFunction(()=>document.querySelector('#available').textContent==='175');
+ assert(await p.isHidden('#close'));
+ assert(await p.evaluate(()=>!localStorage.length&&!sessionStorage.length));
+ await fit();
+ assert.deepEqual(errors,[]);
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e.name);process.exitCode=1});
+"""
+)
+
+
+@pytest.mark.asyncio
+async def test_both_key_types(setup, case):
+    async with page.start(setup, case) as client:
+        proc = await asyncio.create_subprocess_exec(
+            "node",
+            "-e",
+            KEYS_BROWSER,
+            str(client.make_url("/sessions")),
+            page.pilot.mint.OLD,
+            env=os.environ.copy(),
+            stdout=asyncio.subprocess.PIPE,
+        )
+        try:
+            assert await asyncio.wait_for(proc.stdout.readline(), 25) == b"scan\n"
+            case.status = "PAID"
+            assert await asyncio.wait_for(proc.stdout.readline(), 25) == b"create\n"
+            del case.inputs
+            case.bad = {"token": page.pilot.mint.token(100, "activated")}
+            assert await asyncio.wait_for(proc.stdout.readline(), 25) == b"add\n"
+            del case.inputs
+            case.refresh_amount = 175
+            case.bad = {"token": page.pilot.mint.BOTH}
+            assert await asyncio.wait_for(proc.wait(), 25) == 0
+            assert case.claims == 1 and len(set(case.keys)) == 3
+        finally:
+            if proc.returncode is None:
+                proc.kill()
+                await proc.wait()

@@ -1,6 +1,6 @@
 # 029 — Ecash-Backed Ephemeral API Sessions
 
-**Phase 5 · OakGate QR funding and key management. Live funding, top-up and refund verified on 29 December 2026. Private pilot, disabled by default.**
+**Phase 5 · OakGate QR funding and key management. Live funding, top-up and refund verified on 29 December 2026. Public HTTPS pilot, disabled by default on new installations.**
 
 [Visitor overview](../website/milestone-029.md) · [Credit Keys](025-credit-keys-and-prepaid-intelligence.md) · [Funding Gateway](016-clear402-funding-gateway.md) · [Model discovery](026-automatic-model-and-rate-discovery.md) · [Self-hosted inference](027-self-hosted-prepaid-intelligence.md)
 
@@ -324,12 +324,12 @@ no live funds.
 
 ## Phase 5 · Fund a session with OakGate
 
-The private `/sessions` page requires `CLEAR402_SESSION_PAGE=1` in
+The `/sessions` page requires `CLEAR402_SESSION_PAGE=1` in
 addition to both session switches, a configured Qwen coding offer and
 the pinned Clear Brazil Inference Credit gateway with QR reception and
 refresh enabled. The home page links to Sessions only when configured.
-Use HTTPS or a loopback development origin. Keep the page and session
-routes private. Do not log authorization headers, request or response
+Use HTTPS or a loopback development origin. For public access, limit request rates,
+body sizes and concurrency at the reverse proxy. Do not log authorization headers, request or response
 bodies. Leave the deployment and gateway configuration in place while
 payments are outstanding.
 
@@ -400,6 +400,27 @@ The [live top-up](#live-top-up) verified the active-session
 path. Run `tests/test_session_page.py` for synthetic coverage of depletion,
 expiry, interrupted settlement and closure during checkout.
 
+## Credit Key issuance and redemption
+
+On the [public Sessions page](https://compute.safebox.dev/sessions), the
+funder can request a standalone Credit Key or a funded Session API Key.
+The private pilot has separate storage. Its keys do not transfer.
+
+- For a standalone token, use `POST /v1/session/fund` with a Recovery Key
+  and `{"credit_only":true,"amount":100}`. The checkout closes atomically
+  after refresh. No spending key is issued. Retrieve the same bearer token
+  with the Recovery Key through the close endpoint.
+- To review a pasted key, post `{"token":"…"}` to `/v1/session/inspect`.
+  Clear402 receives the full token. The response describes its envelope
+  only. Mint verification happens on redemption.
+- For a new session, use the existing create API. A Recovery Key can
+  resume a pending exchange by posting `{}` to the fund endpoint.
+- For a top-up, add `token` to the existing amount and idempotency
+  contract. The server binds the normalized input to the request, checks
+  the incoming proofs and refreshes the combined value in one mint
+  operation. Uncertain results keep the reservation for identical retry.
+  Confirmed redemption invalidates all copies of the original Credit Key.
+
 ## Target interface
 
 These paths describe a candidate contract. The management operations run
@@ -416,7 +437,7 @@ outside the agent harness.
 | `GET /v1/models` | With a Session API Key, list compatible active offers for the session. Preserve public discovery for existing clients. |
 | `POST /v1/chat/completions` | With a Session API Key, select an eligible offer, reserve funds and return an ordinary completion. Keep change inside the session. |
 
-Configure the client with the private pilot base URL ending in `/v1`
+Configure the public client with `https://compute.safebox.dev/v1`
 and `Authorization: Bearer <session-api-key>`.
 Keep session credentials out of URLs, model context, upstream requests and
 logs. Reject ambiguous requests containing both a session credential and

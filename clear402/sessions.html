@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Prepaid API sessions · Clear402</title>
+    <title>Credit Keys and Session API Keys · Clear402</title>
     <style nonce="__NONCE__">
       * {
         box-sizing: border-box;
@@ -164,7 +164,7 @@
         opacity: 0.5;
         cursor: default;
       }
-      button.wide {
+      .wide {
         width: 100%;
         margin-top: 10px;
       }
@@ -258,8 +258,8 @@
       </nav>
     </header>
     <main>
-      <h1>Fund an API session</h1>
-      <p>Give an AI assistant an allowance. Keep the key that lets you collect the change.</p>
+      <h1>Get a Credit Key or Session API Key</h1>
+      <p>Carry the credits yourself or give an assistant a prepaid allowance.</p>
       <section class="banner">
         <span class="label">Clear Brazil · Inference Credits</span> <strong>Qwen3 Coder</strong>
         <p>
@@ -269,11 +269,15 @@
         <p>Credits per million tokens · __RATES__</p>
       </section>
       <section id="start">
-        <h2>New session</h2>
-        <p>
-          Clear402 holds your credits until you close the session. Anyone with the Session API Key can spend them.
-          Anyone with the Recovery Key can withdraw them.
-        </p>
+        <h2>Choose a key</h2>
+        <label for="kind">What do you need?</label>
+        <select id="kind" class="wide">
+          <option value="api">Session API Key · for Goose</option>
+          <option value="credit">Credit Key · transferable credits</option>
+        </select>
+        <p id="explain">Clear402 holds the credits. Anyone with the Session API Key can spend them.
+          The Recovery Key lets you close the session and collect change.</p>
+        <div id="qrStart">
         <label for="amount">Inference Credits</label>
         <div class="row">
           <input
@@ -287,6 +291,8 @@
           /><small id="limit"></small>
         </div>
         <button class="wide" id="generate">Generate keys</button>
+        </div>
+        <button class="wide secondary" id="pasteNew">Use an existing Credit Key</button>
       </section>
       <section id="restore">
         <h2>Check balance or top up</h2>
@@ -301,9 +307,20 @@
           </button>
         </div>
       </section>
+      <section id="deposit" hidden>
+        <h2 id="depositTitle">Fund with a Credit Key</h2>
+        <p>Review sends this bearer token to Clear402 to read the amount. Only confirmation redeems it.
+          Anyone holding the session’s spending or recovery key can use the added funds.</p>
+        <label for="incoming">Clear Brazil Inference Credits · Bech32m or cashuB</label>
+        <input id="incoming" type="password" class="wide" autocomplete="off" spellcheck="false" maxlength="8192" />
+        <button id="review" class="wide">Review Credit Key</button>
+        <p id="preview" role="status"></p>
+        <button id="apply" class="wide" hidden>Confirm top-up</button>
+        <button id="back" class="secondary">Cancel</button>
+      </section>
       <section id="keys" hidden>
-        <h2>Save both keys before paying</h2>
-        <p>
+        <h2 id="saveHeading">Save both keys before paying</h2>
+        <p id="saveHint">
           Save them separately in a password manager. This page keeps keys in memory only. The Recovery Key can
           retrieve funds, but cannot recreate a lost Session API Key.
         </p>
@@ -326,7 +343,8 @@
           Use the Session API Key you saved earlier. If it’s lost, close the session to collect the balance.
         </p>
         <div id="settings" hidden>
-          <p>Select the OpenAI provider in Goose and enter these settings with your Session API Key.</p>
+          <p>In Goose Desktop, add a custom OpenAI Compatible provider. Use the Session API Key,
+            leave API Base Path blank and enable streaming. Keep the Recovery Key outside Goose.</p>
           <label for="base">Base URL</label>
           <div class="field">
             <input id="base" readonly /><button data-copy="base" class="secondary">Copy URL</button>
@@ -344,8 +362,8 @@
       </section>
       <section id="confirm" hidden>
         <label class="check"
-          ><input id="saved" type="checkbox" autocomplete="off" />I saved both keys and will keep the Recovery Key
-          private.</label
+          ><input id="saved" type="checkbox" autocomplete="off" /><span id="savedText">I saved both keys and will keep the Recovery Key
+          private.</span></label
         >
         <button id="request" class="wide" disabled>Create payment QR</button>
       </section>
@@ -382,6 +400,7 @@
             <small id="room"></small>
           </div>
           <button class="wide" id="topup">Top up with OakGate</button>
+          <button class="wide secondary" id="pasteMore">Top up with a Credit Key</button>
         </div>
         <div id="warning" hidden>
           <p>
@@ -395,7 +414,7 @@
         </div>
       </section>
       <section id="refund" hidden>
-        <h2>Collect your change</h2>
+        <h2 id="collectTitle">Collect your change</h2>
         <p>
           Paste the returned Credit Key into OakGate Scan. Each copy contains the same funds. Redeem it only once.
         </p>
@@ -465,29 +484,90 @@
             say("Copy the selected text manually.");
           }
         };
-      el("generate").onclick = () => {
-        if (!el("amount").reportValidity()) return;
+      let creditOnly = false, deposit = null, adding = false;
+      el("kind").onchange = () => {
+        creditOnly = el("kind").value === "credit";
+        show("pasteNew", !creditOnly);
+        el("generate").textContent = creditOnly ? "Get a Credit Key" : "Generate keys";
+        el("explain").textContent = creditOnly
+          ? "Pay with OakGate and copy a transferable Credit Key. Anyone with a copy can spend it."
+          : "Clear402 holds the credits. Anyone with the Session API Key can spend them. The Recovery Key lets you close the session and collect change.";
+      };
+      function enterDeposit(existing) {
+        adding = existing;
+        deposit = null;
+        el("incoming").value = "";
+        el("restoreKey").value = "";
+        el("preview").textContent = "";
+        el("depositTitle").textContent = adding ? "Add credits to this session" : "Fund a new Session API Key";
+        el("incoming").readOnly = false;
+        for (const id of ["apply", "start", "restore", "session", "access", "retry"]) show(id, false);
+        for (const id of ["deposit","review","clear"]) show(id);
+        say();
+        el("incoming").focus();
+      }
+      el("pasteNew").onclick = () => enterDeposit(false);
+      el("pasteMore").onclick = () => enterDeposit(true);
+      el("back").onclick = () => {
+        deposit = null;
+        el("incoming").value = "";
+        show("deposit", false);
+        if (adding) run(inspect);
+        else location.replace("/sessions");
+      };
+      el("review").onclick = () => run(async () => {
+        const token = el("incoming").value.trim();
+        if (!token) return say("Paste a Credit Key first.");
+        const info = await api("inspect", {token});
+        if (adding && info.amount > Number(el("extra").max)) throw Error("combined_limit");
+        deposit = {token, amount:info.amount};
+        el("incoming").value = "";
+        el("incoming").readOnly = true;
+        show("review", false);
+        show("apply");
+        el("preview").textContent = number(info.amount) + " Inference Credits · " + info.mint +
+          ". Confirmation spends the entire Credit Key. The mint verifies the funds during redemption.";
+        el("apply").textContent = adding ? "Confirm top-up of " + number(info.amount) : "Generate session keys";
+      });
+      el("apply").onclick = () => {
+        show("deposit", false);
+        if (!adding) return generate();
+        const retry = secret();
+        show("payment");
+        el("payTitle").textContent = "Redeeming Credit Key…";
+        run(() => poll(true, deposit, retry));
+      };
+      el("generate").onclick = generate;
+      function generate() {
+        if (!deposit && !el("amount").reportValidity()) return;
         el("restoreKey").value = "";
         if (!window.isSecureContext || !crypto.subtle) {
           say("Open this page over HTTPS to generate keys.");
           return;
         }
-        amount = el("amount").valueAsNumber;
+        amount = deposit ? deposit.amount : el("amount").valueAsNumber;
         credential = "rk-" + secret();
         el("rk").value = credential;
-        el("sk").value = "sk-" + secret();
+        el("sk").value = creditOnly ? "" : "sk-" + secret();
+        if (creditOnly) {
+          el("saveHeading").textContent = "Save your Recovery Key before paying";
+          el("saveHint").textContent = "Use it to retrieve the same Credit Key if interrupted. Anyone holding it can collect the funds.";
+          el("savedText").textContent = "I saved the Recovery Key and will keep it private.";
+        }
         show("start", false);
         show("restore", false);
         show("retry", false);
         say();
         for (const id of ["keys", "access", "confirm", "clear"]) show(id);
+        show("access", !creditOnly);
         el("saved").checked = false;
         el("request").disabled = true;
-        el("request").textContent = "Create QR for " + number(amount) + " credits";
+        if (deposit) el("saveHint").textContent = "Save both keys separately. Redeeming spends the entire Credit Key at brazil-mint.safebox.dev.";
+        el("request").textContent = deposit ? "Redeem " + number(amount) + " Inference Credits" : "Create QR for " + number(amount) + " credits";
       };
       el("saved").onchange = () => (el("request").disabled = !el("saved").checked);
       async function api(path, body, format, retry) {
-        const headers = { Authorization: "Bearer " + credential };
+        const headers = path === "inspect" ? {} : { Authorization: "Bearer " + credential };
         if (retry) headers["Idempotency-Key"] = retry;
         if (body) headers["Content-Type"] = "application/json";
         if (format) headers["X-Clear-Token-Format"] = format;
@@ -528,6 +608,9 @@
           if (!el("payment").hidden) el("payTitle").textContent = "Check payment";
           const messages = {
             unknown_session: "No session found. Check the Recovery Key.",
+            invalid_credit: "Use a Clear Brazil Inference Credit Key in Bech32m or cashuB format.",
+            duplicate_credit: "These credits are already in this session.",
+            existing_unavailable: "Proofs are spent or pending. Check the balance before trying again.",
             invalid_key: "Check the key. A closed session requires the Recovery Key.",
             invalid_api_key: "This key cannot access the session. Ask the funder to check its status.",
             combined_limit: "Refresh the balance and choose a smaller top-up.",
@@ -591,6 +674,11 @@
         show("recover", owner && !!data.reserved && !data.topup_pending);
         show("refresh", !closed);
         show("refund", closed && owner);
+        if (data.credit_only && closed) {
+          show("session", false);
+          el("collectTitle").textContent = "Your Credit Key";
+          el("collect").textContent = "Retrieve Credit Key";
+        }
         el("detail").textContent = closed
           ? "Spending has stopped. Keep your Recovery Key to retrieve the same refund."
           : data.reserved
@@ -602,6 +690,7 @@
       }
       async function inspect() {
         const data = await api("balance");
+        if (data.credit_only && data.state === "closed") return collect();
         if (data.topup_pending) return poll(true);
         if (data.state === "funding" || data.state === "pending") {
           if (credential.startsWith("rk-")) return poll();
@@ -616,6 +705,8 @@
         if (topping) {
           summary(data);
           if (!data.topup_pending) {
+            deposit = null;
+            if (data.status === "REJECTED") say("Mint rejected the Credit Key. The prior balance is unchanged.");
             el("extra").value = "";
             if (data.status === "CLAIMED") say(number(data.amount) + " credits added.", true);
             if (data.status === "EXPIRED") say("The request expired. Check your wallet before trying again.");
@@ -631,6 +722,7 @@
           return;
         }
         if (!topping && data.state !== "funding") {
+          if (data.credit_only && data.state === "closed") return collect();
           summary(data);
           return;
         }
@@ -673,20 +765,30 @@
         } else el("instruction").textContent = "Payment in transit. Please do not pay again.";
         timer = setTimeout(() => run(() => poll(topping)), 3000);
       }
-      el("request").onclick = () =>
+      el("request").onclick = () => {
+        const retry = secret();
         run(async () => {
           if (!el("saved").checked) return;
           const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(el("sk").value.slice(3)));
-          payload = { api_key_hash: hex(hash), amount };
+          payload = creditOnly ? {credit_only:true, amount} : { api_key_hash: hex(hash), amount };
           mask("rk");
           mask("sk");
           show("keys", false);
           show("confirm", false);
           show("access", false);
           show("payment");
+          if (deposit) {
+            el("payTitle").textContent = "Redeeming Credit Key…";
+            const data = await api("create", {api_key_hash:hex(hash),token:deposit.token}, null, retry);
+            deposit = null;
+            payload = {};
+            summary(data);
+            return;
+          }
           el("payTitle").textContent = "Creating payment request…";
           await poll();
         });
+      };
       el("topup").onclick = () => {
         if (!el("extra").reportValidity()) return;
         const order = { amount: el("extra").valueAsNumber }, retry = secret();
@@ -745,7 +847,8 @@
       window.addEventListener("pagehide", () => {
         stop();
         credential = "";
-        for (const id of ["rk", "sk", "token", "restoreKey"]) el(id).value = "";
+        deposit = null;
+        for (const id of ["rk", "sk", "token", "restoreKey", "incoming"]) el(id).value = "";
       });
       window.addEventListener("pageshow", (event) => {
         if (event.persisted) location.reload();

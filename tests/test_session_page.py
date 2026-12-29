@@ -310,3 +310,96 @@ async def test_topup_above_public_combined_limit(setup, case):
         case.status = "PAID"
         await add(c)
         assert (await add(c))["available"] == 1075
+
+
+async def test_standalone_credit_key_and_retrieval(setup, case):
+    order = {"credit_only": True, "amount": 100}
+    async with start(setup, case) as c:
+        qr = await post(c, order)
+        assert qr["credit_only"] and qr == await post(c, order)
+        assert (await c.post(PATH, headers=OWNER, json=NEW)).status == 409
+        case.status = "PAID"
+        await post(c)
+    async with start(setup, case) as c:
+        done = await post(c)
+        assert done["state"] == "closed" and "token" not in done
+        assert (await c.post(CLOSE, headers=SPEND)).status == 403
+        assert (await (await c.post(CLOSE, headers=OWNER)).json())["refund"] == 100
+        fmt = dict(OWNER, **{"X-Clear-Token-Format": "bech32m"})
+        shared = await (await c.post(CLOSE, headers=fmt)).json()
+        assert shared["token"].startswith("cashub1")
+        assert await (await c.post(CLOSE, headers=fmt)).json() == shared
+        assert case.claims == 1
+
+
+async def test_credit_preview_and_recover_direct_session(setup, case):
+    from acorn.token_codec import cashub_to_bech32m
+
+    path = "/v1/session/inspect"
+    shared = cashub_to_bech32m(pilot.mint.OLD)
+    async with start(setup, case) as c:
+        for token in (pilot.mint.OLD, shared):
+            assert await (await c.post(path, json={"token": token})).json() == dict(
+                f.TERMS, amount=75
+            )
+        for token in ("bad", None, pilot.mint.token(100, "bad", "sat")):
+            assert (await c.post(path, json={"token": token})).status == 400
+        assert not case.called
+        case.fail = "/v1/token/refresh"
+        case.refresh_amount = 75
+        r = await c.post(
+            pilot.CREATE, headers=pilot.HEADERS, json=dict(pilot.BODY, token=shared)
+        )
+        assert r.status == 503
+        case.fail = ""
+        assert (await post(c))["available"] == 75
+        assert len(set(case.keys)) == 1
+
+
+async def test_pasted_topup_retry_and_replay(setup, case):
+    from acorn.token_codec import cashub_to_bech32m
+
+    body = dict(ADD, token=cashub_to_bech32m(pilot.mint.NEW))
+    async with start(setup, case) as c:
+        await direct(c, case)
+        del case.inputs
+        case.refresh_amount = 175
+        case.bad = {"token": pilot.mint.BOTH}
+        case.fail = "/v1/token/refresh"
+        assert (await c.post(TOPUP, json=body, headers=ORDER)).status == 503
+        assert await pilot.balance(c) == (0, 75)
+        assert f.inspect(case.inputs[0]["token"], f.CREDIT)[0] == 175
+        for wrong in (ADD, dict(ADD, token=pilot.mint.token(100, "other"))):
+            assert (await c.post(TOPUP, json=wrong, headers=ORDER)).status == 409
+    async with start(setup, case) as c:
+        case.refresh_amount = 175
+        case.fail = ""
+        result = await add(c, headers=OWNER)
+        assert result["available"] == 175 and result["status"] == "CLAIMED"
+        assert await add(c, dict(ADD, token=pilot.mint.NEW), ORDER) == result
+        assert len(case.keys) == 3 and case.keys[1] == case.keys[2]
+        assert (await (await c.post(CLOSE, headers=OWNER)).json())["refund"] == 175
+        assert f.QUOTE not in case.called
+
+
+async def test_pasted_topup_rejection_keeps_balance(setup, case, monkeypatch):
+    async with start(setup, case) as c:
+        await direct(c, case)
+        body = dict(ADD, token=pilot.mint.NEW)
+        for invalid in (
+            dict(body, amount=99),
+            dict(body, token=pilot.mint.token(100, "bad", "sat")),
+        ):
+            assert (await c.post(TOPUP, json=invalid, headers=ORDER)).status == 400
+        case.proof_state = "SPENT"
+        assert (await c.post(TOPUP, json=body, headers=ORDER)).status == 409
+        case.proof_state = "UNSPENT"
+        monkeypatch.setattr(
+            f.Backend,
+            "exchange",
+            pilot.AsyncMock(side_effect=f.Failure(400, "mint_rejected")),
+        )
+        result = await add(c, body, ORDER)
+        assert result["status"] == "REJECTED" and result["available"] == 75
+        assert await pilot.balance(c) == (75, 0)
+        assert await add(c, body, ORDER) == result

@@ -40,8 +40,26 @@ input was free and each output token cost one credit. We used the
 Recovery Key to close the session. OakGate accepted the refund once,
 and Clear Brazil confirmed redemption of all five notes.
 
-**Availability.** Both trials ran on a private Beelink deployment.
-The public Clear402 service still has sessions disabled.
+Both trials ran on a private Beelink deployment. You can now use the
+[public Sessions page](https://compute.safebox.dev/sessions) over HTTPS.
+
+## Choose a key
+
+- **Credit Key** gives you a transferable bearer token. Save the Recovery
+  Key, pay the QR request in OakGate, then copy the resulting Credit Key.
+  Keep both private. Anyone with either copy can access the same funds.
+- **Session API Key** lets Goose spend an allowance. Fund it by QR or
+  choose **Use an existing Credit Key**. Review the mint and amount,
+  save the new credentials separately and confirm redemption. The entire
+  pasted token is exchanged. Its previous copies can no longer be spent.
+- **Already have both?** Open the session using its Session API Key,
+  select **Top up with a Credit Key**, review the amount and confirm.
+  Keep the same key in Goose. Only add funds to a session you trust.
+
+For Goose Desktop, add an OpenAI Compatible custom provider with
+`https://compute.safebox.dev/v1` as the API URL. Leave the base path blank,
+enable streaming and use `openrouter://qwen/qwen3-coder` as the model.
+Enter only the Session API Key in Goose.
 
 ## One question, two purchases
 
@@ -67,7 +85,7 @@ Brazil confirmed that all five digital notes in the refund were redeemed.
 
 ## How the funding page works
 
-1. **Choose an allowance.** On the private Sessions page, enter the number
+1. **Choose an allowance.** On the Sessions page, enter the number
    of Clear Brazil Inference Credits you want the assistant to spend.
 2. **Save both keys.** Your browser creates them. Save them separately in
    a password manager before asking for a QR code. Clear402 holds the
@@ -83,7 +101,7 @@ the Session API Key, the Recovery Key still lets you collect the balance.
 
 ## Check your balance or top up
 
-On the private Sessions page, open **Check balance or top up** and paste
+On the Sessions page, open **Check balance or top up** and paste
 your Session API Key. You can see the credit type, mint, available balance
 and any credits reserved for a payment. Keep the Recovery Key private.
 
