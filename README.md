@@ -5,6 +5,8 @@ It accepts Lightning and Clear Mint Notes through a dedicated Safebox-Acorn
 receiving wallet. The Chat Completions API also supports opt-in
 [Cashu sat payments with change](website/api.md#cashu-sats-with-change). The gateway needs no mint secrets or treasury credentials.
 
+[028 · Prepaid Intelligence: What We’ve Accomplished and What We’ve Learned](docs/028-prepaid-intelligence-what-weve-accomplished-and-what-weve-learned.md) — [Start with the countdown timer](website/milestone-028.md). See how models, tools and payments fit together, what we tested with SmartThing, Taskwell and Goose, and what remains open.
+
 [027 · Self-Hosted Prepaid Intelligence](docs/027-self-hosted-prepaid-intelligence.md) — [How Goose built a countdown timer](website/milestone-027.md). Qwen3 8B ran on Boumster. Goose paid **184 Inference Credits** through Clear402 and kept **379** in change.
 
 [026 · Automatic Model and Rate Discovery](docs/026-automatic-model-and-rate-discovery.md) — [Follow one Credit Key across two coding models](website/milestone-026.md). Goose paid one credit for Mistral Small and used the change to buy a metered Qwen3 Coder answer for 210 credits. It kept **761 credits**.

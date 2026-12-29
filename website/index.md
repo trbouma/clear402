@@ -24,6 +24,13 @@ title: Clear402
 See how a neocloud could pre-sell 10,000 credits to one manufacturer
 without provisioning API keys for 1,000 devices.
 
+## 028 · Prepaid Intelligence: What We’ve Accomplished and What We’ve Learned
+
+[How does an AI answer become a file on your computer?](milestone-028.md)
+Follow a countdown timer from the first request to the last credit
+returned. See what we learned about choosing models, giving an agent
+tools and selling inference from our own GPU.
+
 ## 027 · Self-Hosted Prepaid Intelligence
 
 [Can you sell AI answers from your own GPU?](milestone-027.md)
