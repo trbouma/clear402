@@ -646,3 +646,50 @@ Select **Settings → Pages → Source → GitHub Actions** once. Pull requests
 build the site for review. Pushes to main publish the static site and run
 a separate container check. Runtime wallet credentials stay on the Docker
 host. GitHub Pages serves documentation only.
+
+## Private Ollama chat on Boumster
+
+Set `CLEAR402_BOUMSTER_OLLAMA_URL` to the private Ollama origin reachable
+from the gateway container. Restrict access to the gateway host. Keep
+`CLEAR402_OLLAMA_URL` for the existing models. A Boumster outage never
+redirects a prompt to a different provider.
+
+Append these entries to the existing `metered` list. They reuse the
+`inference-mistral` Inference Credit identity and change journal. Only
+Boumster runs these requests. Each completed output token costs one
+Inference Credit. Input and cached input are free.
+
+```yaml
+  - source: inference-mistral
+    route_id: metered-boumster-qwen25-coder-3b
+    backend: boumster
+    model: qwen2.5-coder:3b
+    operation: chat
+    input_per_token: 0
+    cached_input_per_token: 0
+    output_per_token: 1
+    prompt_overhead: 256
+    output_limit: 512
+    max_tender: 100000
+  - source: inference-mistral
+    route_id: metered-boumster-qwen25-coder-7b
+    backend: boumster
+    model: qwen2.5-coder:7b
+    operation: chat
+    input_per_token: 0
+    cached_input_per_token: 0
+    output_per_token: 1
+    prompt_overhead: 256
+    output_limit: 512
+    max_tender: 100000
+```
+
+Discover both models through `/info` and `/v1/models?operation=metered`.
+Use the advertised route ID and model with the metered chat endpoint.
+These models support conversation only. The gateway reserves 256 tokens
+for template overhead and counts UTF-8 message bytes conservatively against
+the 2,048-token context. It lowers the 512-token answer limit as needed
+and rejects requests with no room for an answer before payment.
+
+To stop new purchases while retaining recovery, keep the route and origin
+configured and set `paused: true` on its row.

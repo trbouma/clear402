@@ -54,8 +54,11 @@ def receiver_key():
     return key
 
 
-def ollama_url():
-    base = os.getenv("CLEAR402_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
+def ollama_url(*, boumster=False):
+    if boumster:
+        base = os.getenv("CLEAR402_BOUMSTER_OLLAMA_URL", "").rstrip("/")
+    else:
+        base = os.getenv("CLEAR402_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
     url = urlsplit(base)
     if (
         url.scheme not in {"http", "https"}
@@ -63,6 +66,7 @@ def ollama_url():
         or url.username is not None
         or url.query
         or url.fragment
+        or (boumster and url.path)
         or url.port == 0
     ):
         raise ValueError("Expected an HTTP(S) Ollama base URL without credentials")

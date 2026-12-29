@@ -627,3 +627,114 @@ async def test_mistral_requires_matching_model_and_inference_credit(setup):
             [MISTRAL_ROW],
             {replace(SOURCE, route_id=MISTRAL.route_id): hosted.MISTRAL_SMALL},
         )
+
+
+def boumster_row(size):
+    return dict(
+        MISTRAL_ROW,
+        backend="boumster",
+        route_id=f"metered-boumster-qwen25-coder-{size}",
+        model=f"qwen2.5-coder:{size}",
+        output_limit=512,
+    )
+
+
+@pytest.mark.parametrize("size", ["3b", "7b"])
+async def test_boumster_chat_isolated_change_replay(setup, monkeypatch, size):
+    from test_funding import token
+    from test_metered_coding import split
+
+    start, w, _ = setup
+    routes = {MISTRAL: hosted.MISTRAL_SMALL}
+    row = boumster_row(size)
+    path = PATH + row["route_id"]
+    body = dict(MISTRAL_BODY, model=row["model"])
+    calls = []
+
+    async def upstream(request):
+        data = await request.json()
+        calls.append(data)
+        assert not {"Authorization", "X-Cashu"} & set(request.headers)
+        assert set(data) == {"model", "messages", "max_tokens", "stream"}
+        assert data["model"] == body["model"] and data["max_tokens"] == 512
+        return web.json_response(response(data["model"]))
+
+    app = web.Application()
+    app.router.add_post("/v1/chat/completions", upstream)
+    monkeypatch.setenv("CLEAR402_OLLAMA_URL", "http://127.0.0.1:1")
+    payment = w.accept_clear_payment_with_change
+    payment.return_value = split(100000, 50, "boumster")
+    async with TestServer(app) as srv:
+        base = str(srv.make_url("/"))
+        monkeypatch.setenv("CLEAR402_BOUMSTER_OLLAMA_URL", base)
+        async with start([MISTRAL_ROW, row], routes) as c:
+            for op in ("", "?operation=metered-coding"):
+                assert (
+                    body["model"] not in await (await c.get("/v1/models" + op)).text()
+                )
+            r = await c.post(path, json=body)
+            assert r.status == 402 and not calls
+            quote = await r.json()
+            terms = quote["terms"]
+            assert base.rstrip("/") not in str(quote)
+            assert terms["provider"] == "ollama" and "coding" not in terms
+            assert terms["max_charge_limit"] == 10000 and terms["max_tokens"] == 512
+            long = dict(
+                body,
+                messages=[
+                    {"role": "user", "content": "界" * 490},
+                    {"role": "assistant", "content": "a" * 500},
+                    {"role": "user", "content": "next"},
+                ],
+            )
+            assert (await c.post(path, json=long)).status == 400
+            h = receipt(quote)
+            h["X-Cashu"] = token(100000, "allowance")
+            paid = await c.post(path, json=body, headers=h)
+            assert paid.status == 200, await paid.text()
+            result = await paid.json()
+            assert result["payment"]["charged"] == 50
+            assert result["payment"]["change"] == 99950
+    async with start([dict(row, paused=True)], routes) as c:
+        assert await (await c.post(path, json=body, headers=h)).json() == result
+    assert len(calls) == 1
+    original, replay = payment.await_args_list
+    assert original.args[1:] == replay.args[1:]
+    assert original.kwargs == replay.kwargs
+
+
+async def test_boumster_invalid_usage_can_cancel(setup, monkeypatch):
+    start, w, _ = setup
+    row = boumster_row("3b")
+    monkeypatch.setenv("CLEAR402_BOUMSTER_OLLAMA_URL", "http://boumster:11434")
+    monkeypatch.setattr(metered.coding, "generate", AsyncMock(return_value={}))
+    async with start([row], {MISTRAL: hosted.MISTRAL_SMALL}) as c:
+        body = dict(MISTRAL_BODY, model=row["model"])
+        path = PATH + row["route_id"]
+        h = receipt(await (await c.post(path, json=body)).json())
+        h["X-Cashu"] = note(1024, p=MISTRAL)
+        assert (await c.post(path, json=body, headers=h)).status == 502
+        assert (await c.post(CANCEL + row["route_id"], headers=h)).status == 200
+        assert (await c.post(path, json=body, headers=h)).status == 409
+    w.accept_clear_payment_with_change.assert_not_awaited()
+
+
+async def test_boumster_requires_matching_private_profile(setup, monkeypatch):
+    start, _, _ = setup
+    routes = {MISTRAL: hosted.MISTRAL_SMALL}
+    row = boumster_row("3b")
+    for url in ("", "http://user@boumster", "http://boumster/v1"):
+        monkeypatch.setenv("CLEAR402_BOUMSTER_OLLAMA_URL", url)
+        with pytest.raises(ValueError):
+            start([row], routes)
+    monkeypatch.setenv("CLEAR402_BOUMSTER_OLLAMA_URL", "http://boumster:11434")
+    for bad in (
+        {"backend": "unknown"},
+        {"model": "qwen2.5-coder:7b"},
+        {"operation": "coding"},
+        {"output_limit": 513},
+        {"source": SOURCE.route_id},
+        {"prompt_overhead": 1},
+    ):
+        with pytest.raises(ValueError):
+            start([dict(row, **bad)], {**routes, SOURCE: MODEL})

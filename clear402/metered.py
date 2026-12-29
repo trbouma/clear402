@@ -20,6 +20,11 @@ from .settlement import fingerprint
 SOURCE = "inference-numes-deepseek-1017"
 ROUTE = "metered-numes-deepseek-1017"
 CODING_ROUTE = ROUTE + "-coding"
+BOUMSTER_MODELS = {
+    f"metered-boumster-qwen25-coder-{size}": f"qwen2.5-coder:{size}"
+    for size in ("3b", "7b")
+}
+BOUMSTER_CONTEXT = 2048
 MISTRAL_CHAT_ROUTE = "metered-openrouter-mistral-small"
 QWEN_ROUTE = "metered-openrouter-qwen3-coder"
 QWEN_MODEL = "openrouter://qwen/qwen3-coder"
@@ -260,8 +265,12 @@ def configure(
         "output_limit",
     }
     for row in rows:
-        # The Qwen coding offer borrows only the source credit and change
-        # journal. It does not publish a fixed-price chat route.
+        # These offers borrow only the source credit identity and change journal.
+        boumster = isinstance(row, dict) and row.get("backend") == "boumster"
+        if boumster:
+            row = row.copy()
+            row.pop("backend")
+            local_model = row.pop("model", None)
         qwen = isinstance(row, dict) and row.get("model") == QWEN_MODEL
         mistral_chat = (
             isinstance(row, dict) and row.get("model") == hosted.MISTRAL_SMALL
@@ -306,6 +315,7 @@ def configure(
             or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", route)
             or route in pilots
             or route in used
+            or (route in BOUMSTER_MODELS) != boumster
             or route in (ROUTE, CODING_ROUTE)
         ):
             raise ValueError("Invalid or conflicting metered route ID")
@@ -329,6 +339,19 @@ def configure(
             raise ValueError(
                 "Expected cached input rate between zero and the input rate"
             )
+        if boumster:
+            if (
+                local_model != BOUMSTER_MODELS[route]
+                or source != "inference-mistral"
+                or model != hosted.MISTRAL_SMALL
+                or row["operation"] != "chat"
+                or (p.mint, p.unit, p.keyset) != (MINT, UNIT, KEYSET)
+                or cached_rate is None
+                or row["prompt_overhead"] != 256
+                or "response_model" in row
+            ):
+                raise ValueError("Invalid Boumster Inference Credit chat profile")
+            model = local_model
         if qwen:
             if (
                 route != QWEN_ROUTE
@@ -370,6 +393,8 @@ def configure(
             raise ValueError("Expected a boolean metered pause flag")
         structured = row["operation"] == "coding"
         maximum = 16384 if qwen else 8192
+        if boumster:
+            maximum = 512
         if provider != "ollama":
             provider_limit = hosted.settings(provider)[1]
             if mistral_chat:
@@ -386,7 +411,7 @@ def configure(
                 "max_tender",
                 tender,
                 MAX_INFERENCE_TENDER
-                if qwen or mistral_chat
+                if qwen or mistral_chat or boumster
                 else min(changes[p].limit, 10_000),
             ),
         ]:
@@ -398,8 +423,9 @@ def configure(
             route=route,
             policy=p,
             offer=change.Offer.build(p, model, tender, changes[p].journal)
-            if qwen or mistral_chat
+            if qwen or mistral_chat or boumster
             else changes[p],
+            boumster=boumster,
             mistral_chat=mistral_chat,
             qwen=qwen,
             extended=qwen,
@@ -414,7 +440,11 @@ def configure(
             limit=row["output_limit"],
             tender_limit=tender,
             structured=structured,
-            ollama_base=ollama_url() if provider == "ollama" else None,
+            ollama_base=ollama_url(boumster=True)
+            if boumster
+            else ollama_url()
+            if provider == "ollama"
+            else None,
             response_model=response_model,
             paused=paused,
         )
@@ -447,6 +477,7 @@ class Pilot:
     allow_passthrough: bool = False
     extended: bool = False
     qwen: bool = False
+    boumster: bool = False
     mistral_chat: bool = False
     cached_input_rate: int | None = None
 
@@ -487,7 +518,7 @@ class Pilot:
             terms["usage_fields"].append("prompt_tokens_details.cached_tokens")
         # Preserve signed terms for existing offers and saved purchases.
         if (
-            self.dedicated_coding or self.mistral_chat
+            self.dedicated_coding or self.mistral_chat or self.boumster
         ) and self.tender_limit > MAX_CALL_CHARGE:
             terms["max_charge_limit"] = MAX_CALL_CHARGE
         if self.structured:
@@ -543,6 +574,12 @@ class Pilot:
             )
         else:
             bound = self.overhead + sum(len(m["content"].encode()) for m in messages)
+        # Ollama can silently trim older turns. Bound the entire exchange
+        # before quoting, including the template and space for the answer.
+        if self.boumster:
+            limit = min(limit, BOUMSTER_CONTEXT - bound)
+            if limit < 1:
+                raise ValueError("Boumster context full")
         available = (cap * SCALE - self.input_rate * bound) // self.output_rate
         if available < 1:
             raise ValueError
