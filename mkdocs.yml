@@ -47,6 +47,7 @@ nav:
       - HTTP API and retries: api.md
   - Policy briefs:
       - From one account to none: policy-briefs/accountless-inference.md
+  - "029 · Ecash-Backed Ephemeral API Sessions": milestone-029.md
   - "028 · Prepaid Intelligence: What We’ve Accomplished and What We’ve Learned": milestone-028.md
   - "027 · Self-Hosted Prepaid Intelligence": milestone-027.md
   - "026 · Automatic Model and Rate Discovery": milestone-026.md

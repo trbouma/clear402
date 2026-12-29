@@ -24,6 +24,12 @@ title: Clear402
 See how a neocloud could pre-sell 10,000 credits to one manufacturer
 without provisioning API keys for 1,000 devices.
 
+## 029 · Ecash-Backed Ephemeral API Sessions
+
+[Could you give an existing coding assistant a prepaid allowance?](milestone-029.md)
+Our proposal gives the assistant a key to buy answers and the funder a
+separate key to close the session and collect the change.
+
 ## 028 · Prepaid Intelligence: What We’ve Accomplished and What We’ve Learned
 
 [How does an AI answer become a file on your computer?](milestone-028.md)
