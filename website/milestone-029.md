@@ -1,23 +1,66 @@
 ---
 title: Ecash-Backed Ephemeral API Sessions
-description: Goose kept the same API key through an OakGate top-up. Four Qwen3 Coder calls cost 19 credits. The funder collected 181 credits in OakGate.
+description: We used a prepaid Session API Key in unmodified Goose Desktop. See how to connect Goose, top up an allowance and collect change.
 ---
 
 # 029 — Ecash-Backed Ephemeral API Sessions
 
-**We topped up Goose’s allowance without changing its API key.**
+**We gave Goose Desktop a prepaid allowance using its existing API key field.**
 
-On 29 December 2026, we used OakGate to give Goose 100 Inference Credits
-and added another 100 after its first answer. Goose spent 19 credits
-across two questions. We collected the remaining **181 credits** in OakGate.
+We connected the unmodified desktop app to Clear402 over public HTTPS
+and got an answer using a Session API Key. We didn’t need to install a
+plugin, open an SSH tunnel or give Goose an OpenRouter key.
 
-In our [earlier Goose tests](milestone-026.md), we changed the software
-so it could pay with digital cash. This time we used the official Goose
-1.64.0 release exactly as shipped. We selected its built-in OpenAI
-connection and gave it a server address, a model name and a Session API
-Key. Clear402 handled the payments.
+## Try it in Goose Desktop
 
-## Two questions, one Session API Key
+1. Open [Clear402 Sessions](https://compute.safebox.dev/sessions) and
+   choose **Session API Key**. Pay with OakGate or use an existing
+   Credit Key. Save the Session API Key and Recovery Key separately.
+2. In Goose Desktop, add an **OpenAI Compatible** custom provider.
+   Set the API URL to `https://compute.safebox.dev/v1`, leave the base
+   path blank and enable streaming.
+3. Enter `openrouter://qwen/qwen3-coder` as the model. Paste only the
+   **Session API Key** (`sk-…`) into the API key field. Keep the
+   **Recovery Key** (`rk-…`) for collecting your change.
+4. Select the provider and ask a short question. Return to Sessions
+   and choose **Check balance or top up** to see what remains.
+
+In our [earlier Goose tests](milestone-026.md), we modified Goose to
+hold digital cash and save the change after each call. Here, **Clear402
+holds the change**. Goose can keep using the same Session API Key.
+
+## Two models, one allowance
+
+When the Sessions page lists both models, copy both IDs into the same
+Goose provider. Keep the same Session API Key when you switch.
+
+| Model ID | Where it runs | Maximum credits per call |
+| --- | --- | ---: |
+| `openrouter://qwen/qwen3-coder` | OpenRouter | 10,000 |
+| `qwen3:8b` | Boumster, our own Ollama server | 1,024 |
+
+Each model has its own rate. In a simulated test, we started with 75
+credits. Boumster used three credits to request a tool, then the
+OpenRouter model used five to answer with the tool’s result. Closing
+the session returned **67 credits**.
+
+If Boumster goes offline, Clear402 removes it from discovery. You can
+choose OpenRouter yourself. Clear402 never sends a local request to a
+cloud provider automatically. A pending payment must settle or be
+recovered before either model can spend again.
+
+## How we verified the numbers with Goose CLI
+
+We tracked spending and refunds in two separate trials using the
+unmodified Goose command-line app (version 1.64.0) on a private
+deployment. The figures below belong to those trials. We didn’t
+measure the cost of the Desktop test.
+
+### Two questions, one Session API Key
+
+On 29 December 2026, we funded Goose with 100 Inference Credits and
+added another 100 after its first answer. Goose spent 19 credits and
+we collected **181 credits** in OakGate.
 
 We asked Qwen3 Coder through OpenRouter two small questions so we could
 follow each purchase. Each question triggered two paid calls.
@@ -40,28 +83,7 @@ input was free and each output token cost one credit. We used the
 Recovery Key to close the session. OakGate accepted the refund once,
 and Clear Brazil confirmed redemption of all five notes.
 
-Both trials ran on a private Beelink deployment. You can now use the
-[public Sessions page](https://compute.safebox.dev/sessions) over HTTPS.
-
-## Choose a key
-
-- **Credit Key** gives you a transferable bearer token. Save the Recovery
-  Key, pay the QR request in OakGate, then copy the resulting Credit Key.
-  Keep both private. Anyone with either copy can access the same funds.
-- **Session API Key** lets Goose spend an allowance. Fund it by QR or
-  choose **Use an existing Credit Key**. Review the mint and amount,
-  save the new credentials separately and confirm redemption. The entire
-  pasted token is exchanged. Its previous copies can no longer be spent.
-- **Already have both?** Open the session using its Session API Key,
-  select **Top up with a Credit Key**, review the amount and confirm.
-  Keep the same key in Goose. Only add funds to a session you trust.
-
-For Goose Desktop, add an OpenAI Compatible custom provider with
-`https://compute.safebox.dev/v1` as the API URL. Leave the base path blank,
-enable streaming and use `openrouter://qwen/qwen3-coder` as the model.
-Enter only the Session API Key in Goose.
-
-## One question, two purchases
+### One question, two purchases
 
 In an earlier, separate trial we funded a session with 100 credits and asked
 Qwen3 Coder through OpenRouter to multiply **17 × 23**. Goose answered
@@ -82,6 +104,19 @@ We used the Recovery Key to close the session. The assistant’s key
 immediately stopped working. Asking for the refund again returned the
 same [Credit Key](milestone-025.md). OakGate accepted it once, and Clear
 Brazil confirmed that all five digital notes in the refund were redeemed.
+
+## Choose a key
+
+- **Credit Key** gives you a transferable bearer token. Save the Recovery
+  Key, pay the QR request in OakGate, then copy the resulting Credit Key.
+  Keep both private. Anyone with either copy can access the same funds.
+- **Session API Key** lets Goose spend an allowance. Fund it by QR or
+  choose **Use an existing Credit Key**. Review the mint and amount,
+  save the new credentials separately and confirm redemption. The entire
+  pasted token is exchanged. Its previous copies can no longer be spent.
+- **Already have both?** Open the session using its Session API Key,
+  select **Top up with a Credit Key**, review the amount and confirm.
+  Keep the same key in Goose. Only add funds to a session you trust.
 
 ## How the funding page works
 

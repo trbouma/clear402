@@ -1,4 +1,4 @@
-"""Opt-in OpenAI adapter around the existing metered Qwen purchase journal."""
+"""Opt-in OpenAI adapter around the existing metered coding purchase journal."""
 
 import asyncio
 import fcntl
@@ -17,7 +17,7 @@ from .funding import Failure, digest, require
 from .sessions import describe
 
 
-def parse(data):
+def parse(data, meter):
     # Request a complete upstream answer. Emit SSE only after durable settlement.
     stream = data.pop("stream", False)
     options = data.pop("stream_options", {})
@@ -25,7 +25,6 @@ def parse(data):
     coding.require(not options or (stream and set(options) == {"include_usage"}))
     usage = options.get("include_usage", False)
     coding.require(type(usage) is bool and "clear402_context" not in data)
-    coding.require(data.get("model") == metered.QWEN_MODEL)
     data["stream"] = False
     # Goose can represent plain text using OpenAI content parts.
     for message in data.get("messages", []):
@@ -42,7 +41,7 @@ def parse(data):
                 )
             )
             message["content"] = "".join(p["text"] for p in content)
-    _, canonical, _ = coding.parse(data, request_limit=16384, extended=True)
+    _, canonical, _ = coding.parse(data, request_limit=16384, extended=meter.extended)
     return json.loads(canonical), stream, usage
 
 
@@ -86,17 +85,27 @@ def deliver(answer, stream, usage):
 class SessionInference:
     def __init__(self, store, meters, lock, wallet_lock, wallet, check_notes, accept):
         self.store = store
-        self.meter = meters.get(metered.QWEN_ROUTE)
-        if (
-            not self.meter
-            or not self.meter.qwen
-            or not self.meter.structured
-            or sum(
-                m.structured and m.model == metered.QWEN_MODEL for m in meters.values()
-            )
-            != 1
+        # Only admit reviewed coding profiles. Keep paused/offline meters for
+        # settlement and never resolve an ambiguous ID by provider availability.
+        self.meters = {}
+        for route, model in (
+            (metered.QWEN_ROUTE, metered.QWEN_MODEL),
+            (metered.BOUMSTER_CODING, metered.BOUMSTER_MODELS[metered.BOUMSTER_CODING]),
         ):
-            raise ValueError("Session inference requires one metered Qwen3 Coder offer")
+            meter = meters.get(route)
+            if meter is None and route == metered.BOUMSTER_CODING:
+                continue
+            if (
+                not meter
+                or not meter.structured
+                or meter.model != model
+                or not (meter.qwen if route == metered.QWEN_ROUTE else meter.boumster)
+                or sum(m.structured and m.model == model for m in meters.values()) != 1
+            ):
+                raise ValueError(
+                    f"Session inference requires one compatible offer for {model}"
+                )
+            self.meters[model] = meter
         self.turns = {}
         self.lock = lock
         self.wallet_lock = wallet_lock
@@ -108,13 +117,22 @@ class SessionInference:
                 creation TEXT NOT NULL, request TEXT NOT NULL, sealed BLOB NOT NULL,
                 PRIMARY KEY(creation,request))""")
 
+    @property
+    def available(self):
+        return [meter for meter in self.meters.values() if meter.available]
+
+    @staticmethod
+    def call_limit(meter):
+        return min(
+            metered.MAX_CALL_CHARGE,
+            meter.describe().get("max_charge_limit", meter.tender_limit),
+        )
+
     def catalogue(self, models):
         result = []
         for model in models:
-            if (
-                model["id"] == self.meter.model
-                and model["clear402"][0]["route_id"] == self.meter.route
-            ):
+            meter = self.meters.get(model["id"])
+            if meter and model["clear402"][0]["route_id"] == meter.route:
                 model["session"] = {"stream": True, "delivery": "after_settlement"}
                 result.append(model)
         return result
@@ -147,12 +165,28 @@ class SessionInference:
         return saved["answer"]
 
     def reserve(self, job, data, key, binding):
-        meter = self.meter
+        meter = self.meters[data["model"]]
         require(meter.available, 503, "provider_unavailable")
         require(job["token"], 402, "insufficient_credits")
         available = describe(job)["available"]
         require(available <= meter.tender_limit, 409, "tender_limit_exceeded")
-        cap = min(available, metered.MAX_CALL_CHARGE)
+        cap = min(available, self.call_limit(meter))
+        if meter.boumster:
+            # Bind retries to the original request but sign the exact bounded
+            # payload sent to Ollama. Never truncate history or tool results.
+            field = (
+                "max_completion_tokens"
+                if "max_completion_tokens" in data
+                else "max_tokens"
+            )
+            data = dict(data)
+            data[field] = min(data.get(field, meter.limit), meter.limit)
+            bound = meter.overhead + len(
+                coding.canonical(data, max_chars=coding.EXTENDED_CHARS).encode()
+            )
+            room = metered.BOUMSTER_LARGE_CONTEXT - bound
+            require(room > 0, 400, "context_length_exceeded")
+            data[field] = min(room, data[field])
         try:
             terms = meter.terms(data, cap, int(time.time()) + 300)
         except ValueError:
@@ -160,12 +194,14 @@ class SessionInference:
         retry = secrets.token_hex(32)
         return {
             "request": key,
+            "model": meter.model,
+            "route": meter.route,
             "binding": binding,
             "cap": cap,
             "retry": retry,
             "quote": meter.quote(terms),
             "operation": change.digest("session-qwen-v1", job["id"], retry, binding),
-        }
+        }, data
 
     def update(self, job, answer=None, token=None):
         with self.store.transaction() as db:
@@ -200,8 +236,14 @@ class SessionInference:
     async def settle(self, job, data):
         # Only the caller that persisted a fresh reservation may generate.
         # Recovery can finish an existing receipt but never buy another answer.
-        meter = self.meter
         saved = job["purchase"]
+        # Pre-multi-model reservations could only have used OpenRouter.
+        meter = self.meters.get(saved.get("model", metered.QWEN_MODEL))
+        require(
+            meter is not None and saved.get("route", metered.QWEN_ROUTE) == meter.route,
+            503,
+            "purchase_pending",
+        )
         token = job["token"]
         proofs = meter.tender(token)
         amount = sum(p.amount for p in proofs)
@@ -302,7 +344,7 @@ class SessionInference:
                         "purchase_pending",
                     )
                 else:
-                    job["purchase"] = self.reserve(job, data, key, binding)
+                    job["purchase"], data = self.reserve(job, data, key, binding)
                     self.store.save(db, job)
             result = await self.settle(job, None if pending else data)
             require(result is not None, 409, "purchase_not_charged")
@@ -322,13 +364,12 @@ class SessionInference:
             key = digest(keys[0]) if keys else secrets.token_hex(32)
             spend = digest(request.headers["Authorization"].partition(" ")[2][3:])
             try:
-                data, stream, usage = parse(
-                    await funding.read(
-                        request.content, self.meter.context_bytes or 96 * 1024
-                    )
-                )
+                data = await funding.read(request.content, coding.EXTENDED_BYTES)
+                meter = self.meters.get(data.get("model"))
+                coding.require(meter is not None)
+                data, stream, usage = parse(data, meter)
             except (ValueError, TypeError, RecursionError):
-                return error(400, "Invalid Qwen coding request.", "invalid_messages")
+                return error(400, "Invalid session coding request.", "invalid_messages")
             result = await self.run(spend, data, key)
             if isinstance(result, web.Response):
                 return result

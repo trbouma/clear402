@@ -261,12 +261,11 @@
       <h1>Get a Credit Key or Session API Key</h1>
       <p>Carry the credits yourself or give an assistant a prepaid allowance.</p>
       <section class="banner">
-        <span class="label">Clear Brazil · Inference Credits</span> <strong>Qwen3 Coder</strong>
-        <p>
-          Metered through OpenRouter. Each request can spend up to 10,000 credits. One prompt can trigger several
-          requests.
-        </p>
-        <p>Credits per million tokens · __RATES__</p>
+        <span class="label">Clear Brazil · Inference Credits</span>
+        <p>One Session API Key shares a balance across the models below.
+          One prompt can trigger several paid calls.</p>
+        <small>Inference Credits per million tokens</small>
+        __RATES__
       </section>
       <section id="start">
         <h2>Choose a key</h2>
@@ -349,15 +348,8 @@
           <div class="field">
             <input id="base" readonly /><button data-copy="base" class="secondary">Copy URL</button>
           </div>
-          <label for="model">Model ID</label>
-          <div class="field">
-            <input id="model" readonly value="openrouter://qwen/qwen3-coder" /><button
-              data-copy="model"
-              class="secondary"
-            >
-              Copy model
-            </button>
-          </div>
+          <p>Add each model ID you want to use to the same provider.</p>
+          __MODELS__
         </div>
       </section>
       <section id="confirm" hidden>
@@ -619,7 +611,7 @@
             topup_pending: "A top-up is already pending. Refresh the balance to resume it.",
             session_closed: "Spending has stopped. Use the Recovery Key to check the session.",
             review_required: "Keep your Recovery Key and request operator review. Do not pay again.",
-            provider_unavailable: "Qwen is unavailable. Try again later.",
+            provider_unavailable: "Session models are unavailable. Try again later.",
             purchase_busy: "A request is still running. Check again shortly.",
             creation_conflict: "These keys already belong to a different request.",
           };
@@ -666,8 +658,8 @@
         el("id").textContent = data.session_id;
         for (const key of ["available", "reserved"]) el(key).textContent = number(data[key]);
         show("settings", active);
-        show("access", active && owner);
-        show("lost", !el("sk").value);
+        show("access", active);
+        show("lost", owner && !el("sk").value);
         el("sk").parentElement.hidden = el("sk").labels[0].hidden = !el("sk").value;
         show("warning", false);
         show("close", active && owner);

@@ -1,6 +1,6 @@
 # 029 — Ecash-Backed Ephemeral API Sessions
 
-**Phase 5 · OakGate QR funding and key management. Live funding, top-up and refund verified on 29 December 2026. Public HTTPS pilot, disabled by default on new installations.**
+**Live with unmodified Goose Desktop over public HTTPS. Sessions remain disabled by default on new installations.**
 
 [Visitor overview](../website/milestone-029.md) · [Credit Keys](025-credit-keys-and-prepaid-intelligence.md) · [Funding Gateway](016-clear402-funding-gateway.md) · [Model discovery](026-automatic-model-and-rate-discovery.md) · [Self-hosted inference](027-self-hosted-prepaid-intelligence.md)
 
@@ -11,7 +11,36 @@ a modified client can pay with ecash. In the session pilot, Clear402 holds the c
 between purchases. An unmodified client can use its existing OpenAI
 provider while the funder retains the right to close the session.
 
-## Live round trip · 29 December 2026
+## Live test · Goose Desktop over public HTTPS
+
+The operator confirmed that an unmodified Goose Desktop client received
+a model response using a Session API Key from the
+[public Sessions page](https://compute.safebox.dev/sessions). The client
+connected directly to Clear402 over HTTPS without an SSH tunnel, a
+Clear402 plugin or the operator’s OpenRouter credentials.
+
+To reproduce the setup, fund a public session and add a custom provider
+in Goose Desktop using the settings shown on the Sessions page.
+
+| Goose Desktop setting | Value |
+| --- | --- |
+| Provider type | OpenAI Compatible |
+| API URL | `https://compute.safebox.dev/v1` |
+| Additional base path | Leave blank |
+| Model | `openrouter://qwen/qwen3-coder` |
+| API key | Session API Key (`sk-…`) |
+| Streaming | Enabled |
+
+Goose sends the same bearer credential on each request. Clear402
+settles each purchase and retains the change for the next call. Keep
+the Recovery Key (`rk-…`) outside Goose so the funder can close the
+session and collect the balance.
+
+This test confirmed that the desktop setup works. The call counts,
+charges and refunds below come from separate private Goose CLI trials.
+We did not measure the Desktop session’s spending.
+
+## Private Goose CLI round trip · 29 December 2026
 
 The private Beelink deployment used a separate receiving wallet and
 journal. A loopback listener and SSH tunnel kept the pilot off the public
@@ -52,7 +81,7 @@ streaming, closure and repeatable refund retrieval. Tool execution and
 interrupted-payment scenarios remain separate synthetic tests. The pilot
 does not implement automatic expiry.
 
-## Live top-up
+## Private Goose CLI top-up
 
 Later on 29 December 2026, the first session was already closed.
 We funded a fresh session on the private Beelink pilot to test whether an assistant could keep using
@@ -211,7 +240,7 @@ observed `tools` and `tool_choice`. With discovery alone, Phase 2 returns HTTP 4
 `session_inference_disabled` before dispatch. Goose treats HTTP 403 as
 bad credentials, so it would misreport this boundary.
 
-## Phase 3 funded inference with Qwen3 Coder
+## Phase 3 funded inference across models
 
 For a private test, configure the Phase 1 gateway, durable payment storage,
 a change-enabled source and the metered OpenRouter Qwen3 Coder coding route.
@@ -221,10 +250,25 @@ and signing secret stable. Use a single host with local SQLite and file
 locking. Leave the pilot private until live settlement and operational
 recovery have been verified.
 
-Use Goose's standard `openai` provider with the Phase 2 settings. The only
-session model in this mode is `openrouter://qwen/qwen3-coder`. Public and
-native clients retain their existing offers. The session entry's `session`
-field describes streaming delivery separately from the native coding limits.
+Use Goose's standard `openai` provider with the Phase 2 settings.
+The same Session API Key draws on one Clear Brazil Inference Credit
+balance across both supported coding routes. The OpenRouter route
+remains required. Configuring the existing metered Boumster coding
+offer also enables it for sessions. Chat-only and fixed-price offers
+remain outside funded session inference.
+
+| Model ID | Backend | Maximum output tokens | Maximum credits per call |
+| --- | --- | ---: | ---: |
+| `openrouter://qwen/qwen3-coder` | OpenRouter | 16,384 | 10,000 |
+| `qwen3:8b` | Boumster · Ollama | 2,048 | 1,024 |
+
+Authenticated `GET /v1/models` lists available models with their own
+rates, tool capabilities and limits. The `session` field describes
+buffered streaming. For Boumster the adapter reserves space for the
+conversation and tools in the 8,192-token context, reducing output
+space as needed. An oversized prompt fails before reservation. Thinking
+is disabled. Five output tokens at 500,000 credits per million cost
+three whole credits after rounding.
 
 1. Authenticate the spending key and validate the conversation, including
    system instructions, tool definitions, call IDs and results. The client
@@ -233,7 +277,7 @@ field describes streaming delivery separately from the native coding limits.
    may be in flight. A distinct overlapping request can wait in the same
    process and gets a new budget based on the resulting change.
 3. Apply the configured standard rates and cap each purchase at the lesser
-   of the remaining allowance and 10,000 credits. Reduce the output limit
+   of the remaining allowance and the selected model’s credit limit. Reduce the output limit
    to fit. Reject an unaffordable request before inference. The full token
    can temporarily appear under `reserved` even when the cap is smaller.
 4. Use the existing metered receipt and wallet settlement paths. Persist
@@ -256,14 +300,20 @@ In our test Goose sent no such key and made a background request. One
 user turn can therefore involve several charges. Check the balance before
 repeating an interrupted turn.
 
-While payment is unresolved, new spending is blocked. To reconcile a purchase without requesting closure, send
+Each reservation records its model and route. Older reservations without
+these fields belong to Qwen3 Coder on OpenRouter. A missing route keeps
+the reservation pending until the operator restores that route. A paused
+or offline route can still settle a saved receipt. No purchase fails over
+to a different provider.
+
+While payment is unresolved, new spending on either model is blocked. To reconcile a purchase without requesting closure, send
 an empty `POST /v1/session/recover` with `Authorization: Bearer rk-…`.
 This returns balance metadata only. It can finish a saved purchase at
 its original price without rerunning inference. If there is no receipt,
 it requires verified unspent proofs before releasing the reservation.
-If uncertain, keep the journal and retry recovery. Pause the Qwen route
+If uncertain, keep the journal and retry recovery. Pause both configured routes
 to drain existing purchases before disabling session inference. Keep
-the route configured for recovery.
+the original routes configured for recovery.
 
 ### Repeatable offline check
 
@@ -271,7 +321,10 @@ Run `CLEAR402_TEST_GOOSE=/absolute/path/to/goose python -m pytest -q tests/goose
 with a trusted local CLI. The test creates a disposable profile and local
 greeting fixture. The standard OpenAI provider discovered Qwen, read the
 streamed tool call, returned the fixture and displayed the final answer.
-Three simulated five-credit calls left 60 of 75 credits for withdrawal.
+The smoke test runs separately for each model with synthetic responses.
+A separate shared-balance test starts with 75 credits, spends three on
+a Boumster tool call, spends five on an OpenRouter follow-up and
+returns 67 on closure.
 The regular suite separately exercises a local OpenRouter stand-in,
 exact payment, concurrent requests, replay and restart recovery.
 No live provider, mint or real funds were used.
@@ -519,5 +572,6 @@ revenue, mint fees and remaining value separately.
 Defer key rotation, parallel purchases within one session,
 automatic expiry and multi-mint sessions. A later **1,000-sat** trial
 should exercise fee accounting and verify that the chosen sat offer’s
-tender limits and coding capabilities suit the client. No claim of
-unmodified-client compatibility follows from the earlier native Goose tests.
+tender limits and coding capabilities suit the client. The live CLI and
+Desktop tests establish compatibility with Goose. Other clients still
+need independent verification.

@@ -49,6 +49,9 @@ const assert=require('node:assert/strict');
  await p.fill('#restoreKey',sk);
  await p.click('#resume');
  await p.waitForSelector('#topup');
+ assert(await p.isVisible('#settings') && await p.isHidden('#sk'));
+ assert.equal(await p.inputValue('#model'),'openrouter://qwen/qwen3-coder');
+ assert.equal(await p.inputValue('#model1'),'qwen3:8b');
  assert(await p.isHidden('#close') && await p.isHidden('#recover') && await p.isHidden('#refund'));
  assert((await p.innerText('#credit')).includes('cmu-008057f10479383f'));
  await fit();
@@ -87,8 +90,11 @@ const assert=require('node:assert/strict');
 
 
 @pytest.mark.asyncio
-async def test_page(setup, case):
-    async with page.start(setup, case) as client:
+async def test_page(setup, case, monkeypatch):
+    monkeypatch.setenv("CLEAR402_BOUMSTER_OLLAMA_URL", "http://localhost:11434")
+    case.session_page = True
+    case.refresh_amount = 100
+    async with page.pilot.multi(setup, case) as client:
         proc = await asyncio.create_subprocess_exec(
             "node",
             "-e",

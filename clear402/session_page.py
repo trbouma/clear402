@@ -4,6 +4,7 @@ import hashlib
 import secrets
 import sqlite3
 import time
+from html import escape
 from pathlib import Path
 
 from aiohttp import web
@@ -22,11 +23,11 @@ class SessionPage:
         self.backend = store.backend
         if not self.backend.dest.receiver:
             raise ValueError("Session page requires Inference Credit QR funding")
-        self.meter = store.inference.meter
+        self.inference = store.inference
         self.maximum = min(
             self.backend.quote_limit,
             self.backend.refresh_limit,
-            self.meter.tender_limit,
+            *(meter.tender_limit for meter in self.inference.meters.values()),
         )
         self.busy = set()
         with store.transaction() as db:
@@ -49,15 +50,29 @@ class SessionPage:
         nonce = secrets.token_urlsafe(24)
         html = Path(__file__).with_name("sessions.html").read_text()
         html = html.replace("__NONCE__", nonce).replace("__LIMIT__", str(self.maximum))
-        rates = self.meter.describe()
-        cached = rates.get("cached_input_per_million", rates["input_per_million"])
-        html = html.replace(
-            "__RATES__",
-            (
+        prices, fields = [], []
+        for index, meter in enumerate(self.inference.available):
+            rates = meter.describe()
+            cached = rates.get("cached_input_per_million", rates["input_per_million"])
+            name = (
+                "Qwen3 8B · Boumster" if meter.boumster else "Qwen3 Coder · OpenRouter"
+            )
+            prices.append(
+                f"<p><strong>{name}</strong><br>"
                 f"{rates['input_per_million']:,} input · {cached:,} cached input · "
-                f"{rates['output_per_million']:,} output"
-            ),
+                f"{rates['output_per_million']:,} output<br>"
+                f"Up to {self.inference.call_limit(meter):,} credits per call</p>"
+            )
+            field = f"model{index}" if index else "model"
+            fields.append(
+                f'<label for="{field}">{name}</label><div class="field">'
+                f'<input id="{field}" readonly value="{escape(meter.model)}">'
+                f'<button data-copy="{field}" class="secondary">Copy model</button></div>'
+            )
+        html = html.replace(
+            "__RATES__", "".join(prices) or "No session models are online."
         )
+        html = html.replace("__MODELS__", "".join(fields))
         return web.Response(
             text=html,
             content_type="text/html",
@@ -103,7 +118,11 @@ class SessionPage:
                     )
                 return job
             require(data, 404, "unknown_session")
-            require(credit_only or self.meter.available, 503, "provider_unavailable")
+            require(
+                credit_only or bool(self.inference.available),
+                503,
+                "provider_unavailable",
+            )
             require(
                 not db.execute(
                     "SELECT 1 FROM api_sessions WHERE spend=? OR recovery=?",
@@ -255,7 +274,7 @@ class SessionPage:
         require(job["state"] == "active", 409, "session_closed")
         require("purchase" not in job, 409, "purchase_pending")
         require("topup" not in job, 409, "topup_pending")
-        require(self.meter.available, 503, "provider_unavailable")
+        require(bool(self.inference.available), 503, "provider_unavailable")
         require(
             describe(job)["available"] + amount <= self.maximum, 400, "combined_limit"
         )
