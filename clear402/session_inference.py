@@ -22,36 +22,75 @@ MAX_WAITERS = 4
 QUEUE_WAIT_SECONDS = 45
 
 
+# These are client preferences. Gemini's upstream effort stays fixed in
+# gemini.restore. Discard recognized preferences before binding the purchase
+# so retries remain equivalent to the original minimal/omitted requests.
+GEMINI_EFFORTS = ("off", "none", "minimal", "low", "medium", "high", "xhigh", "max")
+
+
+class SessionRequestError(ValueError):
+    """Only fixed, public validation messages may be returned to the client."""
+
+
 def parse(data, meter):
     # Request a complete upstream answer. Emit SSE only after durable settlement.
     stream = data.pop("stream", False)
     options = data.pop("stream_options", {})
-    coding.require(type(stream) is bool and isinstance(options, dict))
-    coding.require(not options or (stream and set(options) == {"include_usage"}))
+    if (
+        type(stream) is not bool
+        or not isinstance(options, dict)
+        or (options and (not stream or set(options) != {"include_usage"}))
+    ):
+        raise SessionRequestError(
+            "Use a boolean stream value and only set stream_options.include_usage when streaming."
+        )
     usage = options.get("include_usage", False)
-    coding.require(type(usage) is bool and "clear402_context" not in data)
+    if type(usage) is not bool:
+        raise SessionRequestError("stream_options.include_usage must be a boolean.")
+    if "clear402_context" in data:
+        raise SessionRequestError("Omit clear402_context when using a Session API Key.")
     data["stream"] = False
     # Goose can represent plain text using OpenAI content parts.
-    for message in data.get("messages", []):
-        coding.require(isinstance(message, dict))
+    messages = data.get("messages")
+    if not isinstance(messages, list) or not 1 <= len(messages) <= coding.MAX_MESSAGES:
+        raise SessionRequestError(f"Send between 1 and {coding.MAX_MESSAGES} messages.")
+    for message in messages:
+        if not isinstance(message, dict):
+            raise SessionRequestError("Each message must be an object with a role.")
         content = message.get("content")
         if isinstance(content, list):
-            coding.require(
-                all(
-                    isinstance(p, dict)
-                    and set(p) == {"type", "text"}
-                    and p["type"] == "text"
-                    and isinstance(p["text"], str)
-                    for p in content
-                )
-            )
+            if not all(
+                isinstance(p, dict)
+                and set(p) == {"type", "text"}
+                and p["type"] == "text"
+                and isinstance(p["text"], str)
+                for p in content
+            ):
+                raise SessionRequestError("Session messages support text content only.")
             message["content"] = "".join(p["text"] for p in content)
     # Stock Goose uses Gemini's native 65,536-token request default.
     # Keep it in the request binding. The offer and balance constrain generation.
     request_limit = 16384
     if meter.route == gemini.ROUTE:
-        coding.require(data.pop("reasoning_effort", "minimal") == "minimal")
+        effort = data.pop("reasoning_effort", "minimal")
+        if not isinstance(effort, str) or effort.lower() not in GEMINI_EFFORTS:
+            raise SessionRequestError(
+                "Omit reasoning_effort or choose "
+                + ", ".join(GEMINI_EFFORTS)
+                + ". This Gemini service uses minimal effort."
+            )
         request_limit = 65536
+    elif "reasoning_effort" in data:
+        raise SessionRequestError("Omit reasoning_effort for this session model.")
+    if "max_tokens" in data and "max_completion_tokens" in data:
+        raise SessionRequestError(
+            "Specify only one of max_tokens and max_completion_tokens."
+        )
+    limit = data.get("max_tokens", data.get("max_completion_tokens", 1))
+    if type(limit) is not int or not 1 <= limit <= request_limit:
+        raise SessionRequestError(
+            f"max_tokens or max_completion_tokens must be an integer from 1 to {request_limit}."
+        )
     _, canonical, _ = coding.parse(
         data, request_limit=request_limit, extended=meter.extended
     )
@@ -426,11 +465,29 @@ class SessionInference:
             spend = digest(request.headers["Authorization"].partition(" ")[2][3:])
             try:
                 data = await funding.read(request.content, coding.EXTENDED_BYTES)
-                meter = self.meters.get(data.get("model"))
-                coding.require(meter is not None)
-                data, stream, usage = parse(data, meter)
             except (ValueError, TypeError, RecursionError):
-                return error(400, "Invalid session coding request.", "invalid_messages")
+                return error(
+                    400,
+                    f"Send a JSON object up to {coding.EXTENDED_BYTES} bytes with unique fields.",
+                    "invalid_messages",
+                )
+            model = data.get("model")
+            if not isinstance(model, str) or model not in self.meters:
+                return error(
+                    400,
+                    "Choose a session model ID from /v1/models.",
+                    "invalid_messages",
+                )
+            try:
+                data, stream, usage = parse(data, self.meters[model])
+            except SessionRequestError as exc:
+                return error(400, str(exc), "invalid_messages")
+            except (ValueError, TypeError, RecursionError):
+                return error(
+                    400,
+                    "Check supported request fields, message order and tool definitions. Include a matching result for each tool call.",
+                    "invalid_messages",
+                )
             result = await self.run(spend, data, key, request)
             if isinstance(result, web.Response):
                 return result

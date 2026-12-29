@@ -80,14 +80,31 @@ async def test_gemini_tools(setup, case, monkeypatch):
                 model=gemini.MODEL,
                 stream=True,
                 max_tokens=65536,
-                reasoning_effort="minimal",
+                reasoning_effort="low",
             )
-            for bad in (
-                dict(body, max_tokens=65537),
-                dict(body, reasoning_effort="high"),
-                dict(body, model=session.MODEL),
+            for overrides, hint in (
+                ({"max_tokens": 65537}, "65536"),
+                ({"max_completion_tokens": 50}, "only one"),
+                ({"reasoning_effort": "private-test-string"}, "reasoning_effort"),
+                ({"reasoning_effort": None}, "reasoning_effort"),
+                ({"reasoning_effort": []}, "reasoning_effort"),
+                ({"model": session.MODEL}, "Omit reasoning_effort"),
+                ({"model": "unknown"}, "/v1/models"),
+                ({"messages": []}, "messages"),
+                (
+                    {"messages": [{"role": "user", "content": [{"type": "image"}]}]},
+                    "text content",
+                ),
+                ({"stream_options": {"include_usage": 1}}, "include_usage"),
+                ({"tools": "private-test-string"}, "tool definitions"),
             ):
-                assert (await c.post(CHAT, json=bad, headers=SPEND)).status == 400
+                r = await c.post(CHAT, json=dict(body, **overrides), headers=SPEND)
+                assert r.status == 400
+                detail = (await r.json())["error"]
+                assert detail["code"] == "invalid_messages"
+                assert hint in detail["message"]
+                assert "private-test-string" not in detail["message"]
+            assert not seen and pay.await_count == 0
             assert await session.balance(c) == (75, 0)
             r = await c.post(CHAT, json=body, headers=session.KEY)
             stream = await r.text()
@@ -104,10 +121,28 @@ async def test_gemini_tools(setup, case, monkeypatch):
                 if x["choices"] and "tool_calls" in x["choices"][0]["delta"]
             )
             assert await session.balance(c) == (70, 0)
-            assert (
-                await (await c.post(CHAT, json=body, headers=session.KEY)).text()
-                == stream
-            )
+            # Different client preferences must replay the original paid turn.
+            for effort in (
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max",
+                "off",
+                "none",
+                "Low",
+                None,
+            ):
+                replay = dict(body)
+                if effort is None:
+                    replay.pop("reasoning_effort")
+                else:
+                    replay["reasoning_effort"] = effort
+                r = await c.post(CHAT, json=replay, headers=session.KEY)
+                assert await r.text() == stream
+            assert pay.await_count == len(seen) == 1
+            assert await session.balance(c) == (70, 0)
             with closing(sqlite3.connect(setup[2])) as db:
                 assert (
                     b"opaque-test-signature"
