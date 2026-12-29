@@ -24,6 +24,12 @@ title: Clear402
 See how a neocloud could pre-sell 10,000 credits to one manufacturer
 without provisioning API keys for 1,000 devices.
 
+## 030 · The Economics of Successful Task Completion
+
+[Which AI built the best timer for the credits?](milestone-030.md)
+Three models tried the same assignment in Goose Desktop. The cheapest
+timer counted past zero. See what 2,360 credits bought in 43 seconds.
+
 ## 029 · Ecash-Backed Ephemeral API Sessions
 
 [Can you top up an AI assistant without changing its API key?](milestone-029.md)

@@ -5,6 +5,8 @@ It accepts Lightning and Clear Mint Notes through a dedicated Safebox-Acorn
 receiving wallet. The Chat Completions API also supports opt-in
 [Cashu sat payments with change](website/api.md#cashu-sats-with-change). The gateway needs no mint secrets or treasury credentials.
 
+[030 · The Economics of Successful Task Completion](docs/030-the-economics-of-successful-task-completion.md) — [Compare three Pomodoro timers](website/milestone-030.md). Goose Desktop used one prepaid balance across three models. All 19 calls settled, but only Qwen3 Coder delivered a working timer without repairs.
+
 [029 · Ecash-Backed Ephemeral API Sessions](docs/029-ecash-backed-ephemeral-api-sessions.md) — [One allowance, two keys](website/milestone-029.md). In a private live test, unmodified Goose 1.64.0 kept the same Session API Key through an OakGate QR top-up. Four Qwen3 Coder calls through OpenRouter cost 19 of 200 Inference Credits. OakGate received 181 back.
 
 [028 · Prepaid Intelligence: What We’ve Accomplished and What We’ve Learned](docs/028-prepaid-intelligence-what-weve-accomplished-and-what-weve-learned.md) — [Start with the countdown timer](website/milestone-028.md). See how models, tools and payments fit together, what we tested with SmartThing, Taskwell and Goose, and what remains open.
