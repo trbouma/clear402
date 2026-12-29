@@ -177,7 +177,9 @@ class Backend:
         return INFERENCE_QUOTE_MAX if self.dest.terms == TERMS else MAX
 
     async def quote(self, request, data):
-        retry = credential(request, "Idempotency-Key")
+        return await self.issue_quote(credential(request, "Idempotency-Key"), data)
+
+    async def issue_quote(self, retry, data):
         require(
             set(data) == {"unit", "keyset_id", "amount", "claim_hash"}
             and data["unit"] == self.dest.credit.unit

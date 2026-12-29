@@ -1,6 +1,6 @@
 # 029 — Ecash-Backed Ephemeral API Sessions
 
-**Phase 4 · Session closure and recovery. Private pilot, disabled by default. Tested with synthetic funds.**
+**Phase 5 · OakGate QR funding and key management. Private pilot, disabled by default. Tested with synthetic funds.**
 
 [Visitor overview](../website/milestone-029.md) · [Credit Keys](025-credit-keys-and-prepaid-intelligence.md) · [Funding Gateway](016-clear402-funding-gateway.md) · [Model discovery](026-automatic-model-and-rate-discovery.md) · [Self-hosted inference](027-self-hosted-prepaid-intelligence.md)
 
@@ -227,6 +227,51 @@ wallet and mint, OakGate's scan handler accepted the 70-credit Bech32m
 refund once and identified the cashuB replay as spent. This check uses
 no live funds.
 
+## Phase 5 · Fund a session with OakGate
+
+The private `/sessions` page requires `CLEAR402_SESSION_PAGE=1` in
+addition to both session switches, a configured Qwen coding offer and
+the pinned Clear Brazil Inference Credit gateway with QR reception and
+refresh enabled. The home page links to Sessions only when configured.
+Use HTTPS or a loopback development origin. Keep the page and session
+routes private. Do not log authorization headers, request or response
+bodies. Leave the deployment and gateway configuration in place while
+payments are outstanding.
+
+1. Enter a whole amount up to the lowest of the gateway quote limit,
+   refresh limit and model tender limit. Generate two independent
+   32-byte keys with browser Web Crypto. Save both separately before
+   requesting payment. Only the spending key hash is registered.
+2. The page sends `POST /v1/session/fund` with `Authorization: Bearer rk-…`
+   and `{"amount":100,"api_key_hash":"<digest>"}`. Clear402 binds those
+   values to one encrypted checkout before obtaining a mint quote. The
+   funder can retry the same body or send `{}` to resume. Conflicting
+   amounts and spending keys are rejected.
+3. Scan the validated single-use payment request with OakGate. Verify
+   the amount, mint and credit type. Approve once. The page retires the
+   QR on detection or expiry and polls the same checkout. A paid request
+   is claimed through the Funding Gateway, then refreshed through the
+   Phase 1 journal. The browser receives no mint claim secret or deposit
+   token. There is no automatic replacement quote or background polling
+   after the page closes.
+4. Use the saved Session API Key with the displayed base URL and model.
+   The browser keeps keys in memory only. Clipboard copies are outside
+   its control. After a reload, paste the Recovery Key to resume funding,
+   inspect the balance, reconcile a purchase or close the session. Resume
+   promptly within the mint recovery window. If payment is uncertain,
+   do not pay again. The Recovery Key cannot reconstruct a lost spending
+   key. Close and retrieve the change instead.
+5. Confirm closure on the page and copy the returned Credit Key into
+   OakGate. The page defaults to Bech32m and can also retrieve cashuB.
+   Both copies encode the same refund.
+
+Run `python -m pytest -q tests/session_page_smoke.py` with Node,
+Playwright and Chrome installed. Set `CLEAR402_PLAYWRIGHT` to the
+Playwright module path if needed. The mobile browser test uses a mock
+mint and a temporary profile. It exercises QR display, reload, Recovery
+Key resumption, model discovery, closure and retrieval in both formats.
+Live OakGate payment verification is still pending.
+
 ## Target interface
 
 These paths describe a candidate contract. The management operations run
@@ -235,6 +280,7 @@ outside the agent harness.
 | Request | Authority and result |
 | --- | --- |
 | `POST /v1/session/create` | Funder supplies one Credit Key and a stable creation request ID. Establish recovery authority before swapping the deposit. Register the client-generated spending key hash and return the session ID, confirmed credit identity and value. |
+| `POST /v1/session/fund` | Recovery Key starts or resumes one OakGate QR checkout. |
 | `GET /v1/session/balance` | Either session credential returns the state, unit, available value and any reserved value. Never return proofs here. |
 | `POST /v1/session/recover` | Recovery Key reconciles a pending purchase without buying another answer. |
 | `POST /v1/session/close` | Recovery Key freezes spending and returns the remainder once any reserved payment is resolved. |

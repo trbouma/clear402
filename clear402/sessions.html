@@ -1,0 +1,693 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Prepaid API sessions · Clear402</title>
+    <style nonce="__NONCE__">
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #f5f8f5;
+        color: #173b35;
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+      }
+      header,
+      nav,
+      .row,
+      .field,
+      .check {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      header {
+        background: white;
+        border-bottom: 1px solid #dce6df;
+        padding: 15px 5%;
+        flex-wrap: wrap;
+      }
+      header strong {
+        font-size: 20px;
+        letter-spacing: -0.7px;
+        line-height: 1.15;
+      }
+      header small,
+      .label {
+        display: block;
+        text-transform: uppercase;
+        font-size: 11px;
+        font-weight: 750;
+        letter-spacing: 0.12em;
+        color: #497064;
+      }
+      nav {
+        margin-left: auto;
+        gap: 20px;
+        font-size: 14px;
+      }
+      a,
+      button.link {
+        color: #0a6854;
+      }
+      nav b {
+        border-bottom: 2px solid #087657;
+      }
+      main {
+        max-width: 760px;
+        margin: 36px auto;
+        padding: 0 18px 56px;
+      }
+      h1,
+      h2,
+      p {
+        margin: 0 0 10px;
+      }
+      h1 {
+        font-size: clamp(27px, 5vw, 36px);
+        line-height: 1.2;
+        letter-spacing: -1.2px;
+      }
+      h2 {
+        font-size: 20px;
+        letter-spacing: -0.5px;
+      }
+      p,
+      small {
+        color: #49655f;
+      }
+      section {
+        background: white;
+        border: 1px solid #d4e2da;
+        border-radius: 16px;
+        padding: 24px;
+        margin: 16px 0;
+      }
+      .banner {
+        background: #123d49;
+        color: white;
+        border: 0;
+      }
+      .banner .label {
+        color: #a0ebd8;
+      }
+      .banner p {
+        color: #d3e8e5;
+        margin: 5px 0 0;
+      }
+      .banner strong {
+        font-size: 22px;
+      }
+      .row {
+        justify-content: space-between;
+        flex-wrap: wrap;
+      }
+      .field {
+        margin: 7px 0 10px;
+        flex-wrap: wrap;
+      }
+      label {
+        font-weight: 650;
+      }
+      input,
+      button,
+      select {
+        font: inherit;
+        color: inherit;
+        border-radius: 9px;
+        padding: 11px 14px;
+        max-width: 100%;
+      }
+      input,
+      select {
+        background: #f9fbf9;
+        border: 1px solid #acc4b9;
+        min-width: 0;
+      }
+      .field input {
+        flex: 1 1 190px;
+        font:
+          14px/1.5 ui-monospace,
+          monospace;
+      }
+      input[type="checkbox"] {
+        accent-color: #087657;
+        width: 19px;
+        height: 19px;
+        flex: none;
+      }
+      button {
+        cursor: pointer;
+        border: 0;
+        color: white;
+        background: #087657;
+        font-weight: 680;
+        font-size: 15px;
+      }
+      button.secondary {
+        color: #11624d;
+        background: #e8f4ee;
+      }
+      button.link {
+        background: none;
+        text-decoration: underline;
+        padding: 8px;
+      }
+      button.danger {
+        background: #923d2c;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      button.wide {
+        width: 100%;
+        margin-top: 10px;
+      }
+      .check {
+        font-weight: 500;
+        margin: 18px 0 6px;
+      }
+      :focus-visible {
+        outline: 3px solid #ce6429;
+        outline-offset: 3px;
+      }
+      #notice {
+        font-weight: 600;
+        overflow-wrap: anywhere;
+        color: #93401f;
+      }
+      #notice:empty {
+        display: none;
+      }
+      #notice.ok {
+        color: #11624d;
+      }
+      #payment {
+        text-align: center;
+      }
+      canvas {
+        width: min(100%, 390px);
+        height: auto;
+        image-rendering: pixelated;
+        background: white;
+      }
+      #countdown {
+        font-variant-numeric: tabular-nums;
+      }
+      #values {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+        margin: 16px 0;
+      }
+      #values div {
+        background: #edf6f0;
+        padding: 14px;
+        border-radius: 12px;
+      }
+      #values strong {
+        font-size: 26px;
+      }
+      #id {
+        word-break: break-all;
+        font:
+          12px ui-monospace,
+          monospace;
+      }
+      #clear {
+        display: block;
+        margin: auto;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 540px) {
+        main {
+          margin: 20px auto;
+          padding: 0 12px 45px;
+        }
+        section {
+          padding: 16px;
+        }
+        nav {
+          width: 100%;
+          margin: 4px 0 0;
+        }
+        button {
+          font-size: 14px;
+        }
+        .field input {
+          flex-basis: 100%;
+        }
+        .field button {
+          flex: 1;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <img src="/logo.svg" width="38" height="38" alt="" /><strong>Clear402<small>Mainstay family</small></strong>
+      <nav aria-label="Main">
+        <a href="/">Chat</a><a href="/services">Services</a><b aria-current="page">Sessions</b>
+      </nav>
+    </header>
+    <main>
+      <h1>Fund an API session</h1>
+      <p>Give an AI assistant an allowance. Keep the key that lets you collect the change.</p>
+      <section class="banner">
+        <span class="label">Clear Brazil · Inference Credits</span> <strong>Qwen3 Coder</strong>
+        <p>
+          Metered through OpenRouter. Each request can spend up to 10,000 credits. One prompt can trigger several
+          requests.
+        </p>
+      </section>
+      <section id="start">
+        <h2>New session</h2>
+        <p>
+          Clear402 holds your credits until you close the session. Anyone with the Session API Key can spend them.
+          Anyone with the Recovery Key can withdraw them.
+        </p>
+        <label for="amount">Inference Credits</label>
+        <div class="row">
+          <input
+            type="number"
+            id="amount"
+            min="1"
+            max="__LIMIT__"
+            step="1"
+            required
+            placeholder="Enter an amount"
+          /><small id="limit"></small>
+        </div>
+        <button class="wide" id="generate">Generate keys</button>
+      </section>
+      <section id="restore">
+        <h2>Return to a session</h2>
+        <p>Resume a QR payment, check your balance or collect your change.</p>
+        <label for="restoreKey">Recovery Key</label>
+        <div class="field">
+          <input id="restoreKey" type="password" autocomplete="off" spellcheck="false" placeholder="rk-…" /><button
+            id="resume"
+            class="secondary"
+          >
+            Open session
+          </button>
+        </div>
+      </section>
+      <section id="keys" hidden>
+        <h2>Save both keys before paying</h2>
+        <p>
+          Save them separately in a password manager. This page keeps keys in memory only. The Recovery Key can
+          retrieve funds, but cannot recreate a lost Session API Key.
+        </p>
+        <label for="rk">Recovery Key · keep private</label>
+        <div class="field">
+          <input id="rk" type="password" readonly autocomplete="off" /><button class="secondary" data-show="rk">
+            Show</button
+          ><button data-copy="rk">Copy recovery key</button>
+        </div>
+      </section>
+      <section id="access" hidden>
+        <h2>Assistant settings</h2>
+        <label for="sk">Session API Key · for your assistant</label>
+        <div class="field">
+          <input id="sk" type="password" readonly autocomplete="off" /><button class="secondary" data-show="sk">
+            Show</button
+          ><button data-copy="sk">Copy API key</button>
+        </div>
+        <p id="lost" hidden>
+          Use the Session API Key you saved earlier. If it’s lost, close the session to collect the balance.
+        </p>
+        <div id="settings" hidden>
+          <p>Select the OpenAI provider in Goose and enter these settings with your Session API Key.</p>
+          <label for="base">Base URL</label>
+          <div class="field">
+            <input id="base" readonly /><button data-copy="base" class="secondary">Copy URL</button>
+          </div>
+          <label for="model">Model ID</label>
+          <div class="field">
+            <input id="model" readonly value="openrouter://qwen/qwen3-coder" /><button
+              data-copy="model"
+              class="secondary"
+            >
+              Copy model
+            </button>
+          </div>
+        </div>
+      </section>
+      <section id="confirm" hidden>
+        <label class="check"
+          ><input id="saved" type="checkbox" autocomplete="off" />I saved both keys and will keep the Recovery Key
+          private.</label
+        >
+        <button id="request" class="wide" disabled>Create payment QR</button>
+      </section>
+      <section id="payment" hidden>
+        <span class="label">OakGate · Clear Brazil</span>
+        <h2 id="payTitle"></h2>
+        <canvas hidden id="qr" aria-label="OakGate payment QR code"></canvas>
+        <p id="instruction"></p>
+        <strong id="countdown"></strong>
+      </section>
+      <section id="session" hidden>
+        <div class="row">
+          <h2 id="state"></h2>
+          <span id="id"></span>
+        </div>
+        <div id="values">
+          <div><span class="label">Available</span><strong id="available"></strong></div>
+          <div><span class="label">Reserved</span><strong id="reserved"></strong></div>
+        </div>
+        <p id="detail"></p>
+        <div class="row">
+          <button id="refresh" class="secondary">Refresh balance</button
+          ><button id="recover" hidden>Recover payment</button
+          ><button id="close" class="danger">Close session</button>
+        </div>
+        <div id="warning" hidden>
+          <p>
+            Closing permanently stops new spending. A reserved purchase can still finish. Keep your Recovery Key
+            until you have redeemed the change.
+          </p>
+          <div class="row">
+            <button class="secondary" id="cancel">Keep open</button
+            ><button class="danger" id="approve">Confirm closure</button>
+          </div>
+        </div>
+      </section>
+      <section id="refund" hidden>
+        <h2>Collect your change</h2>
+        <p>
+          Paste the returned Credit Key into OakGate Scan. Each copy contains the same funds. Redeem it only once.
+        </p>
+        <div class="row">
+          <select id="format" aria-label="Refund format">
+            <option value="bech32m">Bech32m</option>
+            <option value="cashuB">cashuB</option></select
+          ><button id="collect">Retrieve change</button>
+        </div>
+        <div id="returned" hidden>
+          <h2 id="total"></h2>
+          <div class="field">
+            <input type="password" id="token" readonly autocomplete="off" aria-label="Refund Credit Key" /><button
+              class="secondary"
+              data-show="token"
+            >
+              Show</button
+            ><button data-copy="token">Copy Credit Key</button>
+          </div>
+        </div>
+      </section>
+      <p role="status" id="notice"></p>
+      <button id="retry" hidden>Retry safely</button>
+      <button id="clear" class="link" hidden>Clear this page and forget keys</button>
+    </main>
+    <script nonce="__NONCE__">
+      "use strict";
+      const el = (id) => document.getElementById(id);
+      const show = (id, on = true) => (el(id).hidden = !on);
+      const say = (msg = "", ok = false) => {
+        el("notice").textContent = msg;
+        el("notice").className = ok ? "ok" : "";
+      };
+      const hex = (bytes) => Array.from(new Uint8Array(bytes), (n) => n.toString(16).padStart(2, "0")).join("");
+      const number = (n) => n.toLocaleString("en-US");
+      const secret = () => hex(crypto.getRandomValues(new Uint8Array(32)));
+      let recovery = "",
+        amount,
+        payload = {},
+        timer,
+        expiry,
+        busy = false,
+        last;
+      el("base").value = location.origin + "/v1";
+      el("limit").textContent = "1 to " + number(Number(el("amount").max)) + " credits";
+      function mask(id) {
+        el(id).type = "password";
+        document.querySelector('[data-show="' + id + '"]').textContent = "Show";
+      }
+      for (const b of document.querySelectorAll("[data-show]"))
+        b.onclick = () => {
+          const field = el(b.dataset.show);
+          if (field.type === "password") {
+            field.type = "text";
+            b.textContent = "Hide";
+          } else mask(field.id);
+        };
+      for (const b of document.querySelectorAll("[data-copy]"))
+        b.onclick = async () => {
+          const field = el(b.dataset.copy);
+          try {
+            await navigator.clipboard.writeText(field.value);
+            say("Copied. Keep private keys secure.", true);
+          } catch {
+            if (field.type === "password") document.querySelector('[data-show="' + field.id + '"]').click();
+            field.select();
+            say("Copy the selected text manually.");
+          }
+        };
+      el("generate").onclick = () => {
+        if (!el("amount").reportValidity()) return;
+        el("restoreKey").value = "";
+        if (!window.isSecureContext || !crypto.subtle) {
+          say("Open this page over HTTPS to generate keys.");
+          return;
+        }
+        amount = el("amount").valueAsNumber;
+        recovery = "rk-" + secret();
+        el("rk").value = recovery;
+        el("sk").value = "sk-" + secret();
+        show("start", false);
+        show("restore", false);
+        show("retry", false);
+        say();
+        for (const id of ["keys", "access", "confirm", "clear"]) show(id);
+        el("saved").checked = false;
+        el("request").disabled = true;
+        el("request").textContent = "Create QR for " + number(amount) + " credits";
+      };
+      el("saved").onchange = () => (el("request").disabled = !el("saved").checked);
+      async function api(path, body, format) {
+        const headers = { Authorization: "Bearer " + recovery };
+        if (body) headers["Content-Type"] = "application/json";
+        if (format) headers["X-Clear-Token-Format"] = format;
+        const r = await fetch("/v1/session/" + path, {
+          method: path === "balance" ? "GET" : "POST",
+          headers,
+          body: body ? JSON.stringify(body) : undefined,
+          credentials: "omit",
+          redirect: "error",
+          cache: "no-store",
+          signal: AbortSignal.timeout(65000),
+        });
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.error?.code || data.error || "interrupted");
+        return data;
+      }
+      function stop() {
+        clearTimeout(timer);
+        clearInterval(expiry);
+        show("qr", false);
+        el("countdown").textContent = "";
+      }
+      async function run(action) {
+        if (busy) return;
+        busy = true;
+        last = action;
+        clearTimeout(timer);
+        show("retry", false);
+        say();
+        const controls = [...document.querySelectorAll("button:not(:disabled),select:not(:disabled)")];
+        for (const b of controls) b.disabled = true;
+        try {
+          await action();
+        } catch (e) {
+          stop();
+          show("retry");
+          el("instruction").textContent = "Payment status unconfirmed. Do not pay again.";
+          if (!el("payment").hidden) el("payTitle").textContent = "Check payment";
+          const messages = {
+            unknown_session: "No session found. Check the Recovery Key.",
+            invalid_key: "Check the Recovery Key.",
+            review_required: "Keep your Recovery Key and request operator review. Do not pay again.",
+            provider_unavailable: "Qwen is unavailable. Try again later.",
+            purchase_busy: "A request is still running. Check again shortly.",
+            creation_conflict: "These keys already belong to a different request.",
+          };
+          say(
+            messages[e.message] ||
+              "Status unconfirmed. Keep your Recovery Key and retry here. Do not send another payment.",
+          );
+        } finally {
+          busy = false;
+          for (const b of controls) b.disabled = false;
+        }
+      }
+      function draw(rows) {
+        const canvas = el("qr"),
+          k = Math.ceil(720 / rows.length);
+        canvas.width = canvas.height = rows.length * k;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "#000";
+        rows.forEach((row, y) => {
+          for (let x = 0; x < row.length; x++) if (row[x] === "1") ctx.fillRect(x * k, y * k, k, k);
+        });
+        show("qr");
+      }
+      function summary(data) {
+        stop();
+        show("payment", false);
+        show("session");
+        show("clear");
+        show("restore", false);
+        show("start", false);
+        const active = data.state === "active",
+          closed = data.state === "closed";
+        el("state").textContent = active ? "✓ Session active" : closed ? "Session closed" : "Session closing";
+        el("id").textContent = data.session_id;
+        for (const key of ["available", "reserved"]) el(key).textContent = number(data[key]);
+        show("settings", active);
+        show("access", active);
+        show("lost", !el("sk").value);
+        el("sk").parentElement.hidden = el("sk").labels[0].hidden = !el("sk").value;
+        show("warning", false);
+        show("close", active);
+        show("recover", !!data.reserved);
+        show("refresh", !closed);
+        show("refund", closed);
+        el("detail").textContent = closed
+          ? "Spending has stopped. Keep your Recovery Key to retrieve the same refund."
+          : data.reserved
+            ? "A payment is reserved. Wait for it to finish or recover the original payment."
+            : data.available
+              ? "Use your saved Session API Key with your assistant."
+              : "No credits remain. Close this session to finish.";
+      }
+      async function poll() {
+        const data = await api("fund", payload);
+        payload = {};
+        stop();
+        show("restore", false);
+        show("start", false);
+        show("clear");
+        if (data.state === "pending") {
+          say("Resume the original direct token deposit with its creation request.");
+          return;
+        }
+        if (data.state !== "funding") {
+          summary(data);
+          return;
+        }
+        show("payment");
+        el("payTitle").textContent = number(data.amount) + " Inference Credits";
+        if (data.status === "EXPIRED") {
+          el("instruction").textContent =
+            "Request expired. If you already paid, keep your Recovery Key and check again.";
+          show("retry");
+          return;
+        }
+        if (data.status === "UNPAID" && !data.qr) {
+          el("instruction").textContent = "QR expired. If you paid, check again with your Recovery Key.";
+          show("retry");
+          return;
+        }
+        if (data.status === "UNPAID" && data.qr) {
+          el("instruction").textContent =
+            "In OakGate, tap Scan. Confirm the amount and Clear Brazil mint. Pay once only.";
+          draw(data.qr);
+          const tick = () => {
+            const left = Math.ceil(data.expires - Date.now() / 1000);
+            if (left <= 0) {
+              clearInterval(expiry);
+              show("qr", false);
+              el("countdown").textContent = "";
+              el("instruction").textContent = "QR expired. Checking for payment…";
+              return;
+            }
+            el("countdown").textContent =
+              Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0") + " remaining";
+          };
+          expiry = setInterval(tick, 1000);
+          tick();
+        } else el("instruction").textContent = "Payment in transit. Please do not pay again.";
+        timer = setTimeout(() => run(poll), 3000);
+      }
+      el("request").onclick = () =>
+        run(async () => {
+          if (!el("saved").checked) return;
+          const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(el("sk").value.slice(3)));
+          payload = { api_key_hash: hex(hash), amount };
+          mask("rk");
+          mask("sk");
+          show("keys", false);
+          show("confirm", false);
+          show("access", false);
+          show("payment");
+          el("payTitle").textContent = "Creating payment request…";
+          await poll();
+        });
+      el("resume").onclick = () => {
+        if (!window.isSecureContext) {
+          say("Open this page over HTTPS to use your Recovery Key.");
+          return;
+        }
+        const key = el("restoreKey").value.trim();
+        if (!/^rk-[0-9a-f]{64}$/.test(key)) {
+          say("Enter your Recovery Key starting with rk-.");
+          return;
+        }
+        recovery = key;
+        el("restoreKey").value = "";
+        show("clear");
+        run(poll);
+      };
+      el("refresh").onclick = () => run(async () => summary(await api("balance")));
+      el("recover").onclick = () => run(async () => summary(await api("recover")));
+      el("close").onclick = () => {
+        show("warning");
+        show("close", false);
+      };
+      el("cancel").onclick = () => {
+        show("warning", false);
+        show("close");
+      };
+      async function collect() {
+        const data = await api("close", null, el("format").value);
+        summary(data);
+        if (data.state !== "closed") return;
+        if (!data.refund) {
+          show("refund", false);
+          el("detail").textContent = "Session closed. No credits remain.";
+          return;
+        }
+        el("token").value = data.token;
+        mask("token");
+        show("returned");
+        el("total").textContent = number(data.refund) + " Inference Credits";
+      }
+      el("format").onchange = () => {
+        show("returned", false);
+        el("token").value = "";
+      };
+      el("approve").onclick = el("collect").onclick = () => run(collect);
+      el("retry").onclick = () => run(last);
+      el("clear").onclick = () => location.replace("/sessions");
+      window.addEventListener("pagehide", () => {
+        stop();
+        recovery = "";
+        for (const id of ["rk", "sk", "token", "restoreKey"]) el(id).value = "";
+      });
+      window.addEventListener("pageshow", (event) => {
+        if (event.persisted) location.reload();
+      });
+    </script>
+  </body>
+</html>

@@ -17,6 +17,22 @@ used its standard OpenAI connection to discover Qwen3 Coder, request
 a tool and display an answer. Clear402 kept the change between calls.
 The pilot is disabled by default.
 
+## How the funding page works
+
+1. **Choose an allowance.** On the private Sessions page, enter the number
+   of Clear Brazil Inference Credits you want the assistant to spend.
+2. **Save both keys.** Your browser creates them. Save them separately in
+   a password manager before asking for a QR code. Clear402 holds the
+   funds, and the page forgets your keys when you leave.
+3. **Scan once with OakGate.** Check the mint and amount, approve the
+   payment and wait for the session to become active.
+4. **Connect the assistant.** Copy the base URL, model ID and Session API
+   Key into Goose. Keep the Recovery Key to yourself.
+
+If you leave before payment finishes, reopen Sessions and enter the
+Recovery Key to check the same payment. Avoid paying twice. If you lose
+the Session API Key, the Recovery Key still lets you collect the balance.
+
 ## One allowance, two keys
 
 You would set aside 100,000 Inference Credits from your OakGate wallet.

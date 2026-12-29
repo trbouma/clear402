@@ -43,6 +43,7 @@ class Sessions:
             ) from None
         self.gateway = gateway
         self.inference = None
+        self.page = None
         self.busy = set()
         self.active = 0
         with self.transaction() as db:
@@ -145,7 +146,10 @@ class Sessions:
             require(isinstance(token, str))
         except (ValueError, RecursionError):
             raise Failure(400, "invalid_request") from None
-        job = self.prepare(creation, recovery, spend, token)
+        return await self.activate(self.prepare(creation, recovery, spend, token))
+
+    async def activate(self, job):
+        creation = job["creation"]
         if job["state"] != "pending":
             return describe(job)
         require(
@@ -203,7 +207,7 @@ class Sessions:
             )
             if not close:
                 return describe(job)
-            require(job["state"] != "pending", 409, "deposit_pending")
+            require(job["state"] not in ("funding", "pending"), 409, "deposit_pending")
             if "purchase" in job:
                 # Commit the spending freeze before returning. Settlement may
                 # already hold the inference lock, so never wait on it here.
@@ -295,6 +299,8 @@ class Sessions:
             key = digest(f.credential(request, "Authorization", prefix))
         except Failure:
             raise Failure(401, "invalid_key") from None
+        if self.page and request.path == "/v1/session/fund":
+            return await self.page.fund(request, key)
         if request.path == "/v1/session/create":
             return await self.create(request, key)
         require(not request.can_read_body and "Idempotency-Key" not in request.headers)

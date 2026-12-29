@@ -1,0 +1,158 @@
+"""Private QR funding with a fake mint socket. No live keys or payments."""
+
+import asyncio
+from pathlib import Path
+
+import pytest
+import test_session_inference as pilot
+from test_sessions import BALANCE, CLOSE, OWNER, SPEND
+
+from clear402 import funding as f
+from clear402.qr import matrix
+
+case = pilot.case
+setup = pilot.setup
+pytestmark = pytest.mark.asyncio
+PATH = "/v1/session/fund"
+NEW = {"amount": 100, "api_key_hash": f.digest("b" * 64)}
+
+
+def start(setup, case, *, row=pilot.ROW, limit="100000"):
+    case.session_page = True
+    case.refresh_amount = 100
+    return setup[0](
+        [row],
+        {pilot.discovery.sheet.MISTRAL: pilot.hosted.MISTRAL_SMALL},
+        funding_socket=case.path,
+        funding_tokens=True,
+        sessions=True,
+        session_inference=True,
+        session_page=True,
+        inference_refresh_max=limit,
+    )
+
+
+async def post(c, body=None):
+    r = await c.post(PATH, headers=OWNER, json=body or {})
+    assert r.status == 200, await r.text()
+    return await r.json()
+
+
+async def test_page_opt_in(setup, case):
+    async with pilot.start(setup, case) as c:
+        assert (await c.get("/sessions")).status == 404
+        assert (await c.post(PATH, json=NEW, headers=OWNER)).status == 404
+        assert 'href="/sessions"' not in await (await c.get("/")).text()
+    async with start(setup, case, limit="1000") as c:
+        assert 'href="/sessions"' in await (await c.get("/")).text()
+        r = await c.get("/sessions")
+        assert "no-store" in r.headers["Cache-Control"]
+        assert "frame-ancestors 'none'" in r.headers["Content-Security-Policy"]
+        assert 'max="1000"' in await r.text()
+        for body in [dict(NEW, amount=n) for n in (0, True, 1.5, 1001)] + [
+            dict(NEW, api_key_hash=f.digest("a" * 64)),
+            dict(NEW, token="bad"),
+        ]:
+            assert (await c.post(PATH, json=body, headers=OWNER)).status == 400
+        assert (await c.post(PATH, json=NEW, headers=SPEND)).status == 403
+        assert (await c.post(PATH, json={}, headers=OWNER)).status == 404
+    assert not case.called
+
+
+async def test_resume_payment_without_exposing_proofs(setup, case):
+    async with start(setup, case) as c:
+        first = await post(c, NEW)
+        assert first["qr"] == matrix(case.request) and first["status"] == "UNPAID"
+        assert await post(c, NEW) == first
+        assert (
+            await c.post(PATH, json=dict(NEW, amount=99), headers=OWNER)
+        ).status == 409
+        assert (await c.post(CLOSE, headers=OWNER)).status == 409
+        assert (await c.get("/v1/models", headers=SPEND)).status == 401
+        case.status = "DETECTED"
+        transit = await post(c)
+        assert transit["status"] == "DETECTED" and "qr" not in transit
+    async with start(setup, case) as c:
+        case.status = "PAID"
+        paid = await post(c)
+        assert paid["status"] == "PAID" and "qr" not in paid
+        active = await post(c)
+        assert active["state"] == "active" and active["available"] == 100
+        assert (await c.get("/v1/models", headers=SPEND)).status == 200
+        assert await post(c, NEW) == active
+        assert await (await c.get(BALANCE, headers=SPEND)).json() == active
+        refund = await (await c.post(CLOSE, headers=OWNER)).json()
+        assert refund["refund"] == 100 and refund["token"] == pilot.mint.token(
+            100, "fresh"
+        )
+        closed = await post(c)
+        assert closed["state"] == "closed"
+        for state in (first, transit, paid, active, closed):
+            assert not {
+                "token",
+                "claim_hash",
+                "auth",
+                "request",
+                "quote",
+                "checkout",
+                "api_key_hash",
+            }.intersection(state)
+    assert case.claims == 1 and case.called.count(f.QUOTE) == 1 and len(case.keys) == 1
+    disk = Path(str(setup[2]) + ".funding").read_bytes()
+    for secret in (
+        case.claim_secret,
+        case.quote_key,
+        case.keys[0],
+        pilot.mint.NEW,
+        refund["token"],
+        "a" * 64,
+    ):
+        assert secret.encode() not in disk
+
+
+@pytest.mark.parametrize("path", [f.QUOTE, f.CLAIM, "/v1/token/refresh"])
+async def test_retry_original_after_interruption(setup, case, path):
+    async with start(setup, case) as c:
+        case.fail = path
+        if path != f.QUOTE:
+            await post(c, NEW)
+            case.status = "PAID"
+            await post(c)
+        r = await c.post(PATH, json=NEW, headers=OWNER)
+        assert r.status == 503
+    async with start(setup, case) as c:
+        case.fail = ""
+        if path == f.QUOTE:
+            assert (await post(c))["status"] == "UNPAID"
+            case.status = "PAID"
+            await post(c)
+        assert (await post(c))["available"] == 100
+        assert len(set(case.keys)) == 1
+        assert case.claims == (2 if path == f.CLAIM else 1)
+
+
+async def test_no_duplicate_claim(setup, case):
+    async with start(setup, case) as c:
+        await post(c, NEW)
+        case.status = "PAID"
+        await post(c)
+        case.gate = asyncio.Event()
+        first = asyncio.create_task(post(c))
+        try:
+            async with asyncio.timeout(3):
+                while not case.claims:
+                    await asyncio.sleep(0.01)
+            assert (await c.post(PATH, headers=OWNER, json={})).status == 409
+        finally:
+            case.gate.set()
+        assert (await first)["available"] == 100 and case.claims == 1
+
+
+async def test_expiry_no_replacement(setup, case):
+    async with start(setup, case) as c:
+        await post(c, NEW)
+        case.status = "EXPIRED"
+        expired = await post(c)
+        assert expired["status"] == "EXPIRED" and "qr" not in expired
+        assert await post(c, NEW) == expired
+        assert case.called.count(f.QUOTE) == 1 and case.claims == 0

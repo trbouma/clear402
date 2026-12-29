@@ -102,15 +102,31 @@ async def case(tmp_path):
             "expires": expiry,
             "status": s.status,
         }
+
+        def check_auth():
+            if not getattr(s, "session_page", False):
+                assert request.headers["Authorization"] == AUTH_HEADER["Authorization"]
+                return
+            auth = f.credential(request, "Authorization", "Bearer ")
+            assert hashlib.sha256(bytes.fromhex(auth)).hexdigest() == s.verifier
+            s.claim_secret = auth
+
         if request.path == f.QUOTE:
-            assert request.headers[KEY] == CREATE[KEY]
-            assert await request.json() == dict(BODY, amount=obj["amount"])
+            if getattr(s, "session_page", False):
+                body = await request.json()
+                assert body == dict(BODY, amount=obj["amount"], claim_hash=body["claim_hash"])
+                assert getattr(s, "quote_key", request.headers[KEY]) == request.headers[KEY]
+                s.quote_key = request.headers[KEY]
+                s.verifier = body["claim_hash"]
+            else:
+                assert request.headers[KEY] == CREATE[KEY]
+                assert await request.json() == dict(BODY, amount=obj["amount"])
             if s.status == "UNPAID":
                 obj["request"] = s.request
         elif request.path == f.QUOTE + "/" + REF:
-            assert request.headers["Authorization"] == AUTH_HEADER["Authorization"]
+            check_auth()
         elif request.path == f.CLAIM:
-            assert request.headers["Authorization"] == AUTH_HEADER["Authorization"]
+            check_auth()
             assert await request.json() == {"quote": REF}
             s.claims += 1
             s.status = "CLAIMED"
