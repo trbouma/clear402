@@ -806,11 +806,19 @@ class Pilot:
                 and self.limit == BOUMSTER_7B_OUTPUT
                 and not hmac.compare_digest(quote, self.quote(terms))
             ):
-                # A still-live quote from before the upgrade must match the
-                # original output/context pair and every other signed field.
-                terms = replace(self, limit=512).terms(
-                    messages, cap, expiry, passthrough=passthrough
-                )
+                # Honor only still-live, signed quotes from previous 7B
+                # profiles. Never reprice a submitted request at the new rate.
+                prior = self
+                if (
+                    self.output_rate == 500_000
+                    and self.input_rate == self.cached_input_rate == 0
+                ):
+                    prior = replace(self, output_rate=SCALE)
+                    terms = prior.terms(messages, cap, expiry, passthrough=passthrough)
+                if not hmac.compare_digest(quote, self.quote(terms)):
+                    terms = replace(prior, limit=512).terms(
+                        messages, cap, expiry, passthrough=passthrough
+                    )
             if (
                 amount > terms["max_tender"]
                 or expiry <= time.time()

@@ -801,3 +801,51 @@ async def test_boumster_7b_upgrade_and_replay(setup, monkeypatch, legacy):
     async with start([dict(new, paused=True)], routes) as c:
         assert await (await c.post(path, json=body, headers=h)).json() == result
     gen.assert_awaited_once()
+
+
+@pytest.mark.parametrize("previous_limit", [None, 512, 2048])
+async def test_local_rate_change_signed_quote_and_replay(
+    setup, monkeypatch, previous_limit
+):
+    from test_funding import token
+    from test_metered_coding import split
+
+    start, w, _ = setup
+    monkeypatch.setenv("CLEAR402_BOUMSTER_OLLAMA_URL", "http://boumster:11434")
+    old = dict(boumster_row("7b"), output_limit=previous_limit or 2048)
+    new = {k: v for k, v in old.items() if not k.endswith("_per_token")}
+    new.update(
+        output_limit=2048,
+        input_per_million=0,
+        cached_input_per_million=0,
+        output_per_million=500000,
+    )
+    routes = {MISTRAL: hosted.MISTRAL_SMALL}
+    path = PATH + old["route_id"]
+    body = dict(MISTRAL_BODY, model=old["model"], max_charge=300)
+    answer = response(old["model"])
+    answer["usage"].update(completion_tokens=71, total_tokens=272)
+    gen = AsyncMock(return_value=answer)
+    monkeypatch.setattr(metered.coding, "generate", gen)
+    price = 71 if previous_limit else 36
+    w.accept_clear_payment_with_change.return_value = split(100000, price, "rate")
+    async with start([old], routes) as c:
+        first = await (await c.post(path, json=body)).json()
+    async with start([new], routes) as c:
+        current = await (await c.post(path, json=body)).json()
+        assert current["terms"]["max_tokens"] == 600
+        assert current["terms"]["rate_version"] != first["terms"]["rate_version"]
+        h = receipt(first if previous_limit else current)
+        h["X-Cashu"] = token(100000, "allowance")
+        assert (
+            await c.post(path, json=dict(body, max_charge=301), headers=h)
+        ).status == 409
+        paid = await c.post(path, json=body, headers=h)
+        assert paid.status == 200
+        result = await paid.json()
+        assert result["payment"]["change"] == 100000 - price
+        assert result["payment"]["charged"] == price
+        assert gen.await_args.args[2] == (300 if previous_limit else 600)
+    async with start([dict(new, paused=True)], routes) as c:
+        assert await (await c.post(path, json=body, headers=h)).json() == result
+    gen.assert_awaited_once()

@@ -656,8 +656,10 @@ redirects a prompt to a different provider.
 
 Append these entries to the existing `metered` list. They reuse the
 `inference-mistral` Inference Credit identity and change journal. Only
-Boumster runs these requests. Each completed output token costs one
-Inference Credit. Input and cached input are free.
+Boumster runs these requests. Input and cached input are free. The 3B
+model costs one Inference Credit per output token. The 7B model costs
+one credit per two output tokens, rounded up once per answer. For example,
+71 output tokens cost 36 credits. A full 2,048-token reply costs 1,024 credits.
 
 ```yaml
   - source: inference-mistral
@@ -676,9 +678,9 @@ Inference Credit. Input and cached input are free.
     backend: boumster
     model: qwen2.5-coder:7b
     operation: chat
-    input_per_token: 0
-    cached_input_per_token: 0
-    output_per_token: 1
+    input_per_million: 0
+    cached_input_per_million: 0
+    output_per_million: 500000
     prompt_overhead: 256
     output_limit: 2048
     max_tender: 100000
