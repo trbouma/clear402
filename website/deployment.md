@@ -698,3 +698,26 @@ and rejects requests with no room for an answer before payment.
 
 To stop new purchases while retaining recovery, keep the route and origin
 configured and set `paused: true` on its row.
+
+### Boumster Qwen3 8B coding
+
+Use the private `CLEAR402_BOUMSTER_OLLAMA_URL` backend with `qwen3:8b` installed and an 8,192-token context. Add this entry under `metered` in the rate sheet. The source supplies the existing Inference Credit payment identity. The request goes to Ollama.
+
+```yaml
+metered:
+  - source: inference-mistral
+    route_id: metered-boumster-qwen3-8b-coding
+    backend: boumster
+    model: qwen3:8b
+    operation: coding
+    input_per_million: 0
+    cached_input_per_million: 0
+    output_per_million: 500000
+    prompt_overhead: 256
+    output_limit: 2048
+    max_tender: 100000
+```
+
+Discover the offer through `/v1/models?operation=metered-coding`. Clear402 sets `reasoning_effort=none` upstream and returns structured tool calls for the client to approve and execute. Use standard mode and a compact tool list. The gateway counts canonical request bytes plus 256 and reserves room for the answer before accepting payment. Start a fresh session if history no longer fits.
+
+Input and cached input are free. Each answer costs one credit per two output tokens, rounded up, with a maximum of 2,048 tokens and 1,024 credits. A smaller spending ceiling reduces the answer limit. For recovery, retain the same route and set `paused: true` to stop new purchases while preserving existing receipts.

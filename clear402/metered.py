@@ -24,9 +24,12 @@ BOUMSTER_MODELS = {
     f"metered-boumster-qwen25-coder-{size}": f"qwen2.5-coder:{size}"
     for size in ("3b", "7b")
 }
+BOUMSTER_CODING = "metered-boumster-qwen3-8b-coding"
+BOUMSTER_MODELS[BOUMSTER_CODING] = "qwen3:8b"
+BOUMSTER_CODING_CAP = 1024
 BOUMSTER_CONTEXT = 2048
 BOUMSTER_7B_OUTPUT = 2048
-BOUMSTER_7B_CONTEXT = 8192
+BOUMSTER_LARGE_CONTEXT = 8192
 MISTRAL_CHAT_ROUTE = "metered-openrouter-mistral-small"
 QWEN_ROUTE = "metered-openrouter-qwen3-coder"
 QWEN_MODEL = "openrouter://qwen/qwen3-coder"
@@ -342,17 +345,26 @@ def configure(
                 "Expected cached input rate between zero and the input rate"
             )
         if boumster:
+            local_coding = route == BOUMSTER_CODING
             if (
                 local_model != BOUMSTER_MODELS[route]
                 or source != "inference-mistral"
                 or model != hosted.MISTRAL_SMALL
-                or row["operation"] != "chat"
+                or row["operation"] != ("coding" if local_coding else "chat")
                 or (p.mint, p.unit, p.keyset) != (MINT, UNIT, KEYSET)
                 or cached_rate is None
                 or row["prompt_overhead"] != 256
                 or "response_model" in row
             ):
-                raise ValueError("Invalid Boumster Inference Credit chat profile")
+                raise ValueError("Invalid Boumster Inference Credit profile")
+            if local_coding and (
+                row["input_per_million"] != 0
+                or cached_rate != 0
+                or row["output_per_million"] != 500_000
+                or row["output_limit"] != 2048
+                or row.get("max_tender") != MAX_INFERENCE_TENDER
+            ):
+                raise ValueError("Invalid Boumster Qwen3 coding profile")
             model = local_model
         if qwen:
             if (
@@ -396,7 +408,7 @@ def configure(
         structured = row["operation"] == "coding"
         maximum = 16384 if qwen else 8192
         if boumster:
-            maximum = 512
+            maximum = 2048 if local_coding else 512
             if (
                 model == "qwen2.5-coder:7b"
                 and row["output_limit"] == BOUMSTER_7B_OUTPUT
@@ -530,6 +542,11 @@ class Pilot:
             terms["max_charge_limit"] = MAX_CALL_CHARGE
         if self.structured:
             terms["coding"] = coding.capabilities(self.limit)
+            if self.boumster:
+                terms["max_charge_limit"] = BOUMSTER_CODING_CAP
+                terms["coding"].update(
+                    context_tokens=BOUMSTER_LARGE_CONTEXT, thinking=False
+                )
             if self.extended:
                 terms["coding"].update(
                     max_chars=coding.EXTENDED_CHARS,
@@ -586,10 +603,17 @@ class Pilot:
         if self.boumster:
             # The original 512-token profile keeps its original signed bounds.
             context = (
-                BOUMSTER_7B_CONTEXT
-                if self.limit == BOUMSTER_7B_OUTPUT
+                BOUMSTER_LARGE_CONTEXT
+                if structured or self.limit == BOUMSTER_7B_OUTPUT
                 else BOUMSTER_CONTEXT
             )
+            # Coding clients verify the exact budget-derived output size.
+            # Decline before payment rather than silently trimming their tools.
+            if (
+                structured
+                and bound + min(limit, cap * SCALE // self.output_rate) > context
+            ):
+                raise ValueError("Boumster coding context full")
             limit = min(limit, context - bound)
             if limit < 1:
                 raise ValueError("Boumster context full")
@@ -757,6 +781,10 @@ class Pilot:
     async def generate(self, messages, limit):
         if self.ollama_base:
             payload = messages if self.structured else {"messages": messages}
+            if self.boumster and self.structured:
+                # Provider-only option applied after quote validation. Never
+                # mutate the canonical request used for payment and replay.
+                payload = dict(payload, reasoning_effort="none")
             return await coding.generate(
                 self.model, payload, limit, ollama_base=self.ollama_base
             )
@@ -803,6 +831,7 @@ class Pilot:
             terms = self.terms(messages, cap, expiry, passthrough=passthrough)
             if (
                 self.boumster
+                and not self.structured
                 and self.limit == BOUMSTER_7B_OUTPUT
                 and not hmac.compare_digest(quote, self.quote(terms))
             ):
@@ -837,7 +866,11 @@ class Pilot:
             limit = terms["max_tokens"]
 
             def failure_response(status, code):
-                details = diagnostic(body, limit) if self.dedicated_coding else None
+                details = (
+                    diagnostic(body, limit)
+                    if self.dedicated_coding or (self.boumster and self.structured)
+                    else None
+                )
                 return error(status, code, details)
 
             try:

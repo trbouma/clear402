@@ -849,3 +849,117 @@ async def test_local_rate_change_signed_quote_and_replay(
     async with start([dict(new, paused=True)], routes) as c:
         assert await (await c.post(path, json=body, headers=h)).json() == result
     gen.assert_awaited_once()
+
+
+LOCAL_CODING = yaml.safe_load("""
+  - source: inference-mistral
+    route_id: metered-boumster-qwen3-8b-coding
+    backend: boumster
+    model: qwen3:8b
+    operation: coding
+    input_per_million: 0
+    cached_input_per_million: 0
+    output_per_million: 500000
+    prompt_overhead: 256
+    output_limit: 2048
+    max_tender: 100000
+""")[0]
+
+
+async def test_boumster_structured_payment_and_recovery(setup, monkeypatch):
+    from test_coding import FOLLOW
+    from test_funding import token
+    from test_metered_coding import response as tool_response
+    from test_metered_coding import split
+
+    start, w, _ = setup
+    row = LOCAL_CODING
+    routes = {MISTRAL: hosted.MISTRAL_SMALL}
+    path = PATH + row["route_id"]
+    body = dict(BODY, model=row["model"], max_charge=761)
+    calls = []
+
+    async def upstream(request):
+        assert (
+            "Authorization" not in request.headers and "X-Cashu" not in request.headers
+        )
+        calls.append(await request.json())
+        return web.json_response(dict(tool_response(), model=row["model"]))
+
+    app = web.Application()
+    app.router.add_post("/v1/chat/completions", upstream)
+    w.accept_clear_payment_with_change.return_value = split(100000, 49, "qwen3")
+    async with TestServer(app) as server:
+        monkeypatch.setenv("CLEAR402_BOUMSTER_OLLAMA_URL", str(server.make_url("/")))
+        async with start([row], routes) as c:
+            offers = await (await c.get("/v1/models?operation=metered-coding")).json()
+            assert row["route_id"] in str(offers["data"])
+            assert (
+                row["route_id"]
+                not in await (await c.get("/v1/models?operation=metered")).text()
+            )
+            q = await (await c.post(path, json=body)).json()
+            t = q["terms"]
+            assert t["max_tokens"] == 1522 and t["max_charge_limit"] == 1024
+            assert (
+                t["coding"]["thinking"] is False
+                and t["coding"]["context_tokens"] == 8192
+            )
+            follow = dict(FOLLOW, model=row["model"], max_charge=1024)
+            assert (await (await c.post(path, json=follow)).json())["terms"][
+                "max_tokens"
+            ] == 2048
+            assert (await c.post(path, json=dict(body, max_charge=1025))).status == 400
+            assert (
+                await c.post(
+                    path, json=body, headers={metered.MODE_HEADER: metered.PASS}
+                )
+            ).status == 400
+            large = dict(body, messages=[{"role": "user", "content": "x" * 6600}])
+            assert (await c.post(path, json=large)).status == 400
+            assert not calls
+            h = receipt(q)
+            h["X-Cashu"] = token(100000, "allowance")
+            paid = await c.post(path, json=body, headers=h)
+            result = await paid.json()
+            assert paid.status == 200, result
+            assert result["choices"][0]["finish_reason"] == "tool_calls"
+            assert result["payment"]["change"] == 99951
+            assert result["payment"]["charged"] == 49
+            assert (
+                calls[0]["reasoning_effort"] == "none"
+                and calls[0]["max_tokens"] == 1522
+            )
+            assert "max_charge" not in calls[0]
+        async with start([dict(row, paused=True)], routes) as c:
+            assert await (await c.post(path, json=body, headers=h)).json() == result
+    assert len(calls) == 1
+    # Replay uses the same idempotent wallet operation.
+    payments = w.accept_clear_payment_with_change.await_args_list
+    assert len({call.args[1] for call in payments}) == 1
+
+
+async def test_boumster_coding_isolation_and_cancel(setup, monkeypatch):
+    start, w, _ = setup
+    routes = {MISTRAL: hosted.MISTRAL_SMALL}
+    row = LOCAL_CODING
+    monkeypatch.setenv("CLEAR402_BOUMSTER_OLLAMA_URL", "http://boumster:11434")
+    for bad in (
+        {"operation": "chat"},
+        {"model": "qwen2.5-coder:7b"},
+        {"output_per_million": 1},
+        {"input_per_million": 1},
+        {"output_limit": 4096},
+    ):
+        with pytest.raises(ValueError):
+            start([dict(row, **bad)], routes)
+    monkeypatch.setattr(metered.coding, "generate", AsyncMock(return_value={}))
+    async with start([row], routes) as c:
+        body = dict(BODY, model=row["model"], max_charge=1024)
+        path = PATH + row["route_id"]
+        h = receipt(await (await c.post(path, json=body)).json())
+        h["X-Cashu"] = note(1024, p=MISTRAL)
+        assert (await c.post(path, json=body, headers=h)).status == 502
+        assert (await c.post(CANCEL + row["route_id"], headers=h)).status == 200
+        assert (await c.post(path, json=body, headers=h)).status == 409
+    w.accept_clear_payment_with_change.assert_not_awaited()
