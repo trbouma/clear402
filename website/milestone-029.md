@@ -163,6 +163,19 @@ doesn’t need your OpenRouter credentials or access to your wallet.
 Closing stops new purchases. A call already underway can still finish
 and spend credits before Clear402 returns the remaining balance.
 
+## What if Goose sends several requests at once?
+
+Goose can send background requests while you wait for an answer.
+Clear402 processes one purchase at a time against your allowance.
+Up to four more requests can wait in line, even if they use different
+models. Each gets the balance left by the previous purchase.
+
+If the line is full or a request waits longer than 45 seconds,
+Clear402 returns **429** without charging for that request. Wait at
+least five seconds before trying again. If you see **409 purchase busy**,
+the same request may already be running. Check the answer and balance
+before repeating it.
+
 ## What if the connection drops?
 
 Keep your Recovery Key. If a payment was interrupted, you can use it

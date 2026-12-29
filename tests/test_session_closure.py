@@ -45,10 +45,10 @@ async def test_close_stops_queued_turn_and_returns_only_settled_change(
 
     original = SessionInference.run
 
-    async def observe(self, spend, data, key):
+    async def observe(self, spend, data, key, request):
         if self.turns:
             queued.set()
-        return await original(self, spend, data, key)
+        return await original(self, spend, data, key, request)
 
     monkeypatch.setattr(SessionInference, "run", observe)
     monkeypatch.setattr(metered.Pilot, "generate", generate)

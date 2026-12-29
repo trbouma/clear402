@@ -274,8 +274,9 @@ three whole credits after rounding.
    system instructions, tool definitions, call IDs and results. The client
    sends no Cashu payment headers, route selector or spending parameters.
 2. Reserve the session's current token before dispatch. Only one purchase
-   may be in flight. A distinct overlapping request can wait in the same
-   process and gets a new budget based on the resulting change.
+   may be in flight. Up to four distinct requests can wait for that
+   Session API Key across both models. Each gets a new budget based
+   on the change left by earlier purchases.
 3. Apply the configured standard rates and cap each purchase at the lesser
    of the remaining allowance and the selected model’s credit limit. Reduce the output limit
    to fit. Reject an unaffordable request before inference. The full token
@@ -289,6 +290,30 @@ three whole credits after rounding.
    usage and `[DONE]`. The first event waits for settlement. A client
    disconnect does not undo a settled purchase. Keep proofs, change,
    credentials and internal receipts out of the completion.
+
+### Concurrent Goose requests
+
+Goose can submit background work while a response is settling. Each
+Session API Key has one active turn and four waiting places in the
+Clear402 process. Distinct requests enter in arrival order after
+authentication and parsing. Waiting requests hold no credits and
+expire after 45 seconds. The deadline applies only to waiting. It
+cannot interrupt an active purchase.
+
+| Outcome | HTTP response | Payment effect |
+| --- | --- | --- |
+| Queue full | 429 `session_queue_full` | No new purchase |
+| Wait expired | 429 `session_queue_timeout` | No new purchase |
+| Duplicate in flight or competing session lock | 409 `purchase_busy` | The original operation may still settle |
+| Earlier purchase unresolved | 409 `purchase_pending` | Recover the original purchase before spending again |
+
+Both 429 responses include `Retry-After: 5`. At the front of the queue,
+Clear402 checks the connection, session state, outstanding payments
+and current balance before starting a new purchase. Closing a session
+prevents waiting requests from spending. A restart drops the in-memory
+queue. Only purchases that have reached reservation enter the durable
+recovery journal. The queue is local to one process. The existing file
+lock still protects the balance across processes.
 
 ### Recovery and retries
 

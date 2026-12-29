@@ -16,6 +16,11 @@ from .completions import error
 from .funding import Failure, digest, require
 from .sessions import describe
 
+# Per spending key, across all models. Leave time for inference and
+# settlement within the public proxy's 240-second response window.
+MAX_WAITERS = 4
+QUEUE_WAIT_SECONDS = 45
+
 
 def parse(data, meter):
     # Request a complete upstream answer. Emit SSE only after durable settlement.
@@ -306,22 +311,49 @@ class SessionInference:
                 self.update(job, answer, replacement)
                 return answer
 
-    async def run(self, spend, data, key):
-        # Goose can start a background request alongside the main turn.
-        # Admit one distinct waiter. Recheck custody and price after it wakes.
+    async def run(self, spend, data, key, request):
+        # asyncio.Lock admits waiters FIFO. The admission table bounds queued
+        # bodies and guards against duplicate purchases while the lock is held.
         binding = change.digest(data)
         lock, admitted = self.turns.setdefault(spend, (asyncio.Lock(), {}))
         require(
-            len(admitted) < 2
-            and key not in admitted
-            and binding not in admitted.values(),
+            key not in admitted and binding not in admitted.values(),
             409,
             "purchase_busy",
         )
+        if len(admitted) >= 1 + MAX_WAITERS:
+            return error(
+                429,
+                "Session queue full. This request was not charged. Try again later.",
+                "session_queue_full",
+                **{"Retry-After": "5"},
+            )
         admitted[key] = binding
         try:
-            async with lock:
+            # Only time out admission. Cancelling a purchase during settlement
+            # would leave an uncertain payment in the recovery journal.
+            try:
+                async with asyncio.timeout(QUEUE_WAIT_SECONDS):
+                    await lock.acquire()
+            except TimeoutError:
+                return error(
+                    429,
+                    "Session queue wait expired. This request was not charged. Try again later.",
+                    "session_queue_timeout",
+                    **{"Retry-After": "5"},
+                )
+            try:
+                # aiohttp may keep the handler alive after the client leaves.
+                transport = request.transport
+                require(
+                    transport is not None and not transport.is_closing(),
+                    499,
+                    "client_disconnected",
+                )
+                # Reload the session and validate the latest change before spending.
                 return await self.purchase(spend, data, key, binding)
+            finally:
+                lock.release()
         finally:
             del admitted[key]
             if not admitted:
@@ -370,7 +402,7 @@ class SessionInference:
                 data, stream, usage = parse(data, meter)
             except (ValueError, TypeError, RecursionError):
                 return error(400, "Invalid session coding request.", "invalid_messages")
-            result = await self.run(spend, data, key)
+            result = await self.run(spend, data, key, request)
             if isinstance(result, web.Response):
                 return result
             return deliver(result, stream, usage)
