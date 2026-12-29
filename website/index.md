@@ -24,6 +24,13 @@ title: Clear402
 See how a neocloud could pre-sell 10,000 credits to one manufacturer
 without provisioning API keys for 1,000 devices.
 
+## 027 · Self-Hosted Prepaid Intelligence
+
+[Can you sell AI answers from your own GPU?](milestone-027.md)
+Goose built a five-minute countdown timer with Qwen3 8B running on
+Boumster. Two calls cost **184 Inference Credits**. Goose kept 379
+for its next task.
+
 ## 026 · Automatic Model and Rate Discovery
 
 [Can you pay one AI model with the change from another?](milestone-026.md)
