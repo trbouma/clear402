@@ -286,6 +286,12 @@ def configure(
         if qwen or mistral_chat or google:
             row = row.copy()
             row.pop("model")
+        # Additional session routes require an explicit operator choice.
+        extra_session = isinstance(row, dict) and "session" in row
+        if extra_session:
+            row = row.copy()
+            if row.pop("session") is not True:
+                raise ValueError("Expected session: true on an additional coding offer")
         if qwen:
             passthrough = row.pop("pass_through", False)
             if type(passthrough) is not bool:
@@ -338,6 +344,16 @@ def configure(
             )
         if row["operation"] not in ("chat", "coding"):
             raise ValueError("Expected chat or coding metered operation")
+        secondary = (p.mint, p.unit, p.keyset) != (MINT, UNIT, KEYSET)
+        if extra_session and (
+            not secondary
+            or row["operation"] != "coding"
+            or route == QWEN_ROUTE
+            or (qwen and passthrough)
+        ):
+            raise ValueError(
+                "Expected a separate standard coding route for another Clear credit"
+            )
         model = routes[p]
         cached_rate = row.get("cached_input_per_million")
         if "cached_input_per_million" in row and (
@@ -373,9 +389,8 @@ def configure(
             model = local_model
         if qwen:
             if (
-                route != QWEN_ROUTE
+                (not extra_session and (route != QWEN_ROUTE or secondary))
                 or row["operation"] != "coding"
-                or (p.mint, p.unit, p.keyset) != (MINT, UNIT, KEYSET)
                 or (
                     cached_rate is None
                     and (
@@ -385,7 +400,7 @@ def configure(
                 )
                 or row["prompt_overhead"] != 256
                 or row["output_limit"] != 16384
-                or row.get("max_tender") != MAX_INFERENCE_TENDER
+                or (not extra_session and row.get("max_tender") != MAX_INFERENCE_TENDER)
                 or "response_model" in row
             ):
                 raise ValueError("Invalid Qwen Inference Credit coding profile")
@@ -451,7 +466,7 @@ def configure(
                 "max_tender",
                 tender,
                 MAX_INFERENCE_TENDER
-                if qwen or mistral_chat or boumster or google
+                if (qwen and not extra_session) or mistral_chat or boumster or google
                 else min(changes[p].limit, 10_000),
             ),
         ]:
@@ -468,6 +483,7 @@ def configure(
             boumster=boumster,
             mistral_chat=mistral_chat,
             qwen=qwen,
+            extra_session=extra_session,
             extended=qwen or google,
             allow_passthrough=passthrough if qwen else False,
             database=database,
@@ -520,6 +536,7 @@ class Pilot:
     allow_passthrough: bool = False
     extended: bool = False
     qwen: bool = False
+    extra_session: bool = False
     boumster: bool = False
     mistral_chat: bool = False
     cached_input_rate: int | None = None

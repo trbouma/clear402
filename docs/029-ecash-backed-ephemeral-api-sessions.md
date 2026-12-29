@@ -600,6 +600,51 @@ mint and a temporary profile. It exercises QR display, reload, Recovery
 Key resumption, model discovery, closure and retrieval in both formats.
 Both live trials above used real OakGate payments and refunds.
 
+## One credit identity per Session API Key
+
+A provider can offer several Clear credits. Each Session API Key holds
+exactly one. For example, an operator could offer Qwen3 Coder for both
+Inference Credits and ImagineIF Credits at different rates. A user with
+both types would create two sessions. Each session has its own spending
+key, Recovery Key and balance.
+
+- A pasted Credit Key determines the identity at creation. The server
+  checks the mint URL, CMU ID and keyset against the Funding Gateway
+  registry and validates every proof before exchange.
+- For OakGate QR funding, choose the credit on the Sessions page.
+  API clients can include a `credit` object with `mint`, `unit` and
+  `keyset_id` in the initial `POST /v1/session/fund` request.
+  Omitting it retains Clear Brazil Inference Credits. Retry the same
+  creation with the same identity. Poll with an empty JSON object.
+- Authenticated `GET /v1/models` lists available session models for
+  that identity. The completion endpoint independently enforces the
+  match even when a caller supplies a model ID directly.
+- A top-up inherits the session identity, including at zero balance.
+  A Credit Key for a different identity is rejected before exchange.
+  Closing returns any remaining value in the original denomination.
+  There is no conversion, automatic fallback or sats funding.
+
+### Enabling another Clear credit
+
+Keep the existing Inference Credit configuration. Pin the additional
+mint and credit in `CLEAR402_FUNDING_ROUTES`, configure the source route
+with change and explicitly enable a metered coding offer for sessions
+using `session: true`. A receiver and relay are required for QR funding.
+A token-only backend can accept pasted Credit Keys.
+
+See the commented ImagineIF example in [rates.example.yaml](../rates.example.yaml).
+Adding a metered offer also publishes it for direct metered requests.
+Only enable models whose tool support the operator has verified. Use one
+unambiguous offer per model and identity. Include paused offers when
+checking uniqueness. The smallest applicable mint and model limits
+bound QR funding and top-ups. Additional Qwen routes use standard
+metering and the source route’s change limit.
+
+Keep the original funding pin and pause a retiring offer while pending
+payments settle. Existing session records already contain their identity.
+No database migration or client-side currency selection is needed for
+an agent using an existing key.
+
 ## Inspect and replenish an existing session
 
 The Sessions page also accepts a saved Session API Key. The balance

@@ -208,3 +208,52 @@ async def test_both_key_types(setup, case):
             if proc.returncode is None:
                 proc.kill()
                 await proc.wait()
+
+
+@pytest.mark.asyncio
+async def test_credit_selector_and_topup_mismatch(setup, case):
+    import test_session_credits as credits
+
+    mint = page.pilot.mint
+    case.extra = [mint.group(case.path, credits.SECOND, credits.f.RECEIVER)]
+    case.exchange_credit = credits.SECOND
+    async with credits.start(setup, case, [credits.SECOND_ROW]) as client:
+        await credits.create(client, credits.SECOND)
+        proc = await asyncio.create_subprocess_exec(
+            "node", "-e", r"""
+const {chromium}=require(process.env.CLEAR402_PLAYWRIGHT || 'playwright');
+const assert=require('node:assert/strict');
+(async()=>{
+ const browser=await chromium.launch({channel:'chrome',headless:true});
+ try{
+  const p=await browser.newPage({viewport:{width:375,height:800}});
+  p.setDefaultTimeout(8000);
+  const [url,key,token,unit]=process.argv.slice(1);
+  await p.route('**/*',r=>new URL(r.request().url()).origin===new URL(url).origin?r.continue():r.abort());
+  await p.goto(url);
+  await p.selectOption('#denomination',{index:1});
+  assert.equal(await p.getAttribute('#amount','max'),'100');
+  assert.equal(await p.locator('.banner [data-offers]:visible').count(),1);
+  assert((await p.innerText('.banner')).includes('2,000,000 output'));
+  assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await p.reload();
+  await p.fill('#restoreKey',key);
+  await p.click('#resume');
+  await p.waitForSelector('#pasteMore');
+  assert((await p.inputValue('#denomination')).endsWith(unit));
+  assert(await p.isDisabled('#denomination'));
+  await p.click('#pasteMore');
+  await p.fill('#incoming',token);
+  await p.click('#review');
+  await p.waitForFunction(()=>document.querySelector('#notice').textContent.includes('does not match'));
+  assert(await p.isHidden('#apply'));
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});
+""",
+            str(client.make_url("/sessions")),
+            credits.SPEND["Authorization"].split()[1],
+            mint.OLD,
+            credits.SECOND.unit,
+        )
+        assert await asyncio.wait_for(proc.wait(), 20) == 0
+        assert len(case.keys) == 1

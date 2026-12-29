@@ -14,7 +14,7 @@ from aiohttp import web
 from . import change, coding, funding, gemini, metered, qwen3
 from .completions import error
 from .funding import Failure, digest, require
-from .sessions import describe
+from .sessions import SESSION_CREDIT, describe, identity, policy
 
 # Per spending key, across all models. Leave time for inference and
 # settlement within the public proxy's 240-second response window.
@@ -139,7 +139,8 @@ class SessionInference:
         self.store = store
         # Only admit reviewed coding profiles. Keep paused/offline meters for
         # settlement and never resolve an ambiguous ID by provider availability.
-        self.meters = {}
+        self.groups = {}
+        self.meters = self.groups.setdefault(identity(funding.CREDIT), {})
         for route, model in (
             (metered.QWEN_ROUTE, metered.QWEN_MODEL),
             (gemini.ROUTE, gemini.MODEL),
@@ -155,12 +156,39 @@ class SessionInference:
                 or meter.route != route
                 or (route == metered.QWEN_ROUTE and not meter.qwen)
                 or (route == metered.BOUMSTER_CODING and not meter.boumster)
-                or sum(m.structured and m.model == model for m in meters.values()) != 1
+                or sum(
+                    m.structured
+                    and m.model == model
+                    and identity(m.policy) == identity(meter.policy)
+                    for m in meters.values()
+                )
+                != 1
             ):
                 raise ValueError(
                     f"Session inference requires one compatible offer for {model}"
                 )
             self.meters[model] = meter
+        for meter in meters.values():
+            if not meter.extra_session:
+                continue
+            credit = identity(meter.policy)
+            backend = store.gateway.backends.get(credit[1:])
+            if (
+                not backend
+                or identity(backend.dest.credit) != credit
+                or not meter.structured
+                or sum(
+                    m.structured
+                    and m.model == meter.model
+                    and identity(m.policy) == credit
+                    for m in meters.values()
+                )
+                != 1
+            ):
+                raise ValueError(
+                    "Additional session offer requires one matching funded Clear route"
+                )
+            self.groups.setdefault(credit, {})[meter.model] = meter
         self.turns = {}
         self.lock = lock
         self.wallet_lock = wallet_lock
@@ -171,6 +199,12 @@ class SessionInference:
             db.execute("""CREATE TABLE IF NOT EXISTS session_answers (
                 creation TEXT NOT NULL, request TEXT NOT NULL, sealed BLOB NOT NULL,
                 PRIMARY KEY(creation,request))""")
+
+    def group(self, terms):
+        return self.groups.get((terms["mint"], terms["unit"], terms["keyset_id"]), {})
+
+    def online(self, terms):
+        return [meter for meter in self.group(terms).values() if meter.available]
 
     @property
     def available(self):
@@ -183,10 +217,10 @@ class SessionInference:
             meter.describe().get("max_charge_limit", meter.tender_limit),
         )
 
-    def catalogue(self, models):
+    def catalogue(self, models, terms):
         result = []
         for model in models:
-            meter = self.meters.get(model["id"])
+            meter = self.group(terms).get(model["id"])
             if meter and model["clear402"][0]["route_id"] == meter.route:
                 model["session"] = {"stream": True, "delivery": "after_settlement"}
                 result.append(model)
@@ -220,7 +254,8 @@ class SessionInference:
         return saved["answer"]
 
     def reserve(self, job, data, key, binding, session_tokens=None):
-        meter = self.meters[data["model"]]
+        meter = self.group(job["credit"]).get(data["model"])
+        require(meter is not None, 400, "invalid_messages")
         require(meter.available, 503, "provider_unavailable")
         require(job["token"], 402, "insufficient_credits")
         available = describe(job)["available"]
@@ -272,8 +307,8 @@ class SessionInference:
             saved = current.pop("purchase")
             if answer is not None:
                 if token:
-                    _, notes = funding.inspect(token, funding.CREDIT)
-                    self.store.reserve(db, job["creation"], notes)
+                    _, notes = funding.inspect(token, policy(job))
+                    self.store.reserve(db, job, notes)
                 current["token"] = token
                 record = {
                     "creation": job["creation"],
@@ -299,7 +334,7 @@ class SessionInference:
         # Recovery can finish an existing receipt but never buy another answer.
         saved = job["purchase"]
         # Pre-multi-model reservations could only have used OpenRouter.
-        meter = self.meters.get(saved.get("model", metered.QWEN_MODEL))
+        meter = self.group(job["credit"]).get(saved.get("model", metered.QWEN_MODEL))
         require(
             meter is not None and saved.get("route", metered.QWEN_ROUTE) == meter.route,
             503,
@@ -359,7 +394,7 @@ class SessionInference:
                     and payment["received"] == amount
                     and payment["change"] == remaining
                     and (
-                        funding.inspect(replacement, funding.CREDIT)[0]
+                        funding.inspect(replacement, policy(job))[0]
                         if replacement
                         else 0
                     )
@@ -424,7 +459,7 @@ class SessionInference:
         # Keep tokenizer initialization and encoding off the event loop and
         # outside database transactions. Replay and recovery use saved receipts.
         session_tokens = None
-        if self.meters[data["model"]].route == metered.BOUMSTER_CODING:
+        if data["model"] == metered.BOUMSTER_MODELS[metered.BOUMSTER_CODING]:
             session_tokens = await asyncio.to_thread(qwen3.estimate, data)
         with self.exclusive("spend", spend) as creation:
             with self.store.transaction() as db:
@@ -472,14 +507,15 @@ class SessionInference:
                     "invalid_messages",
                 )
             model = data.get("model")
-            if not isinstance(model, str) or model not in self.meters:
+            group = self.group(request[SESSION_CREDIT])
+            if not isinstance(model, str) or model not in group:
                 return error(
                     400,
                     "Choose a session model ID from /v1/models.",
                     "invalid_messages",
                 )
             try:
-                data, stream, usage = parse(data, self.meters[model])
+                data, stream, usage = parse(data, group[model])
             except SessionRequestError as exc:
                 return error(400, str(exc), "invalid_messages")
             except (ValueError, TypeError, RecursionError):

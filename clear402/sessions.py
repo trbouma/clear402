@@ -14,11 +14,26 @@ from .funding import Failure, digest, require
 from .settlement import fingerprint
 from .sharing import standard
 
+SESSION_CREDIT = (
+    web.RequestKey("session_credit", dict)
+    if hasattr(web, "RequestKey")
+    else "session_credit"
+)
+
+
+def identity(policy):
+    return policy.mint, policy.unit, policy.keyset
+
+
+def policy(job):
+    terms = job["credit"]
+    return f.Policy(terms["mint"], terms["unit"], terms["keyset_id"])
+
 
 def describe(job):
     # Pending inputs are unverified. A closed result is only a replayable refund.
     available = (
-        f.inspect(job["token"], f.CREDIT)[0]
+        f.inspect(job["token"], policy(job))[0]
         if job["state"] in ("active", "closing") and job["token"]
         else 0
     )
@@ -26,7 +41,7 @@ def describe(job):
     # Older journals keep an exhausted session active with no token.
     depleted = job["state"] == "active" and not job["token"]
     return {
-        **f.TERMS,
+        **job["credit"],
         "session_id": job["id"],
         **({"credit_only": True} if job.get("credit_only") else {}),
         "state": "depleted" if depleted else job["state"],
@@ -75,8 +90,11 @@ class Sessions:
         job = json.loads(self.gateway.cipher.decrypt(row[3]))
         f.verified(
             (job["creation"], job["spend"], job["recovery"]) == row[:3]
-            and job["credit"] == f.TERMS
+            and set(job["credit"]) == set(f.TERMS)
         )
+        # Closure must remain possible after a route is taken out of service.
+        # Only the authenticated stored identity is used for a local refund.
+        policy(job)
         return job
 
     def save(self, db, job):
@@ -86,14 +104,18 @@ class Sessions:
         )
 
     @staticmethod
-    def reserve(db, creation, notes):
+    def reserve(db, job, notes):
         db.executemany(
             "INSERT INTO session_proofs VALUES (?, ?)",
-            [(fingerprint(f.CREDIT.mint, note), creation) for note in notes],
+            [
+                (fingerprint(job["credit"]["mint"], note), job["creation"])
+                for note in notes
+            ],
         )
 
     def prepare(self, creation, recovery, spend, token):
-        amount, notes = f.inspect(token, f.CREDIT)
+        backend = self.gateway.for_token(token)
+        amount, notes = f.inspect(token, backend.dest.credit)
         binding = {
             "creation": creation,
             "recovery": recovery,
@@ -110,7 +132,21 @@ class Sessions:
                         "creation_conflict",
                     )
                     return job
-                require(0 < amount <= self.backend.refresh_limit)
+                limit = backend.refresh_limit
+                if backend.dest.terms != f.TERMS:
+                    require(
+                        self.inference and self.inference.online(backend.dest.terms),
+                        400,
+                        "unsupported_credit",
+                    )
+                    limit = min(
+                        limit,
+                        *(
+                            m.tender_limit
+                            for m in self.inference.group(backend.dest.terms).values()
+                        ),
+                    )
+                require(0 < amount <= limit)
                 require(len({creation, recovery, spend}) == 3)
                 require(
                     not db.execute(
@@ -124,7 +160,7 @@ class Sessions:
                 job = dict(
                     **binding,
                     id=secrets.token_hex(16),
-                    credit=f.TERMS,
+                    credit=backend.dest.terms,
                     token=token,
                     state="pending",
                     retry=secrets.token_hex(32),
@@ -134,7 +170,7 @@ class Sessions:
                     "INSERT INTO api_sessions VALUES (?, ?, ?, ?)",
                     (creation, spend, recovery, self.gateway.seal(job)),
                 )
-                self.reserve(db, creation, notes)
+                self.reserve(db, job, notes)
                 return job
         except sqlite3.IntegrityError:
             raise Failure(409, "creation_conflict") from None
@@ -163,17 +199,18 @@ class Sessions:
         require(creation not in self.busy, 409, "deposit_pending")
         self.busy.add(creation)
         try:
-            result = await self.backend.exchange(
+            result = await self.gateway.select(job["credit"]).exchange(
                 "refresh", {"token": job["token"]}, job["retry"]
             )
-            _, notes = f.inspect(result["token"], f.CREDIT)
+            amount, notes = f.inspect(result["token"], policy(job))
+            f.verified(amount == f.inspect(job["token"], policy(job))[0])
             with self.transaction() as db:
                 # Another worker may already have activated or even closed it.
                 current = self.load(db, "creation", creation)
                 if current["state"] != "pending":
                     return describe(current)
                 f.verified(current == job)
-                self.reserve(db, creation, notes)
+                self.reserve(db, job, notes)
                 job.update(token=result["token"], state="active")
                 del job["retry"]
                 if job.get("credit_only"):
@@ -196,11 +233,11 @@ class Sessions:
         """Retain the refund in the sealed session and release its proofs once."""
         f.verified(job["state"] in ("active", "closing") and "purchase" not in job)
         if job["token"]:
-            _, notes = f.inspect(job["token"], f.CREDIT)
+            _, notes = f.inspect(job["token"], policy(job))
             for note in notes:
                 deleted = db.execute(
                     "DELETE FROM session_proofs WHERE fingerprint=? AND creation=?",
-                    (fingerprint(f.CREDIT.mint, note), job["creation"]),
+                    (fingerprint(job["credit"]["mint"], note), job["creation"]),
                 )
                 f.verified(deleted.rowcount == 1)
         job["state"] = "closed"
@@ -230,7 +267,7 @@ class Sessions:
                 self.finalize(db, job)
             if not job["token"]:
                 return {**describe(job), "refund": 0}
-            amount, _ = f.inspect(job["token"], f.CREDIT)
+            amount, _ = f.inspect(job["token"], policy(job))
             return {**describe(job), "refund": amount, "token": job["token"]}
 
     @staticmethod
@@ -271,6 +308,7 @@ class Sessions:
                 return unauthorized()
         except Exception:  # noqa: BLE001 - fail closed without exposing journal details
             return error(503, "Session unavailable.", "session_unavailable")
+        request[SESSION_CREDIT] = job["credit"]
         return None
 
     async def complete(self, request):
@@ -291,9 +329,10 @@ class Sessions:
             return failure
         if request.query_string:
             return error(400, "Session discovery takes no selectors.", "invalid_route")
-        models = coding_models(pilot, changes, meters, retired)
+        terms = request[SESSION_CREDIT]
+        models = coding_models(pilot, changes, meters, retired, terms)
         if self.inference:
-            models = self.inference.catalogue(models)
+            models = self.inference.catalogue(models, terms)
         return web.json_response(
             {"object": "list", "data": models},
             headers={"Cache-Control": "private, no-store", "Vary": "Authorization"},
@@ -354,14 +393,14 @@ def unauthorized():
     )
 
 
-def coding_models(pilot, changes, meters, retired):
+def coding_models(pilot, changes, meters, retired, terms=f.TERMS):
     """Describe one unambiguous tool-capable offer per OpenAI model ID."""
 
     def compatible(policy):
         return (policy.mint, policy.unit, policy.keyset) == (
-            f.CREDIT.mint,
-            f.CREDIT.unit,
-            f.CREDIT.keyset,
+            terms["mint"],
+            terms["unit"],
+            terms["keyset_id"],
         )
 
     candidates = {}

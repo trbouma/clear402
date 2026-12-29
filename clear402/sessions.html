@@ -261,10 +261,12 @@
       <h1>Get a Credit Key or Session API Key</h1>
       <p>Carry the credits yourself or give an assistant a prepaid allowance.</p>
       <section class="banner">
-        <span class="label">Clear Brazil · Inference Credits</span>
-        <p>One Session API Key shares a balance across the models below.
+        <label for="denomination">Session credit</label>
+        <select id="denomination" class="wide">__CREDITS__</select>
+        <p id="issuer"></p>
+        <p>Each Session API Key holds one credit type. Only matching Credit Keys can top it up.
           One prompt can trigger several paid calls.</p>
-        <small>Inference Credits per million tokens</small>
+        <small>Credits per million tokens</small>
         __RATES__
       </section>
       <section id="start">
@@ -277,7 +279,7 @@
         <p id="explain">Clear402 holds the credits. Anyone with the Session API Key can spend them.
           The Recovery Key lets you close the session and collect change.</p>
         <div id="qrStart">
-        <label for="amount">Inference Credits</label>
+        <label for="amount">Credits</label>
         <div class="row">
           <input
             type="number"
@@ -310,7 +312,7 @@
         <h2 id="depositTitle">Fund with a Credit Key</h2>
         <p>Review sends this bearer token to Clear402 to read the amount. Only confirmation redeems it.
           Anyone holding the session’s spending or recovery key can use the added funds.</p>
-        <label for="incoming">Clear Brazil Inference Credits · Bech32m or cashuB</label>
+        <label for="incoming">Credit Key · Bech32m or cashuB</label>
         <input id="incoming" type="password" class="wide" autocomplete="off" spellcheck="false" maxlength="8192" />
         <button id="review" class="wide">Review Credit Key</button>
         <p id="preview" role="status"></p>
@@ -360,7 +362,7 @@
         <button id="request" class="wide" disabled>Create payment QR</button>
       </section>
       <section id="payment" hidden>
-        <span class="label">OakGate · Clear Brazil</span>
+        <span class="label">OakGate</span>
         <h2 id="payTitle"></h2>
         <canvas hidden id="qr" aria-label="OakGate payment QR code"></canvas>
         <p id="instruction"></p>
@@ -371,7 +373,7 @@
           <h2 id="state"></h2>
           <span id="id"></span>
         </div>
-        <p>Inference Credits · Clear Brazil<br /><small id="credit"></small></p>
+        <p>Session credit<br /><small id="credit"></small></p>
         <div id="values">
           <div><span class="label">Available</span><strong id="available"></strong></div>
           <div><span class="label">Reserved</span><strong id="reserved"></strong></div>
@@ -386,7 +388,7 @@
           <h3>Top up this key</h3>
           <p>Spending pauses until payment or expiry is confirmed. Keep this page open or return with either key.
             Anyone with the Session API Key can spend the added credits.</p>
-          <label for="extra">Inference Credits to add</label>
+          <label for="extra">Credits to add</label>
           <div class="row">
             <input type="number" id="extra" min="1" step="1" required />
             <small id="room"></small>
@@ -451,7 +453,32 @@
         busy = false,
         last;
       el("base").value = location.origin + "/v1";
-      el("limit").textContent = "1 to " + number(Number(el("amount").max)) + " credits";
+      const picker = el("denomination");
+      const creditName = () => picker.selectedOptions[0]?.dataset.name || "credits";
+      function choose(data) {
+        if (data) picker.value = data.keyset_id + ":" + data.unit;
+        const item = picker.selectedOptions[0];
+        if (!item || (data && item.dataset.mint !== data.mint)) {
+          // A retired credit can still have a recoverable balance.
+          if (!data || !data.session_id) throw Error("unsupported_credit");
+          el("issuer").textContent = data.mint + " · " + data.unit;
+          el("amount").max = 0;
+          for (const block of document.querySelectorAll("[data-offers]")) block.hidden = true;
+          return;
+        }
+        const {mint, unit, keyset, limit, qr} = item.dataset;
+        el("issuer").textContent = mint;
+        el("amount").max = limit;
+        el("limit").textContent = "1 to " + number(Number(limit)) + " credits";
+        for (const block of document.querySelectorAll("[data-offers]"))
+          block.hidden = block.dataset.offers !== picker.value;
+        el("generate").disabled = qr !== "1";
+        el("topup").hidden = qr !== "1";
+        if (qr !== "1") el("limit").textContent = "Use a Credit Key for this credit type.";
+        return {mint, unit, keyset_id:keyset};
+      }
+      picker.onchange = () => choose();
+      choose();
       function mask(id) {
         el(id).type = "password";
         document.querySelector('[data-show="' + id + '"]').textContent = "Show";
@@ -487,6 +514,7 @@
       };
       function enterDeposit(existing) {
         adding = existing;
+        picker.disabled = true;
         deposit = null;
         el("incoming").value = "";
         el("restoreKey").value = "";
@@ -511,13 +539,17 @@
         const token = el("incoming").value.trim();
         if (!token) return say("Paste a Credit Key first.");
         const info = await api("inspect", {token});
+        const selected = choose();
+        if (adding && (info.mint !== selected.mint || info.unit !== selected.unit ||
+            info.keyset_id !== selected.keyset_id)) throw Error("credit_mismatch");
+        choose(info);
         if (adding && info.amount > Number(el("extra").max)) throw Error("combined_limit");
         deposit = {token, amount:info.amount};
         el("incoming").value = "";
         el("incoming").readOnly = true;
         show("review", false);
         show("apply");
-        el("preview").textContent = number(info.amount) + " Inference Credits · " + info.mint +
+        el("preview").textContent = number(info.amount) + " " + creditName() + " · " + info.unit + " · " + info.mint +
           ". Confirmation spends the entire Credit Key. The mint verifies the funds during redemption.";
         el("apply").textContent = adding ? "Confirm top-up of " + number(info.amount) : "Generate session keys";
       });
@@ -538,6 +570,7 @@
           return;
         }
         amount = deposit ? deposit.amount : el("amount").valueAsNumber;
+        picker.disabled = true;
         credential = "rk-" + secret();
         el("rk").value = credential;
         el("sk").value = creditOnly ? "" : "sk-" + secret();
@@ -554,8 +587,8 @@
         show("access", !creditOnly);
         el("saved").checked = false;
         el("request").disabled = true;
-        if (deposit) el("saveHint").textContent = "Save both keys separately. Redeeming spends the entire Credit Key at brazil-mint.safebox.dev.";
-        el("request").textContent = deposit ? "Redeem " + number(amount) + " Inference Credits" : "Create QR for " + number(amount) + " credits";
+        if (deposit) el("saveHint").textContent = "Save both keys separately. Redeeming spends the entire Credit Key at the selected mint.";
+        el("request").textContent = deposit ? "Redeem " + number(amount) + " " + creditName() : "Create QR for " + number(amount) + " credits";
       };
       el("saved").onchange = () => (el("request").disabled = !el("saved").checked);
       async function api(path, body, format, retry) {
@@ -600,7 +633,10 @@
           if (!el("payment").hidden) el("payTitle").textContent = "Check payment";
           const messages = {
             unknown_session: "No session found. Check the Recovery Key.",
-            invalid_credit: "Use a Clear Brazil Inference Credit Key in Bech32m or cashuB format.",
+            invalid_credit: "Use a supported Clear Credit Key in Bech32m or cashuB format.",
+            credit_mismatch: "This Credit Key does not match the session mint, credit unit and keyset. Choose a matching Credit Key.",
+            unsupported_credit: "This credit type has no configured session models.",
+            qr_unavailable: "Use a Credit Key for this credit type.",
             duplicate_credit: "These credits are already in this session.",
             existing_unavailable: "Proofs are spent or pending. Check the balance before trying again.",
             invalid_key: "Check the key. A closed session requires the Recovery Key.",
@@ -622,6 +658,8 @@
         } finally {
           busy = false;
           for (const b of controls) b.disabled = false;
+          picker.disabled = el("start").hidden;
+          el("generate").disabled = picker.selectedOptions[0]?.dataset.qr !== "1";
         }
       }
       function draw(rows) {
@@ -650,6 +688,8 @@
         el("state").textContent = {
           active: "✓ Session active", depleted: "Session depleted", closed: "Session closed", closing: "Session closing"
         }[data.state];
+        choose(data);
+        picker.disabled = true;
         el("credit").textContent = data.unit + " · " + data.mint;
         const room = Number(el("amount").max) - data.available;
         el("extra").max = room;
@@ -719,7 +759,9 @@
           return;
         }
         show("payment");
-        el("payTitle").textContent = number(data.amount) + " Inference Credits";
+        choose(data);
+        picker.disabled = true;
+        el("payTitle").textContent = number(data.amount) + " " + creditName() + " · " + data.unit;
         if (data.status === "EXPIRED") {
           el("instruction").textContent =
             "Request expired. If you already paid, keep your Recovery Key and check again.";
@@ -738,7 +780,7 @@
         }
         if (data.status === "UNPAID" && data.qr) {
           el("instruction").textContent =
-            "In OakGate, tap Scan. Confirm the amount and Clear Brazil mint. Pay once only.";
+            "In OakGate, tap Scan. Confirm the amount, credit type and mint. Pay once only.";
           draw(data.qr);
           const tick = () => {
             const left = Math.ceil(data.expires - Date.now() / 1000);
@@ -763,6 +805,7 @@
           if (!el("saved").checked) return;
           const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(el("sk").value.slice(3)));
           payload = creditOnly ? {credit_only:true, amount} : { api_key_hash: hex(hash), amount };
+          payload.credit = choose();
           mask("rk");
           mask("sk");
           show("keys", false);
@@ -827,7 +870,7 @@
         el("token").value = data.token;
         mask("token");
         show("returned");
-        el("total").textContent = number(data.refund) + " Inference Credits";
+        el("total").textContent = number(data.refund) + " " + creditName();
       }
       el("format").onchange = () => {
         show("returned", false);

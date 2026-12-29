@@ -95,8 +95,9 @@ async def case(tmp_path):
 
     async def handler(request):
         s.called.append(request.path)
+        qr_credit = getattr(s, "qr_credit", f.CREDIT)
         obj = {
-            **f.TERMS,
+            "mint": qr_credit.mint, **selector(qr_credit),
             "quote": getattr(s, "session_ref", REF),
             "amount": getattr(s, "amount", 100),
             "expires": expiry,
@@ -114,7 +115,7 @@ async def case(tmp_path):
         if request.path == f.QUOTE:
             if getattr(s, "session_page", False):
                 body = await request.json()
-                assert body == dict(BODY, amount=obj["amount"], claim_hash=body["claim_hash"])
+                assert body == dict(BODY, **selector(qr_credit), amount=obj["amount"], claim_hash=body["claim_hash"])
                 assert getattr(s, "quote_key", request.headers[KEY]) == request.headers[KEY]
                 s.quote_key = request.headers[KEY]
                 s.verifier = body["claim_hash"]

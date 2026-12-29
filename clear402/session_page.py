@@ -13,7 +13,7 @@ from . import change
 from . import funding as f
 from .funding import Failure, digest, require, verified
 from .qr import matrix
-from .sessions import describe
+from .sessions import describe, policy
 from .sharing import standard
 
 
@@ -24,11 +24,7 @@ class SessionPage:
         if not self.backend.dest.receiver:
             raise ValueError("Session page requires Inference Credit QR funding")
         self.inference = store.inference
-        self.maximum = min(
-            self.backend.quote_limit,
-            self.backend.refresh_limit,
-            *(meter.tender_limit for meter in self.inference.meters.values()),
-        )
+        self.maximum = self.limit(self.backend)
         self.busy = set()
         with store.transaction() as db:
             db.execute("""CREATE TABLE IF NOT EXISTS session_topups (
@@ -38,6 +34,16 @@ class SessionPage:
             db.execute("""CREATE TABLE IF NOT EXISTS session_credit_deposits (
                 creation TEXT NOT NULL, request TEXT NOT NULL, binding TEXT NOT NULL,
                 PRIMARY KEY(creation, request))""")
+
+    def limit(self, backend):
+        return min(
+            backend.quote_limit,
+            backend.refresh_limit,
+            *(
+                meter.tender_limit
+                for meter in self.inference.group(backend.dest.terms).values()
+            ),
+        )
 
     def register(self, app):
         self.store.page = self
@@ -50,34 +56,69 @@ class SessionPage:
         nonce = secrets.token_urlsafe(24)
         html = Path(__file__).with_name("sessions.html").read_text()
         html = html.replace("__NONCE__", nonce).replace("__LIMIT__", str(self.maximum))
-        prices, fields = [], []
-        for index, meter in enumerate(self.inference.available):
-            rates = meter.describe()
-            cached = rates.get("cached_input_per_million", rates["input_per_million"])
-            name = (
-                "Qwen3 8B · Boumster" if meter.boumster else "Qwen3 Coder · OpenRouter"
+        options, rates_html, models_html = [], [], []
+        fields = []
+        for backend in sorted(
+            self.store.gateway.backends.values(), key=lambda b: b is not self.backend
+        ):
+            dest = backend.dest
+            group = self.inference.group(dest.terms)
+            if not group:
+                continue
+            label = (
+                "Clear Brazil · Inference Credits"
+                if dest.terms == f.TERMS
+                else next(iter(group.values())).friendly_name
             )
-            if rates["provider"] == "gemini":
-                name = "Gemini 3.1 Flash-Lite · Google"
-                prices.append(
-                    "<p>Google processes Gemini prompts and tool results. On the free tier, Google may use them to improve its products. Avoid sensitive data.</p>"
+            name = "Inference Credits" if dest.terms == f.TERMS else label
+            marker = escape(dest.credit.keyset + ":" + dest.credit.unit)
+            hidden = "" if backend is self.backend else " hidden"
+            options.append(
+                f'<option value="{marker}" data-name="{escape(name)}" data-mint="{escape(dest.credit.mint)}" '
+                f'data-unit="{escape(dest.credit.unit)}" data-keyset="{escape(dest.credit.keyset)}" '
+                f'data-limit="{self.limit(backend)}" data-qr="{int(bool(dest.receiver))}">'
+                f"{escape(label)} · {escape(dest.credit.unit)}</option>"
+            )
+            prices = []
+            start = len(fields)
+            for meter in self.inference.online(dest.terms):
+                rates = meter.describe()
+                cached = rates.get(
+                    "cached_input_per_million", rates["input_per_million"]
                 )
-            prices.append(
-                f"<p><strong>{name}</strong><br>"
-                f"{rates['input_per_million']:,} input · {cached:,} cached input · "
-                f"{rates['output_per_million']:,} output<br>"
-                f"Up to {self.inference.call_limit(meter):,} credits per call</p>"
+                name = escape(meter.model)
+                if meter.boumster:
+                    name = "Qwen3 8B · Boumster"
+                elif meter.qwen:
+                    name = "Qwen3 Coder · OpenRouter"
+                if rates["provider"] == "gemini":
+                    name = "Gemini 3.1 Flash-Lite · Google"
+                    prices.append(
+                        "<p>Google processes Gemini prompts and tool results. On the free tier, Google may use them to improve its products. Avoid sensitive data.</p>"
+                    )
+                prices.append(
+                    f"<p><strong>{name}</strong><br>"
+                    f"{rates['input_per_million']:,} input · {cached:,} cached input · "
+                    f"{rates['output_per_million']:,} output<br>"
+                    f"Up to {self.inference.call_limit(meter):,} credits per call</p>"
+                )
+                index = len(fields)
+                field = f"model{index}" if index else "model"
+                fields.append(
+                    f'<label for="{field}">{name}</label><div class="field">'
+                    f'<input id="{field}" readonly value="{escape(meter.model)}">'
+                    f'<button data-copy="{field}" class="secondary">Copy model</button></div>'
+                )
+            wrapper = f'<div data-offers="{marker}"{hidden}>'
+            rates_html.append(
+                wrapper
+                + ("".join(prices) or "No session models are online.")
+                + "</div>"
             )
-            field = f"model{index}" if index else "model"
-            fields.append(
-                f'<label for="{field}">{name}</label><div class="field">'
-                f'<input id="{field}" readonly value="{escape(meter.model)}">'
-                f'<button data-copy="{field}" class="secondary">Copy model</button></div>'
-            )
-        html = html.replace(
-            "__RATES__", "".join(prices) or "No session models are online."
-        )
-        html = html.replace("__MODELS__", "".join(fields))
+            models_html.append(wrapper + "".join(fields[start:]) + "</div>")
+        html = html.replace("__CREDITS__", "".join(options))
+        html = html.replace("__RATES__", "".join(rates_html))
+        html = html.replace("__MODELS__", "".join(models_html))
         return web.Response(
             text=html,
             content_type="text/html",
@@ -88,25 +129,35 @@ class SessionPage:
             },
         )
 
-    def new_checkout(self):
+    def new_checkout(self, backend):
+        require(backend.dest.receiver, 400, "qr_unavailable")
         return {
             "quote_key": secrets.token_hex(32),
             "auth": secrets.token_hex(32),
             "claim_key": secrets.token_hex(32),
-            "receiver": self.backend.dest.receiver,
-            "relay": self.backend.dest.relay,
+            "receiver": backend.dest.receiver,
+            "relay": backend.dest.relay,
         }
 
     def begin(self, recovery, data):
         # Bind both keys and all mint retries before anyone can see a QR.
         if data:
+            data = dict(data)
+            terms = data.pop("credit", f.TERMS)
+            require(isinstance(terms, dict) and set(terms) == set(f.TERMS))
+            backend = self.store.gateway.select(terms, qr=True)
+            require(
+                terms == backend.dest.terms and self.inference.group(terms),
+                400,
+                "unsupported_credit",
+            )
             credit_only = (
                 set(data) == {"amount", "credit_only"} and data["credit_only"] is True
             )
             require(credit_only or set(data) == {"amount", "api_key_hash"})
             amount = data["amount"]
             spend = secrets.token_hex(32) if credit_only else data["api_key_hash"]
-            require(type(amount) is int and 1 <= amount <= self.maximum)
+            require(type(amount) is int and 1 <= amount <= self.limit(backend))
             require(
                 isinstance(spend, str) and f.KEY.fullmatch(spend) and spend != recovery
             )
@@ -115,7 +166,8 @@ class SessionPage:
             if job:
                 if data:
                     require(
-                        job.get("funded_amount") == amount
+                        job["credit"] == terms
+                        and job.get("funded_amount") == amount
                         and bool(job.get("credit_only")) == credit_only
                         and (credit_only or job["spend"] == spend),
                         409,
@@ -124,7 +176,7 @@ class SessionPage:
                 return job
             require(data, 404, "unknown_session")
             require(
-                credit_only or bool(self.inference.available),
+                credit_only or bool(self.inference.online(terms)),
                 503,
                 "provider_unavailable",
             )
@@ -143,10 +195,10 @@ class SessionPage:
                 "spend": spend,
                 "funded_amount": amount,
                 "credit_only": credit_only,
-                "credit": f.TERMS,
+                "credit": terms,
                 "state": "funding",
                 "token": None,
-                "checkout": self.new_checkout(),
+                "checkout": self.new_checkout(backend),
             }
             try:
                 db.execute(
@@ -161,7 +213,7 @@ class SessionPage:
         with self.store.transaction() as db:
             current = self.store.load(db, "creation", job["creation"])
             require(current == job, 409, "retry_original")
-            self.store.reserve(db, job["creation"], notes)
+            self.store.reserve(db, job, notes)
             self.store.save(db, updated)
         return updated
 
@@ -186,14 +238,14 @@ class SessionPage:
         finally:
             self.busy.remove(recovery)
 
-    @staticmethod
-    def credit(value):
+    def credit(self, value):
         try:
             token = standard(value)
             require(isinstance(token, str))
-            amount, _ = f.inspect(token, f.CREDIT)
+            backend = self.store.gateway.for_token(token)
+            amount, _ = f.inspect(token, backend.dest.credit)
             require(amount > 0)
-            return token, amount
+            return token, amount, backend
         except (Failure, ValueError, TypeError):
             raise Failure(400, "invalid_credit") from None
 
@@ -208,10 +260,11 @@ class SessionPage:
         except (ValueError, RecursionError):
             raise Failure(400, "invalid_request") from None
         require(set(data) == {"token"})
-        _, amount = self.credit(data["token"])
-        require(amount <= self.maximum, 400, "combined_limit")
+        _, amount, backend = self.credit(data["token"])
+        require(self.inference.group(backend.dest.terms), 400, "unsupported_credit")
+        require(amount <= self.limit(backend), 400, "combined_limit")
         # Envelope only. Authenticity and unspent value require a mint exchange.
-        return dict(f.TERMS, amount=amount)
+        return dict(backend.dest.terms, amount=amount)
 
     async def topup(self, request, role, key):
         require(request.content_type == "application/json")
@@ -226,9 +279,9 @@ class SessionPage:
                 and type(data["amount"]) is int
             )
             if "token" in data:
-                token, value = self.credit(data["token"])
+                token, value, incoming = self.credit(data["token"])
                 require(value == data["amount"], 400, "amount_mismatch")
-            require(0 < data["amount"] <= self.maximum)
+            require(0 < data["amount"])
             retry = digest(f.credential(request, "Idempotency-Key"))
         else:
             require("Idempotency-Key" not in request.headers)
@@ -249,6 +302,14 @@ class SessionPage:
                     "session_closed",
                 )
                 if data:
+                    if token:
+                        require(
+                            incoming.dest.terms == job["credit"], 400, "credit_mismatch"
+                        )
+                    require(
+                        data["amount"]
+                        <= self.limit(self.store.gateway.select(job["credit"]))
+                    )
                     row = db.execute(
                         "SELECT amount,status FROM session_topups WHERE creation=? AND request=?",
                         (creation, retry),
@@ -279,18 +340,21 @@ class SessionPage:
         require(job["state"] == "active", 409, "session_closed")
         require("purchase" not in job, 409, "purchase_pending")
         require("topup" not in job, 409, "topup_pending")
-        require(bool(self.inference.available), 503, "provider_unavailable")
+        backend = self.store.gateway.select(job["credit"])
+        require(bool(self.inference.online(job["credit"])), 503, "provider_unavailable")
         require(
-            describe(job)["available"] + amount <= self.maximum, 400, "combined_limit"
+            describe(job)["available"] + amount <= self.limit(backend),
+            400,
+            "combined_limit",
         )
 
         # Check before reserving any value. A retry must still be able to
         # retrieve an existing receipt if the mint stops taking new requests.
-        info = await self.backend.upstream("/v1/info")
+        info = await backend.upstream("/v1/info")
         op = "consolidate" if job["token"] and not token else "refresh"
         cap = info.get("clear_token_" + op)
         require(
-            info.get("mint_url") == f.CREDIT.mint
+            info.get("mint_url") == policy(job).mint
             and isinstance(cap, dict)
             and cap.get("path") == "/v1/token/" + op
             and cap.get("mode") == "on"
@@ -301,19 +365,22 @@ class SessionPage:
         )
         pending = {"request": retry, "amount": amount}
         if token:
-            _, incoming = f.inspect(token, f.CREDIT)
+            _, incoming = f.inspect(token, policy(job))
             combined = token
             if job["token"]:
                 try:
-                    combined, _ = change.combine(f.CREDIT, job["token"] + "," + token)
+                    combined, _ = change.combine(
+                        policy(job), job["token"] + "," + token
+                    )
                 except ValueError:
                     raise Failure(400, "invalid_credit") from None
             require(
-                f.inspect(combined, f.CREDIT)[0] == describe(job)["available"] + amount,
+                f.inspect(combined, policy(job))[0]
+                == describe(job)["available"] + amount,
                 409,
                 "duplicate_credit",
             )
-            await self.backend.check_existing(incoming)
+            await backend.check_existing(incoming)
             pending.update(
                 deposit_token=combined,
                 mint_retry=secrets.token_hex(32),
@@ -336,11 +403,12 @@ class SessionPage:
                     (creation, retry, digest(token)),
                 )
             else:
-                job["checkout"] = self.new_checkout()
+                job["checkout"] = self.new_checkout(backend)
             self.store.save(db, job)
         return job
 
     async def redeem(self, job):
+        backend = self.store.gateway.select(job["credit"])
         pending = job["topup"]
         require(
             time.time() < pending["started"] + f.RECOVERY_SECONDS,
@@ -348,7 +416,7 @@ class SessionPage:
             "review_required",
         )
         try:
-            result = await self.backend.exchange(
+            result = await backend.exchange(
                 "refresh", {"token": pending["deposit_token"]}, pending["mint_retry"]
             )
         except Failure as exc:
@@ -357,7 +425,7 @@ class SessionPage:
             # Never unlock prior proofs on an ambiguous response or a lost
             # refresh receipt. Confirm the original balance is still unspent.
             if job["token"]:
-                await self.backend.check_existing(f.inspect(job["token"], f.CREDIT)[1])
+                await backend.check_existing(f.inspect(job["token"], policy(job))[1])
             return self.finish_topup(job, rejected=True)
         return self.finish_topup(job, result["token"])
 
@@ -368,9 +436,9 @@ class SessionPage:
             current = self.store.load(db, "creation", job["creation"])
             verified(current == job or current == dict(job, state="closing"))
             if token:
-                total, notes = f.inspect(token, f.CREDIT)
+                total, notes = f.inspect(token, policy(job))
                 verified(total == describe(job)["reserved"] + pending["amount"])
-                self.store.reserve(db, job["creation"], notes)
+                self.store.reserve(db, job, notes)
                 current["token"] = token
             current.pop("checkout", None)
             del current["topup"]
@@ -385,17 +453,18 @@ class SessionPage:
             return dict(describe(current), status=status, amount=pending["amount"])
 
     async def checkout(self, job):
+        backend = self.store.gateway.select(job["credit"], qr=True)
         qr = job["checkout"]
         topup = job.get("topup")
         amount = topup["amount"] if topup else job["funded_amount"]
-        dest = self.backend.dest
+        dest = backend.dest
         verified((qr["receiver"], qr["relay"]) == (dest.receiver, dest.relay))
         if "ref" not in qr:
-            quote = await self.backend.issue_quote(
+            quote = await backend.issue_quote(
                 qr["quote_key"],
                 {
-                    "unit": f.CREDIT.unit,
-                    "keyset_id": f.CREDIT.keyset,
+                    "unit": policy(job).unit,
+                    "keyset_id": policy(job).keyset,
                     "amount": amount,
                     "claim_hash": hashlib.sha256(bytes.fromhex(qr["auth"])).hexdigest(),
                 },
@@ -411,7 +480,7 @@ class SessionPage:
         gateway = self.store.gateway
         claim = gateway.load(ref, qr["auth"])
         verified(
-            claim["credit"] == f.TERMS
+            claim["credit"] == job["credit"]
             and claim["amount"] == amount
             and claim["creation"] == digest(qr["quote_key"])
             and claim["expires"] == qr["expires"]
@@ -421,7 +490,7 @@ class SessionPage:
         # An interrupted claim must replay its original receipt, even if the
         # quote has since expired or the mint already reports CLAIMED.
         if not claim["step"]:
-            status = (await self.backend.status(claim, headers))["status"]
+            status = (await backend.status(claim, headers))["status"]
             if topup and status == "EXPIRED":
                 verified(not qr.get("paid"))
                 return self.finish_topup(job)
@@ -465,8 +534,12 @@ class SessionPage:
             body = {"quote": ref}
             if topup and job["token"]:
                 body["token"] = job["token"]
-            paid = await self.backend.claim(
-                claim, body, headers, qr["claim_key"], combined_limit=self.maximum
+            paid = await backend.claim(
+                claim,
+                body,
+                headers,
+                qr["claim_key"],
+                combined_limit=self.limit(backend),
             )
         finally:
             gateway.busy.remove(ref)
@@ -481,12 +554,12 @@ class SessionPage:
                     409,
                     "review_required",
                 )
-                refreshed = await self.backend.exchange(
+                refreshed = await backend.exchange(
                     "refresh", {"token": token}, qr["claim_key"]
                 )
                 token = refreshed["token"]
             return self.finish_topup(job, token)
-        value, notes = f.inspect(token, f.CREDIT)
+        value, notes = f.inspect(token, policy(job))
         verified(value == amount)
         pending = dict(
             job,

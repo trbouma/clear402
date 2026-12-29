@@ -121,3 +121,20 @@ credits:
 #     prompt_overhead: 256
 #     output_limit: 4096
 #     max_tender: 100000
+
+# Optional additional session denomination, illustrative rates only.
+# Keep the original Inference Credit session configuration. Pin ImagineIF
+# in CLEAR402_FUNDING_ROUTES and enable change for default:cmu-00edb0f368474cc2
+# with a limit of 1000. Append to the existing metered list. This publishes
+# a direct metered offer too. Each Session API Key uses one credit identity.
+#   - source: "default:cmu-00edb0f368474cc2"
+#     route_id: metered-imagineif-qwen3-coder
+#     model: "openrouter://qwen/qwen3-coder"
+#     operation: coding
+#     session: true
+#     input_per_million: 0
+#     cached_input_per_million: 0
+#     output_per_million: 500000
+#     prompt_overhead: 256
+#     output_limit: 16384
+#     max_tender: 1000
