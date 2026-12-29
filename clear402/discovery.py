@@ -6,6 +6,8 @@ from string import Template
 
 from aiohttp import web
 
+from . import gdelt, hosted, metered
+
 
 def register(
     app,
@@ -108,7 +110,9 @@ def register(
         "description": "Real payment for scripted replies"
         if stub
         else "HTTP 402 gateway for Clear Mint Notes",
-        "capabilities": ["preview"] if preview else ["cashuB", "cashub1", "chat", "exact-payment"],
+        "capabilities": ["preview"]
+        if preview
+        else ["cashuB", "cashub1", "chat", "exact-payment"],
         "routes": routes,
         "discovery_version": 1,
         "links": {
@@ -164,50 +168,114 @@ def identity(row):
     return row["mint"], row["unit"], row["keyset"]
 
 
+DESCRIPTIONS = {
+    "metered-coding": "For agents such as Goose. The model can request a tool call. Your application decides whether to execute it.",
+    "metered": "For conversations and generated text, including code. These offers do not include tool calls.",
+    "fixed": "Pay a set price per request. Tool support applies only to the payment options marked below.",
+    "decisions": "Ask a question and receive a structured decision.",
+    "briefings": "Choose a compact news summary from the standard feeds or the GDELT edition.",
+    "collections": "Request a dated collection of curated cards through the API.",
+}
+
+
+def price_label(row):
+    if "output_per_million" not in row:
+        price = f"{row['price']:,} per request"
+        if row.get("lightning_sats"):
+            price += f"<small>or {row['lightning_sats']:,} sats via Lightning</small>"
+        return price
+
+    rate = row["output_per_million"]
+    inputs = f"{row['input_per_million']:,} input"
+    if "cached_input_per_million" in row:
+        inputs = (
+            f"{row['input_per_million']:,} uncached input · "
+            f"{row['cached_input_per_million']:,} cached input"
+        )
+    summary = ""
+    if (
+        row["input_per_million"] == 0
+        and row.get("cached_input_per_million", 0) == 0
+        and rate
+        and 1_000_000 % rate == 0
+    ):
+        tokens = 1_000_000 // rate
+        unit = "output token" if tokens == 1 else f"{tokens:,} output tokens"
+        summary = f"<b>1 credit per {unit}</b><small>Free input</small>"
+    rates = f"{inputs} · {rate:,} output"
+    if summary:
+        return f"{summary}<details><summary>Rates per million tokens</summary>{rates}</details>"
+    return f"<b>Credits per million tokens</b><small>{rates}</small>"
+
+
+def offer_row(name, row, names, simulated):
+    asset = escape(row.get("friendly_name") or names.get(identity(row)) or row["unit"])
+    model = row["model"]
+    route = row.get("route_id", "")
+    provider = hosted.NAMES[hosted.provider_for(model)]
+    if name == "collections":
+        provider = "Clear402"
+    elif simulated:
+        provider = "No model connected"
+    elif metered.BOUMSTER_MODELS.get(route) == model:
+        provider = "Boumster · Ollama"
+    coding = row.get("coding") or {}
+    tags = []
+    if coding.get("tools"):
+        tags.append("Tool calls")
+    elif name in ("metered", "fixed") and not simulated:
+        tags.append("Chat only")
+    if name == "briefings":
+        tags.append("GDELT edition" if route == gdelt.ROUTE else "Standard edition")
+    if coding.get("thinking") is False:
+        tags.append("Thinking off")
+    limit = row.get("output_limit", coding.get("max_tokens"))
+    limits = []
+    if limit:
+        limits.append(f"Up to {limit:,} output tokens")
+    if coding.get("context_tokens"):
+        limits.append(f"{coding['context_tokens']:,}-token context")
+    if row.get("max_charge_limit"):
+        limits.append(f"Up to {row['max_charge_limit']:,} credits per call")
+    if row.get("max_words"):
+        limits.append(f"Up to {row['max_words']:,} words")
+    badges = "".join(f'<span class="badge">{tag}</span>' for tag in tags)
+    route_label = f"<small>{escape(route)}</small>" if route else ""
+    details = "".join(f"<small>{line}</small>" for line in limits)
+    return (
+        f"<li><div><b>{escape(model)}</b>{route_label}"
+        f'<div class="features">{provider}{badges}</div></div>'
+        f"<div>{asset}<small>{escape(row['mint'])}</small>{details}</div>"
+        f"<div>{price_label(row)}</div></li>"
+    )
+
+
 def render(template, info, offers, credits, preview, stub):
     services = info["services"]
     names = {
         identity(r): r["friendly_name"] for r in info["routes"] if r["friendly_name"]
     }
     sections = []
-    for name, rows in offers.items():
+    jumps = []
+    for name, description in DESCRIPTIONS.items():
+        rows = offers.get(name)
+        if not rows:
+            continue
         service = services[name]
-        cells = []
-        for row in rows:
-            asset = escape(
-                row.get("friendly_name") or names.get(identity(row)) or row["unit"]
-            )
-            model = escape(row["model"])
-            route = escape(row.get("route_id", ""))
-            if name.startswith("metered"):
-                inputs = f"{row['input_per_million']:,} input"
-                if "cached_input_per_million" in row:
-                    inputs = (
-                        f"{row['input_per_million']:,} uncached input · "
-                        f"{row['cached_input_per_million']:,} cached input"
-                    )
-                price = (
-                    f"{inputs} · {row['output_per_million']:,} output"
-                    "<small>Credits per million tokens</small>"
-                )
-            else:
-                price = f"{row['price']:,} per request"
-                if row.get("lightning_sats"):
-                    price += (
-                        f"<small>or {row['lightning_sats']} sats via Lightning</small>"
-                    )
-            if row.get("coding") and name == "fixed":
-                route = (route + " · " if route else "") + "Coding available"
-            cells.append(
-                f"<li><div><b>{model}</b><small>{route}</small></div>"
-                f"<div>{asset}<small>{escape(row['mint'])}</small></div><div>{price}</div></li>"
-            )
+        title = TITLES[name]
+        jumps.append(f'<a href="#{name}">{title} <span>{len(rows)}</span></a>')
+        cells = "".join(offer_row(name, row, names, preview or stub) for row in rows)
+        if name.startswith("metered"):
+            description += " Charges round up to whole credits per call. Your budget and context can reduce the output limit."
         sections.append(
-            f"<section><h2>{TITLES[name]}</h2><ul>{''.join(cells)}</ul>"
+            f'<section id="{name}"><h2>{title}</h2><p>{description}</p><ul>{cells}</ul>'
             f'<footer><a href="{escape(service["catalogue"])}">View terms (JSON)</a>'
             f"<code>POST {service['post']}</code></footer></section>"
         )
     if credits:
+        jumps.append(
+            f'<a href="#funding">Funding gateway <span>{len(credits)}</span></a>'
+        )
         cells = []
         for row in credits:
             key = row["mint"], row["unit"], row["keyset_id"]
@@ -230,7 +298,7 @@ def render(template, info, offers, credits, preview, stub):
                 f"<div>{escape(row['mint'])}</div><div>{' · '.join(actions)}</div></li>"
             )
         sections.append(
-            f"<section><h2>Funding gateway</h2><ul>{''.join(cells)}</ul>"
+            f'<section id="funding"><h2>Funding gateway</h2><ul>{"".join(cells)}</ul>'
             '<footer><a href="/info">Credit identities, limits and endpoints (JSON)</a></footer></section>'
         )
     operations = []
@@ -258,11 +326,12 @@ def render(template, info, offers, credits, preview, stub):
         else (
             "Payment test. Real payments buy scripted replies."
             if stub
-            else "Compare active offers and accepted credits. Browsing is free."
+            else "Compare active offers, model capabilities and accepted credits. Browsing is free."
         )
     )
     return template.substitute(
         note=note,
+        jumps="".join(jumps),
         links=links,
         sections="".join(sections),
         operations="".join(operations),

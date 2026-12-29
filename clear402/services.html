@@ -18,7 +18,18 @@ main{padding-block:clamp(24px,5vw,56px)}
 h1,h2,h3,p,ul{margin:0}
 h1{font-size:clamp(34px,5vw,52px);letter-spacing:-.05em}
 p,small,code{color:#48645d}
-nav{margin:22px 0 34px}
+nav{margin:18px 0}
+.directory{gap:8px;margin:24px 0}
+.directory a{background:white;border:1px solid #c5dbcf;border-radius:24px;text-decoration:none;padding:6px 12px;font-size:14px}
+.directory span{margin-left:4px;font-variant-numeric:tabular-nums}
+.directory a:hover,.directory a:focus-visible{background:#e9f3ed;border-color:#09624e}
+section{scroll-margin-top:12px}
+section:target{border-color:#438670}
+section>p{font-size:14px;padding:12px 20px;border-bottom:1px solid #e1ebe5}
+.features{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px;color:#48645d;font-size:13px}
+.badge{background:#e9f3ed;color:#17583f;font-weight:600;border-radius:6px;padding:2px 7px}
+details{margin-top:6px;color:#48645d;font-size:13px}
+summary{cursor:pointer;color:#09624e;font-weight:600}
 section{background:white;border:1px solid #d7e3dd;border-radius:16px;margin:20px 0;overflow-wrap:anywhere}
 h2{font-size:20px;letter-spacing:-.025em;padding:16px 20px;background:#e9f3ed;border-radius:16px 16px 0 0}
 ul{list-style:none;padding:0;font-size:14px;font-variant-numeric:tabular-nums}
@@ -28,7 +39,7 @@ code,small{display:block;font-size:13px}
 footer{justify-content:space-between;padding:14px 20px;font-size:14px}
 .operations{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));padding:20px;gap:24px}
 h3{font-size:15px;margin-bottom:6px}
-@media(max-width:720px){li{grid-template-columns:1fr;gap:6px}header div{font-size:14px}}
+@media(max-width:720px){li{grid-template-columns:1fr;gap:12px}header div{font-size:14px}}
 </style>
 </head>
 <body>
@@ -37,8 +48,9 @@ h3{font-size:15px;margin-bottom:6px}
 <h1>Services</h1>
 <p>$note</p>
 <nav aria-label="Explore Clear402">$links</nav>
+<nav class="directory" aria-label="Offers by service">$jumps<a href="#endpoints">Endpoints</a></nav>
 $sections
-<section><h2>Payment and chat endpoints</h2><div class="operations">$operations</div></section>
+<section id="endpoints"><h2>Payment and chat endpoints</h2><div class="operations">$operations</div></section>
 </main>
 </body>
 </html>

@@ -963,3 +963,37 @@ async def test_boumster_coding_isolation_and_cancel(setup, monkeypatch):
         assert (await c.post(CANCEL + row["route_id"], headers=h)).status == 200
         assert (await c.post(path, json=body, headers=h)).status == 409
     w.accept_clear_payment_with_change.assert_not_awaited()
+
+
+async def test_services_shows_active_capabilities_and_costs(setup, monkeypatch):
+    start, w, _ = setup
+    monkeypatch.setenv("CLEAR402_BOUMSTER_OLLAMA_URL", "http://boumster:11434")
+    routes = {MISTRAL: hosted.MISTRAL_SMALL}
+    async with start([LOCAL_CODING, boumster_row("3b"), MISTRAL_ROW], routes) as c:
+        info = await (await c.get("/info")).json()
+        page = await (await c.get("/services")).text()
+        assert 'href="#metered-coding">Metered coding <span>1</span>' in page
+        assert 'href="#metered">Metered text <span>2</span>' in page
+        coding = page.split('<section id="metered-coding">')[1].split("</section>")[0]
+        chat = page.split('<section id="metered">')[1].split("</section>")[0]
+        for label in (
+            "Boumster · Ollama",
+            "Tool calls",
+            "Thinking off",
+            "8,192-token context",
+            "2,048 output tokens",
+            "1,024 credits per call",
+            "1 credit per 2 output tokens",
+            "500,000 output",
+        ):
+            assert label in coding
+        assert "Chat only" in chat and "Tool calls" not in chat
+        assert "OpenRouter" in chat and "Boumster · Ollama" in chat
+        assert "1 credit per output token" in chat and "512 output tokens" in chat
+        assert "http://boumster:11434" not in page
+        assert await (await c.get("/info")).json() == info
+    async with start([dict(LOCAL_CODING, paused=True), MISTRAL_ROW], routes) as c:
+        page = await (await c.get("/services")).text()
+        assert 'href="#metered-coding"' not in page
+        assert "qwen3:8b" not in page and "Boumster" not in page
+    w.accept_clear_payment_with_change.assert_not_awaited()
