@@ -77,10 +77,32 @@ Goose started two requests in the same second. Clear402 settled the
 purchases one at a time. All four finished without a reported conflict
 or timeout.
 
+## Which models can my credits buy?
+
+**The credit you choose determines which models your Session API Key can use.**
+When we offered Qwen3 8B on Boumster for a second type of credit, we
+checked what a client could discover with a newly funded key.
+
+| Session funded with | Available models during the test |
+| --- | --- |
+| Inference Credits from Clear Brazil | Qwen3 Coder through OpenRouter, Gemini 3.1 Flash-Lite and Qwen3 8B on Boumster |
+| ImagineIF Credits from Clear | Qwen3 8B on Boumster |
+
+We scanned a QR code in OakGate and paid **one ImagineIF Credit**.
+When we asked Clear402 for the model list using that Session API Key,
+it returned just `qwen3:8b`. Checking the list cost nothing. We closed
+the session without asking the model a question and received **the full
+credit back** as a transferable Credit Key.
+
+You can switch between models on your list with the same key. To spend
+a different type of credit, open a separate session. Each balance stays
+in its original credit.
+
 ## Try it in Goose Desktop
 
 1. Open [Clear402 Sessions](https://compute.safebox.dev/sessions) and
-   choose **Session API Key**. Pay with OakGate or use an existing
+   choose **Session API Key**. For access to all three models below,
+   choose **Inference Credits**. Pay with OakGate or use a matching
    Credit Key. Save the Session API Key and Recovery Key separately.
 2. In Goose Desktop, add an **OpenAI Compatible** custom provider.
    Set the API URL to `https://compute.safebox.dev/v1`, leave the base
@@ -101,7 +123,7 @@ uses minimal thinking for the model. Google processes the prompts and
 tool results and may use free-tier content to improve its products.
 Use a sample project without sensitive data.
 
-## Three models, one allowance
+## Three models, one Inference Credit balance
 
 Copy the available model IDs from the Sessions page into the same
 Goose provider. Keep the same Session API Key when you switch. The
@@ -195,8 +217,8 @@ Brazil confirmed that all five digital notes in the refund were redeemed.
 
 ## How the funding page works
 
-1. **Choose an allowance.** On the Sessions page, enter the number
-   of Clear Brazil Inference Credits you want the assistant to spend.
+1. **Choose an allowance.** Select a credit type on the Sessions page,
+   check the available models and enter the amount to spend.
 2. **Save both keys.** Your browser creates them. Save them separately in
    a password manager before asking for a QR code. Clear402 holds the
    funds, and the page forgets your keys when you leave.
@@ -215,7 +237,8 @@ On the Sessions page, open **Check balance or top up** and paste
 your Session API Key. You can see the credit type, mint, available balance
 and any credits reserved for a payment. Keep the Recovery Key private.
 
-To add credits, enter an amount and choose **Top up with OakGate**.
+Top-ups must match the original credit type and mint, even when the
+balance reaches zero. To add credits, enter an amount and choose **Top up with OakGate**.
 Scan the QR code, check the amount and approve once. Spending pauses
 while the payment settles. If you leave, reopen the same session to
 check the payment before trying again.

@@ -602,11 +602,42 @@ Both live trials above used real OakGate payments and refunds.
 
 ## One credit identity per Session API Key
 
-A provider can offer several Clear credits. Each Session API Key holds
-exactly one. For example, an operator could offer Qwen3 Coder for both
-Inference Credits and ImagineIF Credits at different rates. A user with
-both types would create two sessions. Each session has its own spending
-key, Recovery Key and balance.
+Clear402 accepts multiple types of Clear credit across sessions. Each key
+is bound to one mint, CMU ID and keyset. Qwen3 8B on Boumster accepts
+both Inference Credits and ImagineIF Credits. A user with both types
+creates two sessions, each with its own spending key, Recovery Key and
+balance.
+
+### Live test · ImagineIF Credits and Qwen3 8B
+
+We used the public Sessions page to check the available offers, then
+tested the authenticated API at `https://compute.safebox.dev/v1`.
+
+1. **Fund.** We requested one ImagineIF Credit through
+   `POST /v1/session/fund` and paid the QR request in OakGate. The
+   session became active with one available and zero reserved. The mint
+   was `https://clear.safebox.dev` and the unit was `cmu-00edb0f368474cc2`.
+2. **Discover.** With the new Session API Key, `GET /v1/models` returned
+   exactly one model, `qwen3:8b`, and one matching offer,
+   `metered-boumster-qwen3-8b-secondary`. Qwen3 Coder through OpenRouter
+   and Gemini 3.1 Flash-Lite remained available for Inference Credits
+   and were absent from the ImagineIF response.
+3. **Close.** We used the Recovery Key to close the test session.
+   We verified the returned Bech32m Credit Key against the original
+   mint, unit and keyset and copied it to the Mac clipboard.
+
+**One ImagineIF Credit funded, zero spent, one returned.** The live test
+covered funding, model discovery and refund. We made no inference call.
+A separate synthetic test rejected a request for an incompatible model
+before dispatch and settled a five-output-token Qwen3 answer for three
+credits, leaving 72 of 75.
+
+The ImagineIF offer charges 500,000 credits per million output tokens,
+rounded up to a whole credit per answer. Cached and uncached input are
+free. The 1,000-credit ImagineIF tender limit bounds the session even
+though the model can generate up to 4,096 output tokens.
+
+### How Clear402 enforces the credit identity
 
 - A pasted Credit Key determines the identity at creation. The server
   checks the mint URL, CMU ID and keyset against the Funding Gateway
@@ -632,7 +663,7 @@ with change and explicitly enable a metered coding offer for sessions
 using `session: true`. A receiver and relay are required for QR funding.
 A token-only backend can accept pasted Credit Keys.
 
-See the commented ImagineIF example in [rates.example.yaml](../rates.example.yaml).
+See the commented ImagineIF examples in [rates.example.yaml](../rates.example.yaml).
 Adding a metered offer also publishes it for direct metered requests.
 Only enable models whose tool support the operator has verified. Use one
 unambiguous offer per model and identity. Include paused offers when
