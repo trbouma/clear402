@@ -1,15 +1,81 @@
 ---
 title: Ecash-Backed Ephemeral API Sessions
-description: We used a prepaid Session API Key in unmodified Goose Desktop. See how to connect Goose, top up an allowance and collect change.
+description: See how Goose Desktop switched from Google Gemini to self-hosted Qwen using the same Session API Key and spending the change from one prepaid balance.
 ---
 
 # 029 — Ecash-Backed Ephemeral API Sessions
 
-**We gave Goose Desktop a prepaid allowance using its existing API key field.**
+**One Session API Key. One prepaid balance. A choice of models and providers.**
 
-We connected the unmodified desktop app to Clear402 over public HTTPS
-and got an answer using a Session API Key. We didn’t need to install a
-plugin, open an SSH tunnel or give Goose an OpenRouter key.
+We used Google’s Gemini 3.1 Flash-Lite to build a Daily Dashboard in
+unmodified Goose Desktop. Then we selected Qwen3 8B on Boumster, our
+own server, and gave it the same assignment. We kept the same Clear402
+address and key. There was no balance transfer or top-up.
+
+**The first Qwen call spent the change from Gemini.** Gemini left
+94,869 Inference Credits. Qwen’s first four output tokens cost two
+credits, leaving 94,867 at that point. Those two credits covered just
+the first call of the new run.
+
+We chose the model in Goose. An agent can also make that choice before
+each call. It might pick a local model for a private draft and ask a
+cloud model to review a public example. The agent decides what to share
+with each provider.
+
+## What did the dashboard cost?
+
+We asked Goose to make a single web page with a live clock, today’s date,
+a quotation, a three-item checklist and a light/dark switch. We selected
+**Gemini 3.1 Flash-Lite** and kept our existing prepaid Session API Key.
+Goose ran the tools on our computer. Clear402 sent the requests directly
+to Google and deducted each charge from our prepaid balance.
+
+The Gemini assignment took nine calls. Gemini processed 31,384 input tokens,
+including 3,968 it could reuse from its cache. Both kinds of input were
+free under this offer. Every output token cost one Inference Credit.
+
+| Daily Dashboard · 29 December 2026 | Inference Credits |
+| --- | ---: |
+| Starting balance | 96,633 |
+| Nine calls producing 1,764 output tokens | 1,764 |
+| **Available for the next assignment** | **94,869** |
+
+All nine charges matched the receipts on Beelink. No credits remained
+reserved. That left the full 94,869 credits ready for the switch to Qwen.
+
+The dashboard still had two rough edges. It showed the same quotation
+each day and forgot which tasks we checked when we reloaded the page.
+
+## A second example · Retro Digital Clock
+
+We asked Goose to build a clock in a single HTML file with glowing
+digits, a 12/24-hour switch and a choice of green, amber or cyan.
+We used the desktop app exactly as shipped. We pasted a prepaid
+Session API Key into its usual API key field and selected `qwen3:8b`.
+
+Clear402 handled the payments. Qwen3 8B ran on Boumster, our own
+[Ollama server](milestone-027.md). Goose needed no payment plugin,
+wallet or OpenRouter key.
+
+## What did the clock cost?
+
+One assignment led to four model calls, two of which asked Goose to
+use tools. Each call drew from the same allowance.
+
+| Retro Digital Clock · 29 December 2026 | Inference Credits |
+| --- | ---: |
+| Starting balance | 8,525 |
+| Four charges · 3 + 55 + 608 + 55 | 721 |
+| **Available for the next assignment** | **7,804** |
+
+The model read 8,114 input tokens for free and produced 1,441 output
+tokens. Boumster’s rate was one credit per two output tokens, rounded
+up for each call. For example, the first five output tokens cost three
+credits. After the last call, no credits remained reserved.
+
+Goose started two requests in the same second. Clear402 settled the
+purchases one at a time. All four finished without a reported conflict
+or timeout.
 
 ## Try it in Goose Desktop
 
@@ -19,7 +85,8 @@ plugin, open an SSH tunnel or give Goose an OpenRouter key.
 2. In Goose Desktop, add an **OpenAI Compatible** custom provider.
    Set the API URL to `https://compute.safebox.dev/v1`, leave the base
    path blank and enable streaming.
-3. Enter `openrouter://qwen/qwen3-coder` as the model. Paste only the
+3. For the dashboard, choose `gemini://gemini-3.1-flash-lite`. For the
+   clock, choose `qwen3:8b` when Boumster is online. Paste only the
    **Session API Key** (`sk-…`) into the API key field. Keep the
    **Recovery Key** (`rk-…`) for collecting your change.
 4. Select the provider and ask a short question. Return to Sessions
@@ -29,15 +96,22 @@ In our [earlier Goose tests](milestone-026.md), we modified Goose to
 hold digital cash and save the change after each call. Here, **Clear402
 holds the change**. Goose can keep using the same Session API Key.
 
-## Two models, one allowance
+Goose’s **Low** thinking setting works with this Gemini offer. Clear402
+uses minimal thinking for the model. Google processes the prompts and
+tool results and may use free-tier content to improve its products.
+Use a sample project without sensitive data.
 
-When the Sessions page lists both models, copy both IDs into the same
-Goose provider. Keep the same Session API Key when you switch.
+## Three models, one allowance
+
+Copy the available model IDs from the Sessions page into the same
+Goose provider. Keep the same Session API Key when you switch. The
+limits below apply to each call. A single assignment can take several calls.
 
 | Model ID | Where it runs | Maximum credits per call |
 | --- | --- | ---: |
 | `openrouter://qwen/qwen3-coder` | OpenRouter | 10,000 |
 | `qwen3:8b` | Boumster, our own Ollama server | 2,048 |
+| `gemini://gemini-3.1-flash-lite` | Google directly | 8,192 |
 
 Boumster can now return up to 4,096 tokens per answer. A long conversation leaves less space for the reply. You pay one credit for every two output tokens, rounded up.
 
@@ -47,16 +121,15 @@ OpenRouter model used five to answer with the tool’s result. Closing
 the session returned **67 credits**.
 
 If Boumster goes offline, Clear402 removes it from discovery. You can
-choose OpenRouter yourself. Clear402 never sends a local request to a
+choose another available model yourself. Clear402 never sends a local request to a
 cloud provider automatically. A pending payment must settle or be
-recovered before either model can spend again.
+recovered before another purchase can begin.
 
-## How we verified the numbers with Goose CLI
+## Separate funding and refund tests with Goose CLI
 
 We tracked spending and refunds in two separate trials using the
 unmodified Goose command-line app (version 1.64.0) on a private
-deployment. The figures below belong to those trials. We didn’t
-measure the cost of the Desktop test.
+deployment. These trials used separate balances from the clock project.
 
 ### Two questions, one Session API Key
 
@@ -171,7 +244,8 @@ Goose also sends instructions and descriptions of its tools. In one
 clock-building request, Goose included 17 tools. Clear402 previously
 counted all 18,183 bytes as tokens. The local Qwen3 tokenizer estimated
 4,029 tokens for the same request, leaving room for the full 2,048-token
-answer on Boumster. This was an offline check of the request size.
+answer on Boumster. In the live clock run, Ollama reported 3,365
+input tokens for that call.
 
 If a conversation still exceeds the model’s limit, try a fresh Goose conversation
 or disable tools you don’t need. The same Session API Key still works.

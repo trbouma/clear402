@@ -1,6 +1,8 @@
 # 029 — Ecash-Backed Ephemeral API Sessions
 
-**Live with unmodified Goose Desktop over public HTTPS. Sessions remain disabled by default on new installations.**
+**An agent can switch models and inference providers between calls while keeping the same Session API Key and prepaid balance.**
+
+Sessions remain disabled by default on new installations.
 
 [Visitor overview](../website/milestone-029.md) · [Credit Keys](025-credit-keys-and-prepaid-intelligence.md) · [Funding Gateway](016-clear402-funding-gateway.md) · [Model discovery](026-automatic-model-and-rate-discovery.md) · [Self-hosted inference](027-self-hosted-prepaid-intelligence.md)
 
@@ -11,7 +13,137 @@ a modified client can pay with ecash. In the session pilot, Clear402 holds the c
 between purchases. An unmodified client can use its existing OpenAI
 provider while the funder retains the right to close the session.
 
-## Live test · Goose Desktop over public HTTPS
+## One session across providers
+
+We used unmodified Goose Desktop to build the Daily Dashboard with
+Gemini 3.1 Flash-Lite, then selected Qwen3 8B for the same assignment.
+The provider changed from Google to our Ollama server on Boumster.
+The Clear402 endpoint, Session API Key and Clear Brazil Inference Credit
+balance stayed with the session.
+
+| Settled calls on the same key | Opening credits | Output tokens | Credits charged | Balance after settlement |
+| --- | ---: | ---: | ---: | ---: |
+| Google · Gemini 3.1 Flash-Lite · nine calls | 96,633 | 1,764 | 1,764 | 94,869 |
+| Boumster · Qwen3 8B · first call only | 94,869 | 4 | 2 | 94,867 |
+
+The first Qwen call spent Gemini’s change at Boumster’s own rate.
+The next request temporarily reserved all 94,867 remaining credits.
+That reservation was subject to the 2,048-credit per-call ceiling.
+The table stops at the first Qwen settlement and gives no final cost
+for the second dashboard run.
+
+### How an agent chooses the next model
+
+1. Use the Session API Key to call `GET /v1/models`. Check available
+   models, capabilities, limits and rates for this session.
+2. Keep the same bearer credential and `POST /v1/chat/completions`
+   endpoint. Set `model` to the selected ID, for example
+   `gemini://gemini-3.1-flash-lite` or `qwen3:8b`. Supply the messages
+   and tools needed for that call.
+3. Clear402 applies the selected offer and retains change for the
+   next purchase. Resolve pending payments on their original route
+   before spending again. Switching models does not retry a purchase.
+
+In the live test, a person selected the model in Goose. An agent can
+make the same choice in code, for example by comparing the price of
+models allowed to process its data. Clear402 never automatically sends
+a local request to a cloud provider. The caller decides which context
+to share with the next provider.
+
+## Live test · Daily Dashboard · 29 December 2026
+
+We kept the existing prepaid Session API Key in Goose Desktop and selected
+`gemini://gemini-3.1-flash-lite`. Clear402 on Beelink sent requests directly
+to Google. Goose used its standard OpenAI-compatible provider and ran the
+local tools that wrote `index.html`. Only Clear402 needed the Google API key.
+
+### Request compatibility
+
+Goose sent `reasoning_effort: low`. The initial adapter rejected that request
+before reserving credits. Clear402 now maps recognized effort preferences
+to the service’s fixed `minimal` setting before identifying the purchase.
+A retry with the same idempotency key and otherwise identical request can
+therefore replay the saved answer even if the effort preference changes.
+The 65,536-token request default sent by Goose did not override the
+service’s 8,192-token output limit or the available balance.
+
+### Daily Dashboard settlement by request
+
+We matched nine Goose usage records to saved session answers and settled
+metered receipts on Beelink. The window starts with the successful retry
+at 19:00 UTC. It excludes a separate three-credit call at 18:43 UTC that
+was already reflected in the opening balance.
+
+| Call | Input tokens | Of which cached | Output tokens | Credits charged | Credits left |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 495 | 0 | 4 | 4 | 96,629 |
+| 2 | 3,778 | 0 | 140 | 140 | 96,489 |
+| 3 | 724 | 0 | 885 | 885 | 95,604 |
+| 4 | 3,965 | 0 | 25 | 25 | 95,579 |
+| 5 | 4,025 | 0 | 22 | 22 | 95,557 |
+| 6 | 4,078 | 1,983 | 491 | 491 | 95,066 |
+| 7 | 4,584 | 0 | 21 | 21 | 95,045 |
+| 8 | 4,624 | 0 | 19 | 19 | 95,026 |
+| 9 | 5,111 | 1,985 | 157 | 157 | 94,869 |
+| **Total** | **31,384** | **3,968** | **1,764** | **1,764** | **94,869** |
+
+The route charged zero for 27,416 uncached and 3,968 cached input tokens,
+and 1,000,000 Inference Credits per million output tokens. Of the **33,148
+tokens** processed, only the 1,764 output tokens incurred a charge.
+
+**96,633 − 1,764 = 94,869 Clear Brazil Inference Credits available.**
+The session remained active with zero reserved. Clear402 held the change
+for the next call. No withdrawal was needed.
+
+The resulting page displayed a live clock, date, quotation, three tasks and
+a theme toggle. File inspection showed a fixed quotation and no write to
+local storage when a task was checked. All nine purchases settled, though
+the generated page still needed those two refinements.
+
+## Live test · Retro Digital Clock · 29 December 2026
+
+We selected `qwen3:8b` in unmodified Goose Desktop and asked it to
+build a single-file HTML clock with a 12/24-hour toggle and three
+display colours. Goose used its existing Session API Key to call
+Clear402 on Beelink. Ollama on Boumster handled all four requests.
+The clock run used no OpenRouter inference.
+
+### Settlement by request
+
+We matched the four Goose usage records to the session answers and
+metered receipts on Beelink. The session started with **8,525 Clear
+Brazil Inference Credits**. Input and cached input were free. Clear402
+charged 500,000 credits per million output tokens, rounding up to a
+whole credit on each call.
+
+| Call | Finish reason | Input tokens | Output tokens | Credits charged | Credits left |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1 | `stop` | 527 | 5 | 3 | 8,522 |
+| 2 | `tool_calls` | 3,365 | 110 | 55 | 8,467 |
+| 3 | `tool_calls` | 703 | 1,216 | 608 | 7,859 |
+| 4 | `stop` | 3,519 | 110 | 55 | 7,804 |
+| **Total** | | **8,114** | **1,441** | **721** | **7,804** |
+
+**8,525 − 721 = 7,804 credits available.** After the final settlement,
+the session remained active with zero reserved credits and no pending
+purchase or top-up. Clear402 kept the change available for the next
+request on the same key.
+
+### Context sizing and overlapping calls
+
+The second request included 17 tools. The previous byte-based check
+would have rejected the 18,183-byte payload. The Qwen3 tokenizer
+estimated 4,029 input tokens. With a 256-token margin, the signed
+input bound was 4,285. The full 2,048-token output allowance fit in
+the 8,192-token context. Ollama reported 3,365 actual input tokens.
+
+Goose logged the first two requests starting in the same second.
+Beelink recorded separate settlements in sequence. All four completed
+without a recorded conflict or timeout. This is consistent with the
+[per-key queue](#concurrent-goose-requests). The receipts do not
+measure time spent waiting in the queue.
+
+## Goose Desktop setup over public HTTPS
 
 The operator confirmed that an unmodified Goose Desktop client received
 a model response using a Session API Key from the
@@ -27,7 +159,9 @@ in Goose Desktop using the settings shown on the Sessions page.
 | Provider type | OpenAI Compatible |
 | API URL | `https://compute.safebox.dev/v1` |
 | Additional base path | Leave blank |
-| Model | `openrouter://qwen/qwen3-coder` |
+| Model for the dashboard | `gemini://gemini-3.1-flash-lite` |
+| Model for the clock | `qwen3:8b` |
+| Model for the initial connection test | `openrouter://qwen/qwen3-coder` |
 | API key | Session API Key (`sk-…`) |
 | Streaming | Enabled |
 
@@ -36,9 +170,8 @@ settles each purchase and retains the change for the next call. Keep
 the Recovery Key (`rk-…`) outside Goose so the funder can close the
 session and collect the balance.
 
-This test confirmed that the desktop setup works. The call counts,
-charges and refunds below come from separate private Goose CLI trials.
-We did not measure the Desktop session’s spending.
+The following private Goose CLI trials used separate sessions to test
+funding, top-ups and refunds. Their charges are excluded from both Desktop totals.
 
 ## Private Goose CLI round trip · 29 December 2026
 
@@ -252,15 +385,16 @@ recovery have been verified.
 
 Use Goose's standard `openai` provider with the Phase 2 settings.
 The same Session API Key draws on one Clear Brazil Inference Credit
-balance across both supported coding routes. The OpenRouter route
-remains required. Configuring the existing metered Boumster coding
-offer also enables it for sessions. Chat-only and fixed-price offers
+balance across all supported coding routes. The OpenRouter route
+remains required. The metered Boumster and direct Google Gemini
+coding offers are optional. Each joins session discovery when configured. Chat-only and fixed-price offers
 remain outside funded session inference.
 
 | Model ID | Backend | Maximum output tokens | Maximum credits per call |
 | --- | --- | ---: | ---: |
 | `openrouter://qwen/qwen3-coder` | OpenRouter | 16,384 | 10,000 |
 | `qwen3:8b` | Boumster · Ollama | 4,096 | 2,048 |
+| `gemini://gemini-3.1-flash-lite` | Google | 8,192 | 8,192 |
 
 Authenticated `GET /v1/models` lists available models with their own
 rates, tool capabilities and limits. The `session` field describes
@@ -275,7 +409,7 @@ three whole credits after rounding.
    sends no Cashu payment headers, route selector or spending parameters.
 2. Reserve the session's current token before dispatch. Only one purchase
    may be in flight. Up to four distinct requests can wait for that
-   Session API Key across both models. Each gets a new budget based
+   Session API Key across all models. Each gets a new budget based
    on the change left by earlier purchases.
 3. Apply the configured standard rates and cap each purchase at the lesser
    of the remaining allowance and the selected model’s credit limit. Reduce the output limit
@@ -302,7 +436,8 @@ non-thinking assistant prefix. It counts this text locally with the
 the original messages and tools to Ollama, never the sizing template.
 
 For example, one previously rejected 18,183-byte request with 17 tools
-measured 4,029 tokens in an offline replay. Adding the 256-token margin
+measured 4,029 tokens in an offline replay and matched the estimate
+for the [live clock run](#context-sizing-and-overlapping-calls). Adding the 256-token margin
 leaves 3,907 tokens in the 8,192-token window. With the 4,096-token profile, that leaves room for an answer costing at most 1,954 credits, subject to the available balance and caller limit.
 The count is an estimate because Ollama can serialize tools differently.
 
@@ -351,12 +486,12 @@ the reservation pending until the operator restores that route. A paused
 or offline route can still settle a saved receipt. No purchase fails over
 to a different provider.
 
-While payment is unresolved, new spending on either model is blocked. To reconcile a purchase without requesting closure, send
+While payment is unresolved, new spending on any model is blocked. To reconcile a purchase without requesting closure, send
 an empty `POST /v1/session/recover` with `Authorization: Bearer rk-…`.
 This returns balance metadata only. It can finish a saved purchase at
 its original price without rerunning inference. If there is no receipt,
 it requires verified unspent proofs before releasing the reservation.
-If uncertain, keep the journal and retry recovery. Pause both configured routes
+If uncertain, keep the journal and retry recovery. Pause all configured routes
 to drain existing purchases before disabling session inference. Keep
 the original routes configured for recovery.
 

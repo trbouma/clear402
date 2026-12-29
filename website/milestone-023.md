@@ -14,8 +14,9 @@ again.
 
 **Goose had a fresh allowance and the entire conversation so far.**
 
-Goose also finished a new assignment with money left over.
-[See how it built The Curious Corner for 11,200 credits](#the-curious-corner).
+What happens when the work finishes first? Goose built
+[The Curious Corner](#the-curious-corner) for **11,200 credits**.
+The user [took the remaining 88,800 back to OakGate](#taking-the-change-home).
 
 ## The first 100,000 credits
 
@@ -129,10 +130,35 @@ Goose finished the homepage for **11,200 credits**. The user typed
 
 > 88,800 Inference Credits available
 
-That left **88.8% of the allowance** ready for another assignment.
 The homepage was a different task from repairing the game. We can see
 what each answer cost, but these two projects alone cannot tell us how
 much starting fresh saves.
+
+## Taking the change home
+
+The user chose to put the change back in their wallet. Goose copied the
+remaining **88,800 Inference Credits** to the Mac clipboard as a single
+[Credit Key](milestone-025.md) in Bech32m format. In OakGate, the user
+chose **Scan → Paste from clipboard**, checked the amount and accepted it.
+
+Clear Brazil exchanged the credits for fresh ones. Two seconds later,
+OakGate recorded the full **88,800 credits**. There was no fee.
+
+| Where the allowance went | Inference Credits |
+| --- | ---: |
+| Supplied by OakGate | 100,000 |
+| Spent building the homepage | 11,200 |
+| Returned to OakGate | 88,800 |
+| Left in Goose | 0 |
+
+Goose set the credits aside before copying them. While the cash-out was
+pending, Goose could no longer spend the credits. If the clipboard was
+cleared, the user could copy the same token again. The user should
+confirm the cash-out in Goose only after OakGate accepts the credits.
+
+Both projects ended with zero credits in Goose. The arcade game used
+its entire allowance. After the homepage was finished, the user
+got **88.8% of the allowance back** to fund another project.
 
 [Read the full brief and payment breakdown](https://github.com/trbouma/clear402/blob/main/docs/023-the-complete-lifecycle-of-a-funded-agent.md){ .md-button .md-button--primary }
 [Explore context and cost](milestone-020.md){ .md-button }

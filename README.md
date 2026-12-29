@@ -7,7 +7,9 @@ receiving wallet. The Chat Completions API also supports opt-in
 
 [030 · The Economics of Successful Task Completion](docs/030-the-economics-of-successful-task-completion.md) — [Compare three Pomodoro timers](website/milestone-030.md). Goose Desktop used one prepaid balance across three models. All 19 calls settled, but only Qwen3 Coder delivered a working timer without repairs.
 
-[029 · Ecash-Backed Ephemeral API Sessions](docs/029-ecash-backed-ephemeral-api-sessions.md) — [One allowance, two keys](website/milestone-029.md). In a private live test, unmodified Goose 1.64.0 kept the same Session API Key through an OakGate QR top-up. Four Qwen3 Coder calls through OpenRouter cost 19 of 200 Inference Credits. OakGate received 181 back.
+[029 · Ecash-Backed Ephemeral API Sessions](docs/029-ecash-backed-ephemeral-api-sessions.md) — [Switch models and providers on one prepaid balance](website/milestone-029.md). Unmodified Goose Desktop used the same Session API Key to switch from Google’s Gemini 3.1 Flash-Lite to self-hosted Qwen3 8B and spend the remaining credits through Clear402.
+
+In a separate private live test, unmodified Goose 1.64.0 kept the same Session API Key through an OakGate QR top-up. Four Qwen3 Coder calls through OpenRouter cost 19 of 200 Inference Credits. OakGate received 181 back.
 
 [028 · Prepaid Intelligence: What We’ve Accomplished and What We’ve Learned](docs/028-prepaid-intelligence-what-weve-accomplished-and-what-weve-learned.md) — [Start with the countdown timer](website/milestone-028.md). See how models, tools and payments fit together, what we tested with SmartThing, Taskwell and Goose, and what remains open.
 
@@ -21,7 +23,7 @@ receiving wallet. The Chat Completions API also supports opt-in
 
 [024 · The Economics of Prepaid Intelligence](docs/024-the-economics-of-prepaid-intelligence.md) — [Compare the operator’s bill with 52 Clear402 settlements](website/milestone-024.md). OpenRouter charged $0.0860436 for the Qwen calls. Goose and Taskwell spent 387,450 Inference Credits under the rates in effect at the time.
 
-[023 · The Complete Lifecycle of a Funded Agent](docs/023-the-complete-lifecycle-of-a-funded-agent.md) — [Follow Goose through two 100,000-credit allowances](website/milestone-023.md), live replenishment in the same session and 23 paid calls. See how accumulated context affected the second round and how Goose built [The Curious Corner](website/milestone-023.md#the-curious-corner) for 11,200 Inference Credits with output-only pricing.
+[023 · The Complete Lifecycle of a Funded Agent](docs/023-the-complete-lifecycle-of-a-funded-agent.md) — [Follow Goose through two 100,000-credit allowances](website/milestone-023.md), live replenishment in the same session and 23 paid calls. See how accumulated context affected the second round and how Goose built [The Curious Corner](website/milestone-023.md#the-curious-corner) for 11,200 Inference Credits with output-only pricing. Follow the [Bech32m cash-out of the remaining 88,800 credits to OakGate](website/milestone-023.md#taking-the-change-home).
 
 [022 · Funded Subagents and the Distribution of Purchasing Power](docs/022-funded-subagents-and-the-distribution-of-purchasing-power.md) — [How a parent agent could fund a team](website/milestone-022.md) with individual allowances and collect the unused credits.
 

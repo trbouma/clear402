@@ -32,8 +32,12 @@ timer counted past zero. See what 2,360 credits bought in 43 seconds.
 
 ## 029 · Ecash-Backed Ephemeral API Sessions
 
-[Can you top up an AI assistant without changing its API key?](milestone-029.md)
-In a private live test, OakGate funded and replenished the same session.
+[Can an agent switch providers and keep its prepaid balance?](milestone-029.md)
+Goose Desktop used Gemini 3.1 Flash-Lite through Google, then spent the
+change on Qwen3 8B running on our own server. **One Session API Key**
+worked for both.
+
+In a separate private live test, OakGate funded and replenished the same session.
 Unmodified Goose spent 19 of 200 Inference Credits on Qwen3 Coder through
 OpenRouter. The funder collected **181 credits** in OakGate.
 
@@ -77,7 +81,9 @@ Goose spent 100,000 credits, received another 100,000 and resumed work
 on the same game without restarting. See why every call after the top-up
 reached the spending ceiling. In a separate trial, Goose built
 [The Curious Corner](milestone-023.md#the-curious-corner) for **11,200
-Inference Credits** under output-only pricing and kept 88,800 in change.
+Inference Credits** under output-only pricing. The user
+[returned 88,800 credits to OakGate](milestone-023.md#taking-the-change-home)
+with a single Bech32m token.
 
 ## 022 · Funded Subagents and the Distribution of Purchasing Power
 

@@ -2,7 +2,8 @@
 
 **Goose spent two allowances on an arcade game. In a separate session,
 it built [The Curious Corner](#the-curious-corner) for 11,200 Inference
-Credits and kept 88,800 for its next assignment.**
+Credits. The user [returned the remaining 88,800 to OakGate](#returning-unused-credits-to-oakgate)
+by cashing out Goose’s balance as a Bech32m token.**
 
 [Visitor overview](../website/milestone-023.md) · [018 · Funded software development](018-funded-software-development.md) · [019 · Metered inference](019-metered-inference-and-usage-based-settlement.md) · [020 · Harness economics](020-economic-awareness-in-funded-agent-harnesses.md) · [022 · Funded subagents](022-funded-subagents-and-the-distribution-of-purchasing-power.md)
 
@@ -194,6 +195,46 @@ This calculation holds usage fixed. The homepage and arcade game were
 different assignments, so their totals cannot isolate the effect of
 starting a fresh session. The operator still bears upstream input costs
 and any usage above the ceiling.
+
+## Returning unused credits to OakGate
+
+The Curious Corner trial closed with **100,000 credits funded = 11,200
+spent on inference + 88,800 returned to the wallet**. Clear402 settled
+two model calls. The cash-out moved the remaining value directly from
+Goose to OakGate without a third inference request.
+
+1. **Reserve and copy.** With no payment or change refresh pending,
+   the user ran `goose clear402 cash-out`. Goose marked the entire balance
+   as pending in its encrypted journal before copying the Bech32m
+   (`cashub1…`) Credit Key to the Mac clipboard. Goose had zero available
+   to spend, but the user could still recover the token.
+2. **Redeem.** The user pasted the token into OakGate, reviewed the amount
+   and mint, and accepted it. OakGate exchanged the proofs at Clear Brazil
+   and recorded the incoming credits in the wallet.
+3. **Reconcile.** Clear Brazil’s swap and OakGate’s acceptance matched on
+   credit identity, amount and timing. Goose still reported 88,800 pending
+   cash-out when the two records were checked.
+4. **Close.** After redemption, `goose clear402 balance` reported
+   `0 Inference Credits available` twice, with no pending cash-out.
+   The last paid turn still showed 1,200 credits.
+
+| Record | Verified result |
+| --- | --- |
+| Clear Brazil · 28 December 2026, 20:24:23 UTC | One swap for Inference Credits (`cmu-008057f10479383f`). Eight input proofs totalled 88,800 credits. Eight signed outputs totalled the same amount. |
+| OakGate on Beelink · 20:24:25 UTC | One incoming acceptance for 88,800 credits. The wallet received the full amount with zero fee. |
+| Goose · after cash-out | Zero available and no pending withdrawal. |
+
+### Recovering a cash-out
+
+If copying fails, repeat `goose clear402 cash-out`. For a wallet that
+expects the original encoding, use `goose clear402 cash-out --format cashuB`.
+Both formats carry the same proofs. Copying again creates no new value.
+Keep both representations private and redeem only once.
+
+Only run `goose clear402 confirm-cash-out` after the wallet confirms
+redemption. This command removes the local token on the user’s instruction.
+Goose does not independently check the mint. If the outcome is uncertain,
+leave the cash-out pending and check the wallet’s transaction history.
 
 ## What the arcade trial taught us
 
