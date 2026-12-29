@@ -97,7 +97,7 @@ async def case(tmp_path):
         s.called.append(request.path)
         obj = {
             **f.TERMS,
-            "quote": REF,
+            "quote": getattr(s, "session_ref", REF),
             "amount": getattr(s, "amount", 100),
             "expires": expiry,
             "status": s.status,
@@ -123,11 +123,11 @@ async def case(tmp_path):
                 assert await request.json() == dict(BODY, amount=obj["amount"])
             if s.status == "UNPAID":
                 obj["request"] = s.request
-        elif request.path == f.QUOTE + "/" + REF:
+        elif request.path == f.QUOTE + "/" + obj["quote"]:
             check_auth()
         elif request.path == f.CLAIM:
             check_auth()
-            assert await request.json() == {"quote": REF}
+            assert await request.json() == {"quote": obj["quote"]}
             s.claims += 1
             s.status = "CLAIMED"
             obj.update(status=s.status, token=getattr(s, "incoming", NEW))
@@ -185,9 +185,9 @@ async def case(tmp_path):
             obj["states"] = getattr(s, "rows", list(reversed(obj["states"])))
         elif request.path == f.MERGE:
             assert "Authorization" not in request.headers
-            assert (await request.json())["tokens"] == [NEW, OLD]
+            assert (await request.json())["tokens"] == getattr(s, "merge_inputs", [NEW, OLD])
             s.keys.append(request.headers[KEY])
-            obj = {**f.TERMS, "amount": 175, "token": s.replacement}
+            obj = {**f.TERMS, "amount": getattr(s, "combined", 175), "token": s.replacement}
         else:
             raise AssertionError
         if request.path == s.fail:

@@ -27,16 +27,30 @@ class SessionPage:
             self.meter.tender_limit,
         )
         self.busy = set()
+        with store.transaction() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS session_topups (
+                creation TEXT NOT NULL, request TEXT NOT NULL, amount INTEGER NOT NULL,
+                status TEXT NOT NULL, PRIMARY KEY(creation, request))""")
 
     def register(self, app):
         self.store.page = self
         app.router.add_get("/sessions", self.page)
         app.router.add_post("/v1/session/fund", self.store.handle)
+        app.router.add_post("/v1/session/topup", self.store.handle)
 
     async def page(self, request):
         nonce = secrets.token_urlsafe(24)
         html = Path(__file__).with_name("sessions.html").read_text()
         html = html.replace("__NONCE__", nonce).replace("__LIMIT__", str(self.maximum))
+        rates = self.meter.describe()
+        cached = rates.get("cached_input_per_million", rates["input_per_million"])
+        html = html.replace(
+            "__RATES__",
+            (
+                f"{rates['input_per_million']:,} input · {cached:,} cached input · "
+                f"{rates['output_per_million']:,} output"
+            ),
+        )
         return web.Response(
             text=html,
             content_type="text/html",
@@ -46,6 +60,15 @@ class SessionPage:
                 "Content-Security-Policy": f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
             },
         )
+
+    def new_checkout(self):
+        return {
+            "quote_key": secrets.token_hex(32),
+            "auth": secrets.token_hex(32),
+            "claim_key": secrets.token_hex(32),
+            "receiver": self.backend.dest.receiver,
+            "relay": self.backend.dest.relay,
+        }
 
     def begin(self, recovery, data):
         # Bind both keys and all mint retries before anyone can see a QR.
@@ -85,13 +108,7 @@ class SessionPage:
                 "credit": f.TERMS,
                 "state": "funding",
                 "token": None,
-                "checkout": {
-                    "quote_key": secrets.token_hex(32),
-                    "auth": secrets.token_hex(32),
-                    "claim_key": secrets.token_hex(32),
-                    "receiver": self.backend.dest.receiver,
-                    "relay": self.backend.dest.relay,
-                },
+                "checkout": self.new_checkout(),
             }
             try:
                 db.execute(
@@ -131,9 +148,115 @@ class SessionPage:
         finally:
             self.busy.remove(recovery)
 
+    async def topup(self, request, role, key):
+        require(request.content_type == "application/json")
+        try:
+            data = await f.read(request.content, 512)
+        except (ValueError, RecursionError):
+            raise Failure(400, "invalid_request") from None
+        if data:
+            require(set(data) == {"amount"} and type(data["amount"]) is int)
+            require(0 < data["amount"] <= self.maximum)
+            retry = digest(f.credential(request, "Idempotency-Key"))
+        else:
+            require("Idempotency-Key" not in request.headers)
+
+        # Serialize with inference across workers. The journal holds the balance
+        # between polls. No database transaction spans a network call.
+        with self.store.inference.exclusive(role, key) as creation:
+            with self.store.transaction() as db:
+                job = self.store.load(db, "creation", creation)
+                require(
+                    job["state"] == "active"
+                    or (
+                        role == "recovery"
+                        and job["state"] == "closing"
+                        and "topup" in job
+                    ),
+                    409,
+                    "session_closed",
+                )
+                if data:
+                    row = db.execute(
+                        "SELECT amount,status FROM session_topups WHERE creation=? AND request=?",
+                        (creation, retry),
+                    ).fetchone()
+                    if row:
+                        require(row[0] == data["amount"], 409, "creation_conflict")
+                        if row[1] != "pending":
+                            return dict(describe(job), status=row[1], amount=row[0])
+                        verified(job["topup"]["request"] == retry)
+            if data and not row:
+                job = await self.start_topup(job, data["amount"], retry)
+            if "topup" not in job:
+                return describe(job)
+            return await self.checkout(job)
+
+    async def start_topup(self, job, amount, retry):
+        require(job["state"] == "active", 409, "session_closed")
+        require("purchase" not in job, 409, "purchase_pending")
+        require("topup" not in job, 409, "topup_pending")
+        require(self.meter.available, 503, "provider_unavailable")
+        require(
+            describe(job)["available"] + amount <= self.maximum, 400, "combined_limit"
+        )
+
+        # Check before reserving any value. A retry must still be able to
+        # retrieve an existing receipt if the mint stops taking new requests.
+        info = await self.backend.upstream("/v1/info")
+        op = "consolidate" if job["token"] else "refresh"
+        cap = info.get("clear_token_" + op)
+        require(
+            info.get("mint_url") == f.CREDIT.mint
+            and isinstance(cap, dict)
+            and cap.get("path") == "/v1/token/" + op
+            and cap.get("mode") == "on"
+            and cap.get("fee") == 0
+            and cap.get("recovery_seconds") == f.RECOVERY_SECONDS,
+            409,
+            "operation_unavailable",
+        )
+        creation = job["creation"]
+        with self.store.transaction() as db:
+            # The funder may have closed the session during preflight.
+            require(
+                self.store.load(db, "creation", creation) == job, 409, "session_closed"
+            )
+            db.execute(
+                "INSERT INTO session_topups VALUES (?,?,?,?)",
+                (creation, retry, amount, "pending"),
+            )
+            job["topup"] = {"request": retry, "amount": amount}
+            job["checkout"] = self.new_checkout()
+            self.store.save(db, job)
+        return job
+
+    def finish_topup(self, job, token=None):
+        pending = job["topup"]
+        status = "CLAIMED" if token else "EXPIRED"
+        with self.store.transaction() as db:
+            current = self.store.load(db, "creation", job["creation"])
+            verified(current == job or current == dict(job, state="closing"))
+            if token:
+                total, notes = f.inspect(token, f.CREDIT)
+                verified(total == describe(job)["reserved"] + pending["amount"])
+                self.store.reserve(db, job["creation"], notes)
+                current["token"] = token
+            del current["checkout"], current["topup"]
+            db.execute(
+                "UPDATE session_topups SET status=? WHERE creation=? AND request=?",
+                (status, job["creation"], pending["request"]),
+            )
+            if current["state"] == "closing":
+                self.store.finalize(db, current)
+            else:
+                self.store.save(db, current)
+            return dict(describe(current), status=status, amount=pending["amount"])
+
     async def checkout(self, job):
         qr = job["checkout"]
-        amount = job["funded_amount"]
+        topup = job.get("topup")
+        amount = topup["amount"] if topup else job["funded_amount"]
         dest = self.backend.dest
         verified((qr["receiver"], qr["relay"]) == (dest.receiver, dest.relay))
         if "ref" not in qr:
@@ -168,9 +291,20 @@ class SessionPage:
         # quote has since expired or the mint already reports CLAIMED.
         if not claim["step"]:
             status = (await self.backend.status(claim, headers))["status"]
+            if topup and status == "EXPIRED":
+                verified(not qr.get("paid"))
+                return self.finish_topup(job)
             if status in ("PAID", "CLAIMED") and not qr.get("paid"):
                 # Retire the QR before a potentially slow claim and refresh.
-                self.advance(job, dict(job, checkout=dict(qr, paid=True, code=None)))
+                self.advance(
+                    job,
+                    dict(
+                        job,
+                        checkout=dict(
+                            qr, paid=True, code=None, paid_at=int(time.time())
+                        ),
+                    ),
+                )
                 return {
                     **describe(job),
                     "amount": amount,
@@ -186,21 +320,43 @@ class SessionPage:
                     "status": status,
                     "expires": qr["expires"],
                 }
-                if status == "UNPAID" and qr["expires"] > time.time():
+                if (
+                    status == "UNPAID"
+                    and job["state"] != "closing"
+                    and qr["expires"] > time.time()
+                ):
                     verified(bool(qr["code"]))
                     result["qr"] = matrix(qr["code"])
                 return result
         require(ref not in gateway.busy, 409, "claim_in_progress")
         gateway.busy.add(ref)
         try:
+            body = {"quote": ref}
+            if topup and job["token"]:
+                body["token"] = job["token"]
             paid = await self.backend.claim(
-                claim, {"quote": ref}, headers, qr["claim_key"]
+                claim, body, headers, qr["claim_key"], combined_limit=self.maximum
             )
         finally:
             gateway.busy.remove(ref)
         token = paid["token"]
+        verified(paid["quote"] == ref and paid["funded_amount"] == amount)
+        if topup:
+            # A combined claim already returned fresh proofs. An empty session
+            # needs the same refresh as its initial deposit, with a stable retry.
+            if not job["token"]:
+                require(
+                    time.time() < qr["paid_at"] + f.RECOVERY_SECONDS,
+                    409,
+                    "review_required",
+                )
+                refreshed = await self.backend.exchange(
+                    "refresh", {"token": token}, qr["claim_key"]
+                )
+                token = refreshed["token"]
+            return self.finish_topup(job, token)
         value, notes = f.inspect(token, f.CREDIT)
-        verified(value == amount and paid["quote"] == ref)
+        verified(value == amount)
         pending = dict(
             job,
             state="pending",

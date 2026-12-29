@@ -293,6 +293,7 @@ class SessionInference:
                 replay = self.replay(db, creation, key, binding)
                 if replay:
                     return replay
+                require("topup" not in job, 409, "topup_pending")
                 pending = job.get("purchase")
                 if pending:
                     require(

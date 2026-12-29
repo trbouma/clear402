@@ -266,6 +266,7 @@
           Metered through OpenRouter. Each request can spend up to 10,000 credits. One prompt can trigger several
           requests.
         </p>
+        <p>Credits per million tokens · __RATES__</p>
       </section>
       <section id="start">
         <h2>New session</h2>
@@ -288,11 +289,11 @@
         <button class="wide" id="generate">Generate keys</button>
       </section>
       <section id="restore">
-        <h2>Return to a session</h2>
-        <p>Resume a QR payment, check your balance or collect your change.</p>
-        <label for="restoreKey">Recovery Key</label>
+        <h2>Check balance or top up</h2>
+        <p>Use your Session API Key to check or add credits. Only the Recovery Key can close the session and collect change.</p>
+        <label for="restoreKey">Session API Key or Recovery Key</label>
         <div class="field">
-          <input id="restoreKey" type="password" autocomplete="off" spellcheck="false" placeholder="rk-…" /><button
+          <input id="restoreKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-… or rk-…" /><button
             id="resume"
             class="secondary"
           >
@@ -360,6 +361,7 @@
           <h2 id="state"></h2>
           <span id="id"></span>
         </div>
+        <p>Inference Credits · Clear Brazil<br /><small id="credit"></small></p>
         <div id="values">
           <div><span class="label">Available</span><strong id="available"></strong></div>
           <div><span class="label">Reserved</span><strong id="reserved"></strong></div>
@@ -369,6 +371,17 @@
           <button id="refresh" class="secondary">Refresh balance</button
           ><button id="recover" hidden>Recover payment</button
           ><button id="close" class="danger">Close session</button>
+        </div>
+        <div id="addFunds" hidden>
+          <h3>Top up this key</h3>
+          <p>Spending pauses until payment or expiry is confirmed. Keep this page open or return with either key.
+            Anyone with the Session API Key can spend the added credits.</p>
+          <label for="extra">Inference Credits to add</label>
+          <div class="row">
+            <input type="number" id="extra" min="1" step="1" required />
+            <small id="room"></small>
+          </div>
+          <button class="wide" id="topup">Top up with OakGate</button>
         </div>
         <div id="warning" hidden>
           <p>
@@ -419,7 +432,7 @@
       const hex = (bytes) => Array.from(new Uint8Array(bytes), (n) => n.toString(16).padStart(2, "0")).join("");
       const number = (n) => n.toLocaleString("en-US");
       const secret = () => hex(crypto.getRandomValues(new Uint8Array(32)));
-      let recovery = "",
+      let credential = "",
         amount,
         payload = {},
         timer,
@@ -460,8 +473,8 @@
           return;
         }
         amount = el("amount").valueAsNumber;
-        recovery = "rk-" + secret();
-        el("rk").value = recovery;
+        credential = "rk-" + secret();
+        el("rk").value = credential;
         el("sk").value = "sk-" + secret();
         show("start", false);
         show("restore", false);
@@ -473,8 +486,9 @@
         el("request").textContent = "Create QR for " + number(amount) + " credits";
       };
       el("saved").onchange = () => (el("request").disabled = !el("saved").checked);
-      async function api(path, body, format) {
-        const headers = { Authorization: "Bearer " + recovery };
+      async function api(path, body, format, retry) {
+        const headers = { Authorization: "Bearer " + credential };
+        if (retry) headers["Idempotency-Key"] = retry;
         if (body) headers["Content-Type"] = "application/json";
         if (format) headers["X-Clear-Token-Format"] = format;
         const r = await fetch("/v1/session/" + path, {
@@ -514,7 +528,13 @@
           if (!el("payment").hidden) el("payTitle").textContent = "Check payment";
           const messages = {
             unknown_session: "No session found. Check the Recovery Key.",
-            invalid_key: "Check the Recovery Key.",
+            invalid_key: "Check the key. A closed session requires the Recovery Key.",
+            invalid_api_key: "This key cannot access the session. Ask the funder to check its status.",
+            combined_limit: "Refresh the balance and choose a smaller top-up.",
+            purchase_pending: "A purchase is pending. Refresh the balance before adding credits.",
+            operation_unavailable: "Top-ups are unavailable at the mint. Refresh the balance and try again later.",
+            topup_pending: "A top-up is already pending. Refresh the balance to resume it.",
+            session_closed: "Spending has stopped. Use the Recovery Key to check the session.",
             review_required: "Keep your Recovery Key and request operator review. Do not pay again.",
             provider_unavailable: "Qwen is unavailable. Try again later.",
             purchase_busy: "A request is still running. Check again shortly.",
@@ -549,31 +569,59 @@
         show("clear");
         show("restore", false);
         show("start", false);
-        const active = data.state === "active",
+        const active = ["active", "depleted"].includes(data.state),
+          owner = credential.startsWith("rk-"),
           closed = data.state === "closed";
-        el("state").textContent = active ? "✓ Session active" : closed ? "Session closed" : "Session closing";
+        el("state").textContent = {
+          active: "✓ Session active", depleted: "Session depleted", closed: "Session closed", closing: "Session closing"
+        }[data.state];
+        el("credit").textContent = data.unit + " · " + data.mint;
+        const room = Number(el("amount").max) - data.available;
+        el("extra").max = room;
+        el("room").textContent = "Up to " + number(room) + " credits";
+        show("addFunds", active && !data.reserved && !data.topup_pending && room > 0);
         el("id").textContent = data.session_id;
         for (const key of ["available", "reserved"]) el(key).textContent = number(data[key]);
         show("settings", active);
-        show("access", active);
+        show("access", active && owner);
         show("lost", !el("sk").value);
         el("sk").parentElement.hidden = el("sk").labels[0].hidden = !el("sk").value;
         show("warning", false);
-        show("close", active);
-        show("recover", !!data.reserved);
+        show("close", active && owner);
+        show("recover", owner && !!data.reserved && !data.topup_pending);
         show("refresh", !closed);
-        show("refund", closed);
+        show("refund", closed && owner);
         el("detail").textContent = closed
           ? "Spending has stopped. Keep your Recovery Key to retrieve the same refund."
           : data.reserved
             ? "A payment is reserved. Wait for it to finish or recover the original payment."
             : data.available
               ? "Use your saved Session API Key with your assistant."
-              : "No credits remain. Close this session to finish.";
+              : "Top up to continue using the same Session API Key.";
+        if (data.topup_pending) el("detail").textContent = "Top-up pending. Spending is paused.";
       }
-      async function poll() {
-        const data = await api("fund", payload);
+      async function inspect() {
+        const data = await api("balance");
+        if (data.topup_pending) return poll(true);
+        if (data.state === "funding" || data.state === "pending") {
+          if (credential.startsWith("rk-")) return poll();
+          say("Funding is pending. Ask the funder to check the payment.");
+          return;
+        }
+        summary(data);
+      }
+      async function poll(topping = false, order, retry) {
+        const data = topping ? await api("topup", order || {}, null, retry) : await api("fund", payload);
         payload = {};
+        if (topping) {
+          summary(data);
+          if (!data.topup_pending) {
+            el("extra").value = "";
+            if (data.status === "CLAIMED") say(number(data.amount) + " credits added.", true);
+            if (data.status === "EXPIRED") say("The request expired. Check your wallet before trying again.");
+            return;
+          }
+        }
         stop();
         show("restore", false);
         show("start", false);
@@ -582,7 +630,7 @@
           say("Resume the original direct token deposit with its creation request.");
           return;
         }
-        if (data.state !== "funding") {
+        if (!topping && data.state !== "funding") {
           summary(data);
           return;
         }
@@ -592,6 +640,11 @@
           el("instruction").textContent =
             "Request expired. If you already paid, keep your Recovery Key and check again.";
           show("retry");
+          return;
+        }
+        if (topping && data.state === "closing" && data.status === "UNPAID") {
+          el("instruction").textContent = "Spending stopped. Waiting for payment or expiry before returning change.";
+          timer = setTimeout(() => run(() => poll(true)), 3000);
           return;
         }
         if (data.status === "UNPAID" && !data.qr) {
@@ -618,7 +671,7 @@
           expiry = setInterval(tick, 1000);
           tick();
         } else el("instruction").textContent = "Payment in transit. Please do not pay again.";
-        timer = setTimeout(() => run(poll), 3000);
+        timer = setTimeout(() => run(() => poll(topping)), 3000);
       }
       el("request").onclick = () =>
         run(async () => {
@@ -634,34 +687,43 @@
           el("payTitle").textContent = "Creating payment request…";
           await poll();
         });
+      el("topup").onclick = () => {
+        if (!el("extra").reportValidity()) return;
+        const order = { amount: el("extra").valueAsNumber }, retry = secret();
+        show("addFunds", false);
+        show("payment");
+        el("payTitle").textContent = "Creating top-up request…";
+        run(() => poll(true, order, retry));
+      };
       el("resume").onclick = () => {
         if (!window.isSecureContext) {
           say("Open this page over HTTPS to use your Recovery Key.");
           return;
         }
         const key = el("restoreKey").value.trim();
-        if (!/^rk-[0-9a-f]{64}$/.test(key)) {
-          say("Enter your Recovery Key starting with rk-.");
+        if (!/^(sk|rk)-[0-9a-f]{64}$/.test(key)) {
+          say("Enter a Session API Key (sk-) or Recovery Key (rk-).");
           return;
         }
-        recovery = key;
+        credential = key;
         el("restoreKey").value = "";
         show("clear");
-        run(poll);
+        run(inspect);
       };
-      el("refresh").onclick = () => run(async () => summary(await api("balance")));
+      el("refresh").onclick = () => run(inspect);
       el("recover").onclick = () => run(async () => summary(await api("recover")));
       el("close").onclick = () => {
+        stop();
+        show("payment", false);
+        show("addFunds", false);
         show("warning");
         show("close", false);
       };
-      el("cancel").onclick = () => {
-        show("warning", false);
-        show("close");
-      };
+      el("cancel").onclick = () => run(inspect);
       async function collect() {
         const data = await api("close", null, el("format").value);
         summary(data);
+        if (data.topup_pending) return poll(true);
         if (data.state !== "closed") return;
         if (!data.refund) {
           show("refund", false);
@@ -682,7 +744,7 @@
       el("clear").onclick = () => location.replace("/sessions");
       window.addEventListener("pagehide", () => {
         stop();
-        recovery = "";
+        credential = "";
         for (const id of ["rk", "sk", "token", "restoreKey"]) el(id).value = "";
       });
       window.addEventListener("pageshow", (event) => {

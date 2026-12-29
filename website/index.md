@@ -26,9 +26,10 @@ without provisioning API keys for 1,000 devices.
 
 ## 029 · Ecash-Backed Ephemeral API Sessions
 
-[Could you give an existing coding assistant a prepaid allowance?](milestone-029.md)
-Our proposal gives the assistant a key to buy answers and the funder a
-separate key to close the session and collect the change.
+[How did an unmodified Goose client spend a prepaid allowance?](milestone-029.md)
+In a private live test, OakGate funded a session with 100 Inference
+Credits. Two Qwen3 Coder calls through OpenRouter cost seven credits.
+The funder collected **93 credits** back in OakGate.
 
 ## 028 · Prepaid Intelligence: What We’ve Accomplished and What We’ve Learned
 

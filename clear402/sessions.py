@@ -22,12 +22,16 @@ def describe(job):
         if job["state"] in ("active", "closing") and job["token"]
         else 0
     )
+    held = "purchase" in job or "topup" in job
+    # Older journals keep an exhausted session active with no token.
+    depleted = job["state"] == "active" and not job["token"]
     return {
         **f.TERMS,
         "session_id": job["id"],
-        "state": job["state"],
-        "available": 0 if "purchase" in job else available,
-        "reserved": available if "purchase" in job else 0,
+        "state": "depleted" if depleted else job["state"],
+        "available": 0 if held else available,
+        "reserved": available if held else 0,
+        **({"topup_pending": job["topup"]["amount"]} if "topup" in job else {}),
     }
 
 
@@ -208,7 +212,7 @@ class Sessions:
             if not close:
                 return describe(job)
             require(job["state"] not in ("funding", "pending"), 409, "deposit_pending")
-            if "purchase" in job:
+            if "purchase" in job or "topup" in job:
                 # Commit the spending freeze before returning. Settlement may
                 # already hold the inference lock, so never wait on it here.
                 if job["state"] == "active":
@@ -293,12 +297,15 @@ class Sessions:
         require(not request.query_string and "X-Cashu" not in request.headers)
         balance = request.method == "GET"
         spend = request.headers.get("Authorization", "").startswith("Bearer sk-")
-        require(balance or not spend, 403, "recovery_required")
+        topup = self.page and request.path == "/v1/session/topup"
+        require(balance or topup or not spend, 403, "recovery_required")
         prefix = "Bearer sk-" if spend else "Bearer rk-"
         try:
             key = digest(f.credential(request, "Authorization", prefix))
         except Failure:
             raise Failure(401, "invalid_key") from None
+        if topup:
+            return await self.page.topup(request, "spend" if spend else "recovery", key)
         if self.page and request.path == "/v1/session/fund":
             return await self.page.fund(request, key)
         if request.path == "/v1/session/create":

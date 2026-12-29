@@ -156,3 +156,157 @@ async def test_expiry_no_replacement(setup, case):
         assert expired["status"] == "EXPIRED" and "qr" not in expired
         assert await post(c, NEW) == expired
         assert case.called.count(f.QUOTE) == 1 and case.claims == 0
+
+
+TOPUP = "/v1/session/topup"
+ORDER = {**SPEND, "Idempotency-Key": "d" * 64}
+ADD = {"amount": 100}
+
+
+async def direct(c, case):
+    case.refresh_amount = 75
+    await pilot.fund(c)
+    case.merge_inputs = [pilot.mint.NEW, pilot.mint.token(75, "fresh")]
+
+
+async def add(c, data=None, headers=SPEND):
+    r = await c.post(TOPUP, headers=headers, json=data or {})
+    assert r.status == 200, await r.text()
+    obj = await r.json()
+    assert not {"token", "auth", "quote", "request", "api_key_hash"} & obj.keys()
+    return obj
+
+
+async def test_active_topup_restart_and_spend(setup, case, monkeypatch):
+    async with start(setup, case) as c:
+        await direct(c, case)
+        first = await add(c, ADD, ORDER)
+        assert first["qr"] == matrix(case.request)
+        assert first["available"] == 0 and first["reserved"] == 75
+        assert await add(c, ADD, ORDER) == first
+        assert (await c.post(TOPUP, json={"amount": 99}, headers=ORDER)).status == 409
+        assert (
+            await c.post(
+                TOPUP, json=ADD, headers={**ORDER, "Idempotency-Key": "e" * 64}
+            )
+        ).status == 409
+        assert (await c.post(pilot.CHAT, json=pilot.TEXT, headers=SPEND)).status == 409
+        case.status = "PAID"
+        assert (await add(c))["status"] == "PAID"
+        case.fail = f.MERGE
+        assert (await c.post(TOPUP, json={}, headers=OWNER)).status == 503
+    async with start(setup, case) as c:
+        case.fail = ""
+        done = await add(c, headers=OWNER)
+        assert done["available"] == 175 and done["reserved"] == 0
+        assert done["session_id"] == first["session_id"]
+        assert await add(c, ADD, ORDER) == done
+        assert case.claims == 1 and case.keys[-1] == case.keys[-2]
+        assert (await c.post(CLOSE, headers=SPEND)).status == 403
+        monkeypatch.setattr(
+            pilot.metered.Pilot,
+            "generate",
+            pilot.AsyncMock(return_value=pilot.output()),
+        )
+        setup[1].accept_clear_payment_with_change.return_value = pilot.change(175)
+        assert (await c.post(pilot.CHAT, json=pilot.TEXT, headers=SPEND)).status == 200
+        assert await pilot.balance(c) == (170, 0)
+        assert (await (await c.post(CLOSE, headers=OWNER)).json())["refund"] == 170
+        assert (await c.post(TOPUP, json=ADD, headers=ORDER)).status == 401
+        assert (await c.post(TOPUP, json={}, headers=OWNER)).status == 409
+
+
+async def test_depleted_topup(setup, case, monkeypatch):
+    async with start(setup, case) as c:
+        await direct(c, case)
+        monkeypatch.setattr(
+            pilot.metered.Pilot,
+            "generate",
+            pilot.AsyncMock(return_value=pilot.output(75)),
+        )
+        setup[1].accept_pending_clear_receipt.return_value.update(
+            amount=75, mint=f.CREDIT.mint, unit=f.CREDIT.unit
+        )
+        assert (
+            await c.post(pilot.CHAT, json=pilot.TEXT, headers=pilot.KEY)
+        ).status == 200
+        assert (await (await c.get(BALANCE, headers=SPEND)).json())[
+            "state"
+        ] == "depleted"
+        assert (await c.post(pilot.CHAT, json=pilot.TEXT, headers=SPEND)).status == 402
+        del case.inputs
+        case.refresh_amount = 100
+        case.exchange_credit = f.CREDIT
+        case.bad = {"token": pilot.mint.token(100, "new-output")}
+        await add(c, ADD, ORDER)
+        case.status = "PAID"
+        await add(c)
+        case.fail = "/v1/token/refresh"
+        assert (await c.post(TOPUP, json={}, headers=SPEND)).status == 503
+        case.fail = ""
+        active = await add(c)
+        assert active["state"] == "active" and active["available"] == 100
+        assert case.keys[-1] == case.keys[-2] and case.claims == 1
+        assert (
+            await c.post(pilot.CHAT, json=pilot.TEXT, headers=pilot.KEY)
+        ).status == 200
+        assert await pilot.balance(c) == (100, 0)
+
+
+@pytest.mark.parametrize("paid", [True, False])
+async def test_topup_closure_and_expiry(setup, case, paid):
+    async with start(setup, case) as c:
+        await direct(c, case)
+        await add(c, ADD, ORDER)
+        assert (await c.post(CLOSE, headers=OWNER)).status == 202
+        assert (await c.get(BALANCE, headers=SPEND)).status == 401
+        case.status = "PAID" if paid else "EXPIRED"
+        if paid:
+            await add(c, headers=OWNER)
+        done = await add(c, headers=OWNER)
+        assert done["state"] == "closed" and "qr" not in done
+        assert (await (await c.post(CLOSE, headers=OWNER)).json())["refund"] == (
+            175 if paid else 75
+        )
+
+
+async def test_invalid_and_expired_topups(setup, case):
+    async with pilot.start(setup, case) as c:
+        assert (await c.post(TOPUP, json=ADD, headers=ORDER)).status == 404
+    async with start(setup, case, limit="1000") as c:
+        await direct(c, case)
+        for amount in (0, True, 1.5, 926):
+            assert (
+                await c.post(TOPUP, json={"amount": amount}, headers=ORDER)
+            ).status == 400
+        assert (await c.post(TOPUP, json=ADD, headers=SPEND)).status == 400
+        assert f.QUOTE not in case.called
+        await add(c, ADD, ORDER)
+        case.status = "EXPIRED"
+        expired = await add(c)
+        assert expired["status"] == "EXPIRED" and expired["available"] == 75
+        assert await add(c, ADD, ORDER) == expired and case.called.count(f.QUOTE) == 1
+
+
+async def test_disabled_consolidation_keeps_balance_free(setup, case):
+    async with start(setup, case) as c:
+        await direct(c, case)
+        case.mode = "off"
+        response = await c.post(TOPUP, json=ADD, headers=ORDER)
+        assert response.status == 409
+        assert f.QUOTE not in case.called and await pilot.balance(c) == (75, 0)
+
+
+async def test_topup_above_public_combined_limit(setup, case):
+    async with start(setup, case) as c:
+        await direct(c, case)
+        case.amount = 1000
+        case.request = pilot.mint.qr(amount=1000)
+        case.incoming = pilot.mint.token(1000, "incoming")
+        case.merge_inputs[0] = case.incoming
+        case.combined = 1075
+        case.replacement = pilot.mint.token(1075, "consolidated")
+        assert (await add(c, {"amount": 1000}, ORDER))["status"] == "UNPAID"
+        case.status = "PAID"
+        await add(c)
+        assert (await add(c))["available"] == 1075

@@ -1,15 +1,56 @@
 # 029 — Ecash-Backed Ephemeral API Sessions
 
-**Phase 5 · OakGate QR funding and key management. Private pilot, disabled by default. Tested with synthetic funds.**
+**Phase 5 · OakGate QR funding and key management. Live round trip verified on 29 December 2026. Private pilot, disabled by default.**
 
 [Visitor overview](../website/milestone-029.md) · [Credit Keys](025-credit-keys-and-prepaid-intelligence.md) · [Funding Gateway](016-clear402-funding-gateway.md) · [Model discovery](026-automatic-model-and-rate-discovery.md) · [Self-hosted inference](027-self-hosted-prepaid-intelligence.md)
 
 Can someone give a coding assistant a prepaid allowance by filling in
 the two settings it already understands, a base URL and an API key?
 Our [Goose integration](018-funded-software-development.md) showed how
-a modified client can pay with ecash. This milestone proposes moving
-custody of the unspent change to Clear402 so an unmodified client can
-use the same offers.
+a modified client can pay with ecash. In the session pilot, Clear402 holds the change
+between purchases. An unmodified client can use its existing OpenAI
+provider while the funder retains the right to close the session.
+
+## Live round trip · 29 December 2026
+
+The private Beelink deployment used a separate receiving wallet and
+journal. A loopback listener and SSH tunnel kept the pilot off the public
+endpoint. We limited the test to two completion requests, including any
+background work. That limit belonged to the test setup.
+
+1. The Sessions page generated separate spending and recovery credentials.
+   We saved both in macOS Keychain. OakGate paid the QR request for **100
+   Clear Brazil Inference Credits** (`cmu-008057f10479383f`). The mint
+   recorded the request via `wss://spurline.safebox.dev` as `CLAIMED`.
+   Clear402 showed 100 available and zero reserved.
+2. The official, unmodified **Goose CLI 1.64.0** used its built-in
+   `openai` provider, the private base URL and only the Session API Key.
+   Authenticated `GET /v1/models` returned `openrouter://qwen/qwen3-coder`.
+   We asked for 17 × 23 in digits without tools. Goose returned **391**.
+3. One prompt generated two `POST /v1/chat/completions` requests. Both
+   returned HTTP 200 with buffered `text/event-stream` responses. The
+   metered receipts show one credit per output token and free input.
+
+| Qwen3 Coder via OpenRouter | Input tokens | Cached input | Output tokens | Credits charged | Credits left |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First call | 419 | 0 | 3 | 3 | 97 |
+| Second call | 768 | 0 | 4 | 4 | 93 |
+| **Total** | **1,187** | **0** | **7** | **7** | **93** |
+
+The Recovery Key closed the idle session with **93 credits refunded**
+and zero available or reserved. Repeating the close returned the identical
+Bech32m Credit Key. The former Session API Key then received HTTP 401
+from model discovery.
+
+OakGate accepted the refund once. We matched the exact token to the
+paying wallet’s accepted receipt and all five refund proofs to Clear
+Brazil’s spent records. The mint signed five replacement proofs worth
+93 credits. **100 funded = 7 charged + 93 returned**, with no mint fee.
+
+This verifies live funding, discovery, metered settlement, buffered
+streaming, closure and repeatable refund retrieval. Tool execution and
+interrupted-payment scenarios remain separate synthetic tests. The pilot
+does not implement automatic expiry.
 
 ## One payment engine, two ways to hold change
 
@@ -41,6 +82,7 @@ grant different permissions over that value while Clear402 holds it.
 | --- | :---: | :---: |
 | Discover compatible models and buy inference | Yes | No |
 | Inspect available and reserved value | Yes | Yes |
+| Start or resume an OakGate QR top-up | Yes | Yes |
 | Close the session and collect unspent value | No | Yes |
 
 Generate independent, high-entropy credentials and store only their hashes
@@ -144,7 +186,7 @@ field describes streaming delivery separately from the native coding limits.
 4. Use the existing metered receipt and wallet settlement paths. Persist
    the validated answer before spending. Commit the replacement proofs
    and encrypted replay record together before delivering the answer.
-   Exact payment leaves zero and closes without issuing a refund token.
+   Exact payment leaves a depleted session. Explicit closure at zero returns no refund token.
 5. Return an OpenAI completion, or for `stream: true`, buffered server-sent
    events with content or indexed tool calls, a finish reason, optional
    usage and `[DONE]`. The first event waits for settlement. A client
@@ -270,7 +312,39 @@ Playwright and Chrome installed. Set `CLEAR402_PLAYWRIGHT` to the
 Playwright module path if needed. The mobile browser test uses a mock
 mint and a temporary profile. It exercises QR display, reload, Recovery
 Key resumption, model discovery, closure and retrieval in both formats.
-Live OakGate payment verification is still pending.
+The live run above used a real OakGate payment and refund.
+
+## Inspect and replenish an existing session
+
+The Sessions page also accepts a saved Session API Key. The balance
+endpoint is read-only. It identifies the mint, unit and keyset and
+distinguishes available credits from reserved credits. A depleted session
+has zero spendable credits and remains discoverable. New purchases
+return HTTP 402 until replenishment. Existing answer replays retain their
+original idempotency rules. Explicit closure remains permanent.
+
+With the page enabled, either credential can start a top-up with
+`POST /v1/session/topup`, a bearer credential, a fresh 64-character
+lowercase hexadecimal `Idempotency-Key` and JSON such as `{"amount":100}`.
+A retry must use the same ID and amount. Resume the outstanding checkout
+by posting `{}` without an idempotency header. Never start a new payment
+to recover an interrupted one.
+
+- One checkout can be outstanding. The existing balance is reserved and
+  new purchases pause until the mint confirms payment or expiry. The
+  combined balance must fit the quote, refresh and model tender limits.
+  The ordinary public Funding Gateway combined-claim limit is unchanged.
+- The encrypted journal retains the checkout and mint retry keys. Clear
+  consolidates a paid top-up with existing proofs, or refreshes the
+  incoming proofs for a depleted session. The same Session API Key can
+  spend the resulting balance. A timed-out browser alone cannot release
+  the reservation. Reopen the page to resume polling.
+- Closing during checkout immediately revokes spending. Use the Recovery
+  Key to finish polling and collect the final refund after payment or
+  expiry. Keep the page and gateway enabled while checkouts are pending.
+
+The top-up tests use synthetic credits. The December live trial above
+verified initial funding, spending and closure only.
 
 ## Target interface
 
@@ -281,14 +355,15 @@ outside the agent harness.
 | --- | --- |
 | `POST /v1/session/create` | Funder supplies one Credit Key and a stable creation request ID. Establish recovery authority before swapping the deposit. Register the client-generated spending key hash and return the session ID, confirmed credit identity and value. |
 | `POST /v1/session/fund` | Recovery Key starts or resumes one OakGate QR checkout. |
+| `POST /v1/session/topup` | Either key starts or resumes an OakGate QR top-up on the same session. |
 | `GET /v1/session/balance` | Either session credential returns the state, unit, available value and any reserved value. Never return proofs here. |
 | `POST /v1/session/recover` | Recovery Key reconciles a pending purchase without buying another answer. |
 | `POST /v1/session/close` | Recovery Key freezes spending and returns the remainder once any reserved payment is resolved. |
 | `GET /v1/models` | With a Session API Key, list compatible active offers for the session. Preserve public discovery for existing clients. |
 | `POST /v1/chat/completions` | With a Session API Key, select an eligible offer, reserve funds and return an ordinary completion. Keep change inside the session. |
 
-The target client configuration is a base URL of
-`https://compute.safebox.dev/v1` and `Authorization: Bearer <session-api-key>`.
+Configure the client with the private pilot base URL ending in `/v1`
+and `Authorization: Bearer <session-api-key>`.
 Keep session credentials out of URLs, model context, upstream requests and
 logs. Reject ambiguous requests containing both a session credential and
 a direct payment. Preserve existing authentication and payment semantics
@@ -346,10 +421,9 @@ revenue, mint fees and remaining value separately.
    creation, proof isolation and a lost first response with synthetic funds.
 2. **Client compatibility.** Add bearer authentication and model discovery.
    Record what an unmodified Goose client actually sends. Verify model
-   selection, system instructions, tool calls and tool results. Clear402’s
-   current coding path is non-streaming. If the client requires streaming,
-   bound output before starting and define how disconnects settle before
-   enabling that client.
+   selection, system instructions, tool calls and tool results. The session adapter
+   buffers the upstream result and settles before streaming to Goose.
+   Test disconnects before and after settlement.
 3. **Funded inference.** Try Qwen3 Coder through OpenRouter, then Qwen3 8B
    on Boumster when available. Verify that the session retains change,
    the provider receives the matching revenue and no upstream credential
@@ -367,7 +441,7 @@ revenue, mint fees and remaining value separately.
    limitations. Run native payment, change, cancellation and replay tests
    alongside the session tests.
 
-Defer top-ups, key rotation, parallel purchases within one session,
+Defer key rotation, parallel purchases within one session,
 automatic expiry and multi-mint sessions. A later **1,000-sat** trial
 should exercise fee accounting and verify that the chosen sat offer’s
 tender limits and coding capabilities suit the client. No claim of

@@ -172,8 +172,8 @@ class Backend:
 
     @property
     def quote_limit(self):
-        # Only the pinned mint, unit and keyset qualify. Combined claims
-        # still use the original consolidation limit.
+        # Only the pinned mint, unit and keyset qualify. Public combined
+        # claims still use the original consolidation limit.
         return INFERENCE_QUOTE_MAX if self.dest.terms == TERMS else MAX
 
     async def quote(self, request, data):
@@ -242,7 +242,7 @@ class Backend:
             all(row["state"] == "UNSPENT" for row in rows), 409, "existing_unavailable"
         )
 
-    async def claim(self, job, data, headers, retry):
+    async def claim(self, job, data, headers, retry, *, combined_limit=MAX):
         ref = job["ref"]
         old = data.get("token", "")
         require(isinstance(old, str) and ("token" not in data or old))
@@ -254,7 +254,7 @@ class Backend:
         else:
             if old:
                 amount, existing = inspect(old, self.dest.credit)
-                require(amount + job["amount"] <= MAX, 400, "combined_limit")
+                require(amount + job["amount"] <= combined_limit, 400, "combined_limit")
                 cap = (await self.upstream("/v1/info")).get(
                     "clear_token_consolidate", {}
                 )

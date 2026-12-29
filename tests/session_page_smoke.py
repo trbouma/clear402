@@ -45,6 +45,28 @@ const assert=require('node:assert/strict');
  assert(await p.isHidden('#qr'));
  assert(await p.evaluate(async sk=>(await fetch('/v1/models',{headers:{Authorization:'Bearer '+sk}})).ok,sk));
  await fit();
+ await p.reload();
+ await p.fill('#restoreKey',sk);
+ await p.click('#resume');
+ await p.waitForSelector('#topup');
+ assert(await p.isHidden('#close') && await p.isHidden('#recover') && await p.isHidden('#refund'));
+ assert((await p.innerText('#credit')).includes('cmu-008057f10479383f'));
+ await fit();
+ console.log('inspected');
+ await p.fill('#extra','100');
+ await p.click('#topup');
+ await p.waitForSelector('#qr');
+ await p.reload();
+ await p.fill('#restoreKey',sk);
+ await p.click('#resume');
+ await p.waitForSelector('#qr');
+ assert.equal(await p.innerText('#reserved'),'100');
+ console.log('topup');
+ await p.waitForFunction(()=>document.querySelector('#available').textContent==='200');
+ assert(await p.isHidden('#qr') && await p.isHidden('#close'));
+ await p.reload();
+ await p.fill('#restoreKey',rk);
+ await p.click('#resume');
  await p.click('#close');
  await p.click('#approve');
  await p.waitForSelector('#token');
@@ -56,7 +78,7 @@ const assert=require('node:assert/strict');
  await p.click('#collect');
  await p.waitForSelector('#token');
  assert((await p.inputValue('#token')).startsWith('cashuB'));
- assert.equal(await p.innerText('#total'),'100 Inference Credits');
+ assert.equal(await p.innerText('#total'),'200 Inference Credits');
  await fit();
  assert.deepEqual(errors,[]);
  }finally{await browser.close()}
@@ -78,9 +100,20 @@ async def test_page(setup, case):
         try:
             assert await asyncio.wait_for(proc.stdout.readline(), 25) == b"ready\n"
             case.status = "PAID"
+            assert await asyncio.wait_for(proc.stdout.readline(), 25) == b"inspected\n"
+            case.status = "UNPAID"
+            del case.quote_key
+            case.session_ref = "e" * 32
+            case.request = page.pilot.mint.qr(ref=case.session_ref)
+            case.incoming = page.pilot.mint.token(100, "additional")
+            case.merge_inputs = [case.incoming, page.pilot.mint.token(100, "fresh")]
+            case.combined = 200
+            case.replacement = page.pilot.mint.token(200, "together")
+            assert await asyncio.wait_for(proc.stdout.readline(), 25) == b"topup\n"
+            case.status = "PAID"
             assert await asyncio.wait_for(proc.wait(), 30) == 0
         finally:
             if proc.returncode is None:
                 proc.kill()
                 await proc.wait()
-        assert case.claims == 1 and len(case.keys) == 1
+        assert case.claims == 2 and len(case.keys) == 2

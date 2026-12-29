@@ -1,21 +1,43 @@
 ---
 title: Ecash-Backed Ephemeral API Sessions
-description: A proposed way to give an existing AI assistant a prepaid allowance while keeping the right to collect its change.
+description: OakGate funded an unmodified Goose client with 100 Inference Credits. Two Qwen3 Coder calls cost seven credits and the wallet received 93 back.
 ---
 
 # 029 — Ecash-Backed Ephemeral API Sessions
 
-**Could you give someone an AI allowance as easily as sharing an API key?**
+**We gave Goose 100 Inference Credits. It spent seven and we collected
+the remaining 93 in OakGate.**
 
-Imagine your nephew wants to make a game on his Mac mini. His coding
-assistant already has fields for a provider address and an API key.
-You want to pay for the project, keep your own account private and
-collect whatever he doesn’t spend.
+In our [earlier Goose tests](milestone-026.md), we changed the software
+so it could pay with digital cash. On 29 December 2026 we used the
+official Goose 1.64.0 release exactly as shipped. We selected its built-in
+OpenAI connection and gave it a server address, a model name and a
+Session API Key. Clear402 handled the payments.
 
-**A private prototype now does this with simulated credits.** Goose
-used its standard OpenAI connection to discover Qwen3 Coder, request
-a tool and display an answer. Clear402 kept the change between calls.
-The pilot is disabled by default.
+## One question, two purchases
+
+We scanned a QR code with OakGate to fund the session. Then we asked
+Qwen3 Coder through OpenRouter to multiply **17 × 23**. Goose answered
+**391**. A small question let us follow every credit through the system.
+
+| What happened | Credits left |
+| --- | ---: |
+| OakGate funded the session | 100 |
+| The first call used 3 output tokens | 97 |
+| The second call used 4 output tokens | 93 |
+| We closed the session and collected 93 credits in OakGate | **0** |
+
+**One prompt can make several paid calls.** The two calls together sent
+1,187 input tokens, which were free at this rate. Each output token cost
+one credit. Clear402 kept the change ready for the next call.
+
+We used the Recovery Key to close the session. The assistant’s key
+immediately stopped working. Asking for the refund again returned the
+same [Credit Key](milestone-025.md). OakGate accepted it once, and Clear
+Brazil confirmed that all five digital notes in the refund were redeemed.
+
+**Availability.** We ran this test on a private Beelink deployment.
+The public Clear402 service still has sessions disabled.
 
 ## How the funding page works
 
@@ -33,37 +55,37 @@ If you leave before payment finishes, reopen Sessions and enter the
 Recovery Key to check the same payment. Avoid paying twice. If you lose
 the Session API Key, the Recovery Key still lets you collect the balance.
 
+## Check your balance or top up
+
+On the private Sessions page, open **Check balance or top up** and paste
+your Session API Key. You can see the credit type, mint, available balance
+and any credits reserved for a payment. Keep the Recovery Key private.
+
+To add credits, enter an amount and choose **Top up with OakGate**.
+Scan the QR code, check the amount and approve once. Spending pauses
+while the payment settles. If you leave, reopen the same session to
+check the payment before trying again.
+
+For example, adding 100 credits to a balance of 93 leaves 193 credits.
+Even if the balance reaches zero, you can replenish it and keep using the
+same key in Goose. **Closing the session is permanent.** Only the funder
+with the Recovery Key can close it and collect change.
+
+We tested top-ups separately with simulated credits.
+
 ## One allowance, two keys
 
-You would set aside 100,000 Inference Credits from your OakGate wallet.
-Before transferring them, you would save a **Recovery Key** somewhere
-private. Once Clear402 confirms the deposit, you could give your nephew
-the **Session API Key** and the provider address.
+Imagine funding a nephew’s coding project. You can give his assistant
+the Session API Key and keep the Recovery Key yourself. Your nephew
+doesn’t need your OpenRouter credentials or access to your wallet.
 
 | Who holds the key? | What can they do? |
 | --- | --- |
-| Your nephew’s coding assistant | Check the balance and buy answers until the allowance runs out or you close the session. |
-| You, with the Recovery Key | Check the balance, stop further spending and collect the remaining credits. |
+| Your nephew’s coding assistant | Check the balance, top up and buy answers until the allowance runs out or you close the session. |
+| You, with the Recovery Key | Check the balance, top up, stop further spending and collect the remaining credits. |
 
-The assistant could ask for code, save a file with permission and ask
-for help fixing a bug. It would keep using the same API key. Clear402
-would keep the change from each purchase ready for the next one.
-
-## Where does the change go?
-
-Suppose the game is finished after **63,000 credits** of work.
-
-| Session activity | Inference Credits |
-| --- | ---: |
-| You put in | 100,000 |
-| The assistant spends | 63,000 |
-| You collect in OakGate | **37,000** |
-
-In this example there are no mint fees. You close the session with
-your Recovery Key. **New spending stops immediately**, including any
-requests waiting in line. A purchase already underway can finish.
-Clear402 then returns the remaining 37,000 credits as a
-[Credit Key](milestone-025.md) you can accept in OakGate.
+Closing stops new purchases. A call already underway can still finish
+and spend credits before Clear402 returns the remaining balance.
 
 ## What if the connection drops?
 
@@ -72,8 +94,8 @@ to check the balance and settle the outstanding purchase without asking
 the model for another answer. Once the session is closed, you can request
 the same refund again.
 
-We tested this with OakGate’s scan handler and a simulated wallet and
-mint. A session started with 75 credits and spent five. OakGate accepted
+In a separate simulation, we tested duplicate redemption with
+OakGate’s scan handler. A session started with 75 credits and spent five. OakGate accepted
 the 70-credit refund in Bech32m format. When we retrieved it again as
 cashuB, OakGate recognized the same credits as already spent.
 
@@ -82,31 +104,18 @@ cashuB, OakGate recognized the same credits as already spent.
 Today, our modified version of Goose holds its own digital cash. After
 each purchase it saves a new Credit Key containing the change.
 
-With a funded session, **Clear402 would hold that digital cash for you**.
+With a funded session, **Clear402 holds that digital cash for you**.
 That makes the assistant simpler, but you depend on the operator to
 protect the funds and return them. Keep both keys private. Someone who
 copies the spending key could use up the allowance. Someone who copies
 the Recovery Key could take the change.
 
-## What happened when we tried it?
+## Why wait before retrying?
 
-Our [earlier Goose tests](milestone-026.md) used a custom payment
-integration. This time we selected the built-in OpenAI provider and
-gave it a Session API Key. We used a simulated model and wallet.
-
-Goose started with **75 credits**. It made a background request,
-received a tool call to read a sample greeting, then returned that
-greeting to get the final answer. The three calls cost five credits
-each. The funder could collect **60 credits** with the Recovery Key.
-
-One instruction can lead to several paid calls. Clear402 settles each
-one before sending the answer in the streaming format Goose expects.
-That means waiting for the complete answer before the first words
-appear. If delivery is interrupted, check the balance before trying
-again. Goose did not supply a retry identifier in this test, so
-repeating the prompt could pay for another answer.
-
-Live testing with OpenRouter and real credits is still ahead.
+Clear402 settles each call before sending the answer in the streaming
+format Goose expects. That means waiting for the complete answer before
+the first words appear. If the connection drops, check the balance first.
+Repeating the prompt can pay for another answer.
 
 [How Credit Keys work](milestone-025.md){ .md-button .md-button--primary }
-[Read the technical proposal](https://github.com/trbouma/clear402/blob/main/docs/029-ecash-backed-ephemeral-api-sessions.md){ .md-button }
+[Read the technical milestone](https://github.com/trbouma/clear402/blob/main/docs/029-ecash-backed-ephemeral-api-sessions.md){ .md-button }
