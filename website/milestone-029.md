@@ -12,8 +12,10 @@ assistant already has fields for a provider address and an API key.
 You want to pay for the project, keep your own account private and
 collect whatever he doesn’t spend.
 
-We’re proposing a temporary, prepaid session for that job. **This is a
-design proposal. You can’t create a session on Clear402 yet.**
+A temporary prepaid session could do that. **The first prototype is
+private.** Tests with simulated credits cover making a deposit, checking
+the balance and getting the credits back. Paying for AI answers with
+a Session API Key is still planned.
 
 ## One allowance, two keys
 

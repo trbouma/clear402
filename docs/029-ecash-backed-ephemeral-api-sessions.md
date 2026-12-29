@@ -1,6 +1,6 @@
 # 029 — Ecash-Backed Ephemeral API Sessions
 
-**Architecture proposal · No session endpoints or credentials are live.**
+**Phase 1 · Private funding prototype, disabled by default. Session inference is still proposed.**
 
 [Visitor overview](../website/milestone-029.md) · [Credit Keys](025-credit-keys-and-prepaid-intelligence.md) · [Funding Gateway](016-clear402-funding-gateway.md) · [Model discovery](026-automatic-model-and-rate-discovery.md) · [Self-hosted inference](027-self-hosted-prepaid-intelligence.md)
 
@@ -49,14 +49,49 @@ Anyone holding the Session API Key can consume the remaining allowance.
 Anyone holding the Recovery Key can close the session and collect the
 remainder. Neither credential grants local file or shell permissions.
 
-## Proposed interface
+## Phase 1 pilot
+
+Use an isolated test deployment with synthetic funds. Set `CLEAR402_SESSIONS=1`
+only with `CLEAR402_FUNDING_TOKENS=1`, durable encrypted gateway storage
+and a pinned Clear Brazil Inference Credit refresh route. Keep the routes
+private. The pilot has no public admission policy, automatic expiry or journal
+cleanup. Preserve the `.funding` database and the receiver encryption secret.
+Enabling the pilot against a real mint would swap real funds.
+
+1. Generate three independent 32-byte random values locally, each encoded
+   as 64 lowercase hex characters. Save the spending key (`sk-` plus the
+   first value), recovery key (`rk-` plus the second), creation ID (third)
+   and original token securely before sending anything.
+2. Send `POST /v1/session/create` with `Authorization: Bearer rk-…`,
+   `Idempotency-Key: <creation ID>` and an `application/json` body
+   `{"token":"<cashuB or Bech32m>","api_key_hash":"<digest>"}`.
+   The digest is lowercase SHA-256 hex of the spending key’s 64 ASCII
+   characters after `sk-`. The spending secret stays on the client.
+   The existing Inference Credit refresh maximum applies.
+3. Read `GET /v1/session/balance` with either bearer key. Both creation
+   and balance return `session_id`, `state`, `mint`, `unit`, `keyset_id`,
+   `available` and `reserved`. Pending deposits have zero available value.
+   An active session holds refreshed proofs. No spending is enabled yet.
+4. Send an empty `POST /v1/session/close` with the Recovery Key as bearer.
+   Save the returned `token` and `refund` amount. Request
+   `X-Clear-Token-Format: bech32m` for sharing or omit it for cashuB.
+   Repeating close returns the same proofs. Redeem them only once.
+
+If creation is interrupted, repeat the original request with all the same
+values promptly. Clear402 reuses its encrypted mint retry key, even after
+restart. There is no background retry. Pending deposits cannot close.
+After 24 hours from creation, unresolved deposits require operator review.
+Treat `review_required` as uncertain and never submit a second deposit
+as a substitute. Completed creation retries cannot reopen a closed session.
+
+## Target interface
 
 These paths describe a candidate contract. The management operations run
 outside the agent harness.
 
 | Request | Authority and result |
 | --- | --- |
-| `POST /v1/session/create` | Funder supplies one Credit Key and a stable creation request ID. Establish recovery authority before swapping the deposit. Return the session ID, spending credential and confirmed credit identity and value. |
+| `POST /v1/session/create` | Funder supplies one Credit Key and a stable creation request ID. Establish recovery authority before swapping the deposit. Register the client-generated spending key hash and return the session ID, confirmed credit identity and value. |
 | `GET /v1/session/balance` | Either session credential returns the state, unit, available value and any reserved value. Never return proofs here. |
 | `POST /v1/session/close` | Recovery Key freezes new spending, resolves outstanding operations and returns any remaining value as a Credit Key. |
 | `GET /v1/models` | With a Session API Key, list compatible active offers for the session. Preserve public discovery for existing clients. |

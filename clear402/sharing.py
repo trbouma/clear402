@@ -18,7 +18,7 @@ PAYMENTS = {
     "/v1/briefings",
     "/v1/collections",
 }
-FUNDING = {"/v1/funding/refresh", "/v1/funding/split", "/v1/funding/claim"}
+FUNDING = {"/v1/funding/refresh", "/v1/funding/split", "/v1/funding/claim", "/v1/session/close"}
 
 
 def standard(value):

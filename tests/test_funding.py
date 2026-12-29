@@ -192,7 +192,7 @@ async def case(tmp_path):
 
         s.path = path
 
-        def start(enabled=True, *, tokens=False, extra="", policies=(), refresh_max=""):
+        def start(enabled=True, *, tokens=False, extra="", policies=(), refresh_max="", sessions=False):
             routes = {f.CREDIT: "gemma3:1b"}
             routes.update({p: "gemma3:1b" for p in policies})
             return TestClient(
@@ -205,6 +205,7 @@ async def case(tmp_path):
                         cipher=receiver_cipher("test-only"),
                         funding_socket=path if enabled else "",
                         funding_tokens=tokens,
+                        sessions=sessions,
                         routes=routes,
                         funding_routes=extra,
                         inference_refresh_max=refresh_max,
