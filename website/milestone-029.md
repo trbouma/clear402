@@ -94,6 +94,11 @@ it returned just `qwen3:8b`. Checking the list cost nothing. We closed
 the session without asking the model a question and received **the full
 credit back** as a transferable Credit Key.
 
+The same model can have different prices. On Boumster, a 400-token
+answer costs **2 ImagineIF Credits** or **200 Inference Credits**.
+Input is free and each answer rounds up to whole credits. These prices
+apply to this offer and do not set an exchange rate between credits.
+
 You can switch between models on your list with the same key. To spend
 a different type of credit, open a separate session. Each balance stays
 in its original credit.

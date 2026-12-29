@@ -148,7 +148,7 @@ credits:
 #     session: true
 #     input_per_million: 0
 #     cached_input_per_million: 0
-#     output_per_million: 500000
+#     output_per_million: 5000
 #     prompt_overhead: 256
 #     output_limit: 4096
 #     max_tender: 1000

@@ -241,7 +241,10 @@ async def test_decline_ambiguous_or_unpinned_routes(multi, setup):
         start(setup, multi, [SECOND_ROW])
 
 
-async def test_secondary_boumster_key_only_sees_local_model(multi, setup, monkeypatch):
+@pytest.mark.parametrize("rate,ceiling,cost", [(500000, 2048, 3), (5000, 21, 1)])
+async def test_secondary_boumster_key_only_sees_local_model(
+    multi, setup, monkeypatch, rate, ceiling, cost
+):
     monkeypatch.setenv("CLEAR402_BOUMSTER_OLLAMA_URL", "http://localhost:11434")
     local = dict(pilot.discovery.LOCAL, output_limit=4096)
     row = dict(
@@ -249,15 +252,16 @@ async def test_secondary_boumster_key_only_sees_local_model(multi, setup, monkey
         source="other",
         route_id=metered.BOUMSTER_SECONDARY,
         session=True,
+        output_per_million=rate,
         max_tender=100,
     )
     multi.exchange_credit = OTHER
     gen = AsyncMock(return_value=dict(pilot.output(), model=pilot.LOCAL))
     monkeypatch.setattr(metered.Pilot, "generate", gen)
-    change = pilot.change(75, 3)
+    change = pilot.change(75, cost)
     change.mint = OTHER.mint
     change.unit, change.keyset = OTHER.unit, OTHER.keyset
-    change.change_token = mint.token(72, "change", credit=OTHER)
+    change.change_token = mint.token(75 - cost, "change", credit=OTHER)
     setup[1].accept_clear_payment_with_change.return_value = change
     async with start(setup, multi, [local, row]) as c:
         await create(c, OTHER)
@@ -265,9 +269,46 @@ async def test_secondary_boumster_key_only_sees_local_model(multi, setup, monkey
         (offer,) = model["clear402"]
         assert model["id"] == pilot.LOCAL
         assert offer["route_id"] == row["route_id"] and offer["unit"] == OTHER.unit
-        assert offer["output_per_million"] == 500000
+        assert offer["output_per_million"] == rate
+        assert offer["max_charge_limit"] == ceiling
         assert (await c.post(pilot.CHAT, headers=SPEND, json=pilot.TEXT)).status == 400
         gen.assert_not_awaited()
         r = await c.post(pilot.CHAT, headers=pilot.KEY, json=pilot.LOCAL_TEXT)
         assert r.status == 200, await r.text()
-        assert await pilot.balance(c) == (72, 0)
+        assert await pilot.balance(c) == (75 - cost, 0)
+
+
+@pytest.mark.parametrize("cap", [10, 50])
+async def test_secondary_rate_preserves_signed_quote(multi, setup, monkeypatch, cap):
+    monkeypatch.setenv("CLEAR402_BOUMSTER_OLLAMA_URL", "http://localhost:11434")
+    row = dict(
+        pilot.discovery.LOCAL,
+        source="other",
+        route_id=metered.BOUMSTER_SECONDARY,
+        output_limit=4096,
+        session=True,
+        max_tender=100,
+    )
+    path = pilot.CHAT + "?route=" + row["route_id"]
+    body = dict(pilot.LOCAL_TEXT, stream=False, max_charge=cap)
+    async with start(setup, multi, [row]) as c:
+        old = await (await c.post(path, json=body)).json()
+    headers = pilot.discovery.sheet.receipt(old)
+    headers["X-Cashu"] = mint.token(75, "original", credit=OTHER)
+    gen = AsyncMock(return_value=dict(pilot.output(), model=pilot.LOCAL))
+    monkeypatch.setattr(metered.Pilot, "generate", gen)
+    change = pilot.change(75, 3)
+    change.mint, change.unit, change.keyset = OTHER.mint, OTHER.unit, OTHER.keyset
+    change.change_token = mint.token(72, "change", credit=OTHER)
+    setup[1].accept_clear_payment_with_change.return_value = change
+    async with start(setup, multi, [dict(row, output_per_million=5000)]) as c:
+        assert (await c.post(path, json=dict(body, max_charge=22))).status == 400
+        assert (
+            await c.post(path, json=dict(body, max_charge=cap + 1), headers=headers)
+        ).status == 409
+        paid = await c.post(path, json=body, headers=headers)
+        assert paid.status == 200, await paid.text()
+        result = await paid.json()
+        assert result["payment"]["charged"] == 3
+        assert await (await c.post(path, json=body, headers=headers)).json() == result
+        gen.assert_awaited_once()

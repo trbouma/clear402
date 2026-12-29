@@ -387,7 +387,9 @@ def configure(
             if local_coding and (
                 row["input_per_million"] != 0
                 or cached_rate != 0
-                or row["output_per_million"] != 500_000
+                or type(row["output_per_million"]) is not int
+                or row["output_per_million"] > 500_000
+                or (not extra_session and row["output_per_million"] != 500_000)
                 or type(row["output_limit"]) is not int
                 or row["output_limit"] not in BOUMSTER_CODING_TIMEOUTS
                 or (not extra_session and row.get("max_tender") != MAX_INFERENCE_TENDER)
@@ -599,8 +601,8 @@ class Pilot:
             terms["coding"] = coding.capabilities(self.limit)
             if self.boumster:
                 terms["max_charge_limit"] = (
-                    self.limit // 2
-                )  # fixed half-credit output rate
+                    self.limit * self.output_rate + SCALE - 1
+                ) // SCALE
                 terms["coding"].update(
                     context_tokens=BOUMSTER_LARGE_CONTEXT,
                     thinking=False,
@@ -924,13 +926,16 @@ class Pilot:
             return error(409, "payment_already_bound")
         expiry = int(quote.split(".")[0])
         try:
-            terms = self.terms(
-                messages,
-                cap,
-                expiry,
-                passthrough=passthrough,
-                session_tokens=session_tokens,
-            )
+            options = {"passthrough": passthrough, "session_tokens": session_tokens}
+            if self.route == BOUMSTER_SECONDARY and self.output_rate != 500_000:
+                # Old caps can exceed the new ceiling. Reconstruct only the
+                # exact previous signed terms before applying the new limits.
+                prior = replace(self, output_rate=500_000)
+                terms = prior.terms(messages, cap, expiry, **options)
+                if not hmac.compare_digest(quote, self.quote(terms)):
+                    terms = self.terms(messages, cap, expiry, **options)
+            else:
+                terms = self.terms(messages, cap, expiry, **options)
             if (
                 self.route == BOUMSTER_CODING
                 and self.limit == 4096

@@ -632,10 +632,21 @@ A separate synthetic test rejected a request for an incompatible model
 before dispatch and settled a five-output-token Qwen3 answer for three
 credits, leaving 72 of 75.
 
-The ImagineIF offer charges 500,000 credits per million output tokens,
-rounded up to a whole credit per answer. Cached and uncached input are
-free. The 1,000-credit ImagineIF tender limit bounds the session even
-though the model can generate up to 4,096 output tokens.
+### Different rates for the same model
+
+At the time of the discovery test, both Qwen3 8B offers charged 500,000
+credits per million output tokens. The subsequent ImagineIF pricing
+experiment uses 5,000 per million. Both offers keep cached and uncached
+input free. Clear402 rounds the total up once per answer.
+
+| Credit | Output tokens per credit | Maximum charge for 4,096 output tokens |
+| --- | ---: | ---: |
+| Inference Credits | 2 | 2,048 |
+| ImagineIF Credits | 200 | 21 |
+
+The 1,000-credit ImagineIF tender limit stays in place. The per-answer
+ceiling follows the output rate and model limit. Unexpired signed quotes
+from the original rate retain their terms.
 
 ### How Clear402 enforces the credit identity
 
