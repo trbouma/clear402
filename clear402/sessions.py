@@ -55,12 +55,17 @@ class Sessions:
     def __init__(self, gateway):
         if not gateway.tokens:
             raise ValueError("Sessions require token refresh")
+        self.independent = [
+            b for b in gateway.backends.values() if b.dest.independent_session_name
+        ]
         try:
             self.backend = gateway.select(f.TERMS)
         except Failure:
-            raise ValueError(
-                "Sessions require Clear Brazil Inference Credits"
-            ) from None
+            if not self.independent:
+                raise ValueError(
+                    "Sessions require Clear Brazil Inference Credits"
+                ) from None
+            self.backend = self.independent[0]
         self.gateway = gateway
         self.inference = None
         self.page = None
@@ -113,6 +118,23 @@ class Sessions:
             ],
         )
 
+    def accepts(self, backend, *, online=False):
+        """Funding permission never adds a model or changes completion authorization."""
+        if backend.dest.independent_session_name:
+            return True
+        if not self.inference:
+            return False
+        lookup = self.inference.online if online else self.inference.group
+        return bool(lookup(backend.dest.terms))
+
+    def funding_limit(self, backend):
+        group = self.inference.group(backend.dest.terms) if self.inference else {}
+        return min(
+            backend.refresh_limit,
+            backend.quote_limit,
+            *(meter.tender_limit for meter in group.values()),
+        )
+
     def prepare(self, creation, recovery, spend, token):
         backend = self.gateway.for_token(token)
         amount, notes = f.inspect(token, backend.dest.credit)
@@ -135,17 +157,9 @@ class Sessions:
                 limit = backend.refresh_limit
                 if backend.dest.terms != f.TERMS:
                     require(
-                        self.inference and self.inference.online(backend.dest.terms),
-                        400,
-                        "unsupported_credit",
+                        self.accepts(backend, online=True), 400, "unsupported_credit"
                     )
-                    limit = min(
-                        limit,
-                        *(
-                            m.tender_limit
-                            for m in self.inference.group(backend.dest.terms).values()
-                        ),
-                    )
+                    limit = self.funding_limit(backend)
                 require(0 < amount <= limit)
                 require(len({creation, recovery, spend}) == 3)
                 require(

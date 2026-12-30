@@ -21,10 +21,15 @@ class SessionPage:
     def __init__(self, store):
         self.store = store
         self.backend = store.backend
-        if not self.backend.dest.receiver:
+        if store.independent and not store.accepts(self.backend):
+            self.backend = store.independent[0]
+        if (
+            not self.backend.dest.receiver
+            and not self.backend.dest.independent_session_name
+        ):
             raise ValueError("Session page requires Inference Credit QR funding")
         self.inference = store.inference
-        self.maximum = self.limit(self.backend)
+        self.maximum = self.store.funding_limit(self.backend)
         self.busy = set()
         with store.transaction() as db:
             db.execute("""CREATE TABLE IF NOT EXISTS session_topups (
@@ -34,16 +39,6 @@ class SessionPage:
             db.execute("""CREATE TABLE IF NOT EXISTS session_credit_deposits (
                 creation TEXT NOT NULL, request TEXT NOT NULL, binding TEXT NOT NULL,
                 PRIMARY KEY(creation, request))""")
-
-    def limit(self, backend):
-        return min(
-            backend.quote_limit,
-            backend.refresh_limit,
-            *(
-                meter.tender_limit
-                for meter in self.inference.group(backend.dest.terms).values()
-            ),
-        )
 
     def register(self, app):
         self.store.page = self
@@ -63,25 +58,27 @@ class SessionPage:
         ):
             dest = backend.dest
             group = self.inference.group(dest.terms)
-            if not group:
+            if not self.store.accepts(backend):
                 continue
             label = (
                 "Clear Brazil · Inference Credits"
                 if dest.terms == f.TERMS
-                else next(iter(group.values())).friendly_name
+                else dest.independent_session_name
+                or next(iter(group.values())).friendly_name
             )
             name = "Inference Credits" if dest.terms == f.TERMS else label
             marker = escape(dest.credit.keyset + ":" + dest.credit.unit)
             hidden = "" if backend is self.backend else " hidden"
+            online = self.inference.online(dest.terms)
             options.append(
                 f'<option value="{marker}" data-name="{escape(name)}" data-mint="{escape(dest.credit.mint)}" '
                 f'data-unit="{escape(dest.credit.unit)}" data-keyset="{escape(dest.credit.keyset)}" '
-                f'data-limit="{self.limit(backend)}" data-qr="{int(bool(dest.receiver))}">'
+                f'data-models="{len(online)}" data-limit="{self.store.funding_limit(backend)}" data-qr="{int(bool(dest.receiver))}">'
                 f"{escape(label)} · {escape(dest.credit.unit)}</option>"
             )
             prices = []
             start = len(fields)
-            for meter in self.inference.online(dest.terms):
+            for meter in online:
                 rates = meter.describe()
                 cached = rates.get(
                     "cached_input_per_million", rates["input_per_million"]
@@ -112,7 +109,15 @@ class SessionPage:
             wrapper = f'<div data-offers="{marker}"{hidden}>'
             rates_html.append(
                 wrapper
-                + ("".join(prices) or "No session models are online.")
+                + (
+                    "".join(prices)
+                    or (
+                        "No compatible models are available. You can fund this session, top it up "
+                        "and collect the balance with your Recovery Key. Inference is unavailable."
+                        if dest.independent_session_name
+                        else "No session models are online."
+                    )
+                )
                 + "</div>"
             )
             models_html.append(wrapper + "".join(fields[start:]) + "</div>")
@@ -147,7 +152,7 @@ class SessionPage:
             require(isinstance(terms, dict) and set(terms) == set(f.TERMS))
             backend = self.store.gateway.select(terms, qr=True)
             require(
-                terms == backend.dest.terms and self.inference.group(terms),
+                terms == backend.dest.terms and self.store.accepts(backend),
                 400,
                 "unsupported_credit",
             )
@@ -157,7 +162,9 @@ class SessionPage:
             require(credit_only or set(data) == {"amount", "api_key_hash"})
             amount = data["amount"]
             spend = secrets.token_hex(32) if credit_only else data["api_key_hash"]
-            require(type(amount) is int and 1 <= amount <= self.limit(backend))
+            require(
+                type(amount) is int and 1 <= amount <= self.store.funding_limit(backend)
+            )
             require(
                 isinstance(spend, str) and f.KEY.fullmatch(spend) and spend != recovery
             )
@@ -176,7 +183,7 @@ class SessionPage:
                 return job
             require(data, 404, "unknown_session")
             require(
-                credit_only or bool(self.inference.online(terms)),
+                credit_only or self.store.accepts(backend, online=True),
                 503,
                 "provider_unavailable",
             )
@@ -261,8 +268,8 @@ class SessionPage:
             raise Failure(400, "invalid_request") from None
         require(set(data) == {"token"})
         _, amount, backend = self.credit(data["token"])
-        require(self.inference.group(backend.dest.terms), 400, "unsupported_credit")
-        require(amount <= self.limit(backend), 400, "combined_limit")
+        require(self.store.accepts(backend), 400, "unsupported_credit")
+        require(amount <= self.store.funding_limit(backend), 400, "combined_limit")
         # Envelope only. Authenticity and unspent value require a mint exchange.
         return dict(backend.dest.terms, amount=amount)
 
@@ -308,7 +315,9 @@ class SessionPage:
                         )
                     require(
                         data["amount"]
-                        <= self.limit(self.store.gateway.select(job["credit"]))
+                        <= self.store.funding_limit(
+                            self.store.gateway.select(job["credit"])
+                        )
                     )
                     row = db.execute(
                         "SELECT amount,status FROM session_topups WHERE creation=? AND request=?",
@@ -341,9 +350,9 @@ class SessionPage:
         require("purchase" not in job, 409, "purchase_pending")
         require("topup" not in job, 409, "topup_pending")
         backend = self.store.gateway.select(job["credit"])
-        require(bool(self.inference.online(job["credit"])), 503, "provider_unavailable")
+        require(self.store.accepts(backend, online=True), 503, "provider_unavailable")
         require(
-            describe(job)["available"] + amount <= self.limit(backend),
+            describe(job)["available"] + amount <= self.store.funding_limit(backend),
             400,
             "combined_limit",
         )
@@ -539,7 +548,7 @@ class SessionPage:
                 body,
                 headers,
                 qr["claim_key"],
-                combined_limit=self.limit(backend),
+                combined_limit=self.store.funding_limit(backend),
             )
         finally:
             gateway.busy.remove(ref)

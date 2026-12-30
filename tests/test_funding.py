@@ -136,7 +136,7 @@ async def case(tmp_path):
                 await s.gate.wait()
         elif request.path == "/v1/info":
             obj = {
-                "mint_url": f.CREDIT.mint,
+                "mint_url": getattr(s, "exchange_credit", f.CREDIT).mint,
                 "clear_token_consolidate": {
                     "mode": s.mode,
                     "fee": 0,
@@ -170,6 +170,7 @@ async def case(tmp_path):
             else:
                 credit = getattr(s, "exchange_credit", f.CREDIT)
                 obj.update(
+                    mint=credit.mint,
                     unit=credit.unit,
                     keyset_id=credit.keyset,
                     token=token(obj["amount"], "fresh", credit=credit),

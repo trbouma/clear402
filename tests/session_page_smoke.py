@@ -257,3 +257,42 @@ const assert=require('node:assert/strict');
         )
         assert await asyncio.wait_for(proc.wait(), 20) == 0
         assert len(case.keys) == 1
+
+
+@pytest.mark.asyncio
+async def test_clearcare_without_models(setup, case):
+    import test_session_independent as care
+
+    script = BROWSER.split(" await p.fill('#amount'")[0] + r"""
+ await p.click('#pasteNew');
+ await p.fill('#incoming',process.argv[2]);
+ await p.click('#review');
+ await p.waitForSelector('#apply');
+ assert.match(await p.innerText('#preview'), /ClearCare.*No compatible models/);
+ await p.click('#apply');
+ const rk=await p.inputValue('#rk');
+ await p.check('#saved');
+ await p.click('#request');
+ await p.waitForSelector('#available');
+ assert.equal(await p.innerText('#available'),'75');
+ assert.match(await p.innerText('#detail'),/No compatible models/);
+ assert(await p.isHidden('#settings'));
+ await fit();
+ await p.reload();
+ await p.fill('#restoreKey',rk);
+ await p.click('#resume');
+ await p.click('#close');
+ await p.click('#approve');
+ await p.waitForSelector('#token');
+ assert((await p.inputValue('#token')).startsWith('cashub1'));
+ assert.match(await p.innerText('#total'),/^75 ClearCare/);
+ assert.deepEqual(errors,[]);
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});
+"""
+    async with care.start(setup, case) as client:
+        proc = await asyncio.create_subprocess_exec(
+            "node", "-e", script, str(client.make_url("/sessions")),
+            care.mint.token(75, "browser", credit=care.CARE),
+        )
+        assert await asyncio.wait_for(proc.wait(), 25) == 0

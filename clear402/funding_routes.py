@@ -16,6 +16,8 @@ class Destination:
     socket: str
     receiver: str = ""
     relay: str = ""
+    # Only a deliberately configured funding-only pin may omit an inference route.
+    independent_session_name: str = ""
 
     @property
     def terms(self):
@@ -70,13 +72,35 @@ def configured(setting):
         if not isinstance(credits, list) or not credits:
             raise ValueError("Missing funding credits")
         for item in credits:
-            if not isinstance(item, dict) or set(item) != {"unit", "keyset_id"}:
+            fields = {"unit", "keyset_id"}
+            if not isinstance(item, dict) or set(item) not in (
+                fields,
+                fields | {"session_funding"},
+            ):
                 raise ValueError("Expected funding unit and keyset_id")
+            name = ""
+            if "session_funding" in item:
+                option = item["session_funding"]
+                if (
+                    not isinstance(option, dict)
+                    or set(option) != {"name", "allow_without_models"}
+                    or option["allow_without_models"] is not True
+                ):
+                    raise ValueError("Expected explicit independent session funding")
+                name = option["name"]
+                if (
+                    not isinstance(name, str)
+                    or not 1 <= len(name) <= 80
+                    or name.strip() != name
+                    or not name.isprintable()
+                ):
+                    raise ValueError("Invalid session credit name")
             yield Destination(
                 Policy(group["mint"], item["unit"], item["keyset_id"]),
                 group["socket"],
                 group.get("receiver", ""),
                 group.get("relay", ""),
+                name,
             )
 
 
@@ -92,7 +116,10 @@ def destinations(setting, legacy, routes, tokens):
         path = Path(dest.socket).resolve()
         if path.exists() and not path.is_socket():
             raise ValueError("Funding requires a private socket")
-        if (p.mint, p.unit, p.keyset) not in allowed:
+        if dest.independent_session_name:
+            if not tokens:
+                raise ValueError("Independent session funding requires token refresh")
+        elif (p.mint, p.unit, p.keyset) not in allowed:
             raise ValueError("Funding credit missing from inference routes")
         if not dest.receiver and not tokens:
             raise ValueError("Token-only funding requires CLEAR402_FUNDING_TOKENS=1")

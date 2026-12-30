@@ -666,7 +666,53 @@ from the original rate retain their terms.
   Closing returns any remaining value in the original denomination.
   There is no conversion, automatic fallback or sats funding.
 
-### Enabling another Clear credit
+### Funding a session before a model accepts the credit
+
+**Funding permission and inference permission are separate.** The operator
+can accept custody of a specific Clear credit even when no model accepts
+it. This is optional for each mint, CMU and keyset. Existing entries keep
+their previous eligibility checks.
+
+For ClearCare, add the following object to the existing `credits` array for
+`https://clear.safebox.dev` in `CLEAR402_FUNDING_ROUTES`. Keep the original
+private socket, receiver, relay and other credits. Verify the keyset with
+the mint and back up the encrypted funding database and its key first.
+
+```json
+{
+  "unit": "cmu-000f9493cb4bc7f6",
+  "keyset_id": "0158adaf66b8f8e007cf4056ec66c02ef1acfba8676fb87c274bc545ed95367ba2",
+  "session_funding": {
+    "name": "ClearCare - for Healthcare",
+    "allow_without_models": true
+  }
+}
+```
+
+Enable token operations and sessions. The Sessions page, inspection and
+top-ups also need `CLEAR402_SESSION_INFERENCE=1` and `CLEAR402_SESSION_PAGE=1`.
+An independent pin allows these switches with zero session models. A receiver
+and relay are needed for QR payments. For token-only operation use a backend
+without a receiver. This pin also enables the configured Funding Gateway
+operations for the credit. Review their exposure before rollout.
+
+- Inspect `/info` under `funding_credits` for the pin's `session_funding`
+  metadata. An authenticated `GET /v1/models` is authoritative for inference.
+- Use the explicit credit identity for a QR request. A pasted Credit Key
+  identifies the asset itself. ClearCare starts with a 1,000-credit combined
+  balance limit. Existing tender limits still apply if a model is added.
+- With no eligible model, discovery returns `{"object":"list","data":[]}`.
+  A completion using another credit's model fails before reservation.
+  Balance checks, same-credit top-ups and Recovery Key closure remain available.
+- If a compatible session offer is enabled, refresh discovery using the same
+  key. Adding or removing offers does not convert value. Keep the funding pin
+  configured through pending payments and recovery.
+
+Synthetic tests funded 75 ClearCare credits, added 10, restarted and
+retrieved the same 85-credit refund twice. A separate simulated OakGate
+QR flow returned all 100 credits. These checks used local mint fixtures.
+
+### Enabling a model for another Clear credit
 
 Keep the existing Inference Credit configuration. Pin the additional
 mint and credit in `CLEAR402_FUNDING_ROUTES`, configure the source route

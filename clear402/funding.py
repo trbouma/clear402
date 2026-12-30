@@ -636,7 +636,7 @@ class Gateway:
         finally:
             self.active -= 1
 
-    def register(self, app):
+    def register(self, app, *, sessions=False):
         offers = []
         info = {"funding_credits": offers}
         if any(b.dest.receiver for b in self.backends.values()):
@@ -658,6 +658,11 @@ class Gateway:
                 offer.update(TOKEN_PATHS, recovery_seconds=RECOVERY_SECONDS, max_ys=128)
                 if backend.refresh_limit > MAX:
                     offer["max_refresh_amount"] = backend.refresh_limit
+            if sessions and dest.independent_session_name:
+                offer["session_funding"] = {
+                    "name": dest.independent_session_name,
+                    "allow_without_models": True,
+                }
             offers.append(offer)
             if (
                 dest.terms == TERMS

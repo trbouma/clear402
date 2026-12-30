@@ -455,6 +455,7 @@
       el("base").value = location.origin + "/v1";
       const picker = el("denomination");
       const creditName = () => picker.selectedOptions[0]?.dataset.name || "credits";
+      const hasModels = () => Number(picker.selectedOptions[0]?.dataset.models) > 0;
       function choose(data) {
         if (data) picker.value = data.keyset_id + ":" + data.unit;
         const item = picker.selectedOptions[0];
@@ -550,6 +551,7 @@
         show("review", false);
         show("apply");
         el("preview").textContent = number(info.amount) + " " + creditName() + " · " + info.unit + " · " + info.mint +
+          (hasModels() ? "" : ". No compatible models are available for this credit.") +
           ". Confirmation spends the entire Credit Key. The mint verifies the funds during redemption.";
         el("apply").textContent = adding ? "Confirm top-up of " + number(info.amount) : "Generate session keys";
       });
@@ -635,7 +637,7 @@
             unknown_session: "No session found. Check the Recovery Key.",
             invalid_credit: "Use a supported Clear Credit Key in Bech32m or cashuB format.",
             credit_mismatch: "This Credit Key does not match the session mint, credit unit and keyset. Choose a matching Credit Key.",
-            unsupported_credit: "This credit type has no configured session models.",
+            unsupported_credit: "This credit type is not enabled for session funding.",
             qr_unavailable: "Use a Credit Key for this credit type.",
             duplicate_credit: "These credits are already in this session.",
             existing_unavailable: "Proofs are spent or pending. Check the balance before trying again.",
@@ -697,7 +699,7 @@
         show("addFunds", active && !data.reserved && !data.topup_pending && room > 0);
         el("id").textContent = data.session_id;
         for (const key of ["available", "reserved"]) el(key).textContent = number(data[key]);
-        show("settings", active);
+        show("settings", active && hasModels());
         show("access", active);
         show("lost", owner && !el("sk").value);
         el("sk").parentElement.hidden = el("sk").labels[0].hidden = !el("sk").value;
@@ -718,6 +720,8 @@
             : data.available
               ? "Use your saved Session API Key with your assistant."
               : "Top up to continue using the same Session API Key.";
+        if (active && !data.reserved && !hasModels())
+          el("detail").textContent = "No compatible models are available. Keep your Recovery Key to collect your balance.";
         if (data.topup_pending) el("detail").textContent = "Top-up pending. Spending is paused.";
       }
       async function inspect() {

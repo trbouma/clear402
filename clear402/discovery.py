@@ -313,7 +313,8 @@ def render(template, info, offers, credits, preview, stub, status, unavailable):
         cells = []
         for row in credits:
             key = row["mint"], row["unit"], row["keyset_id"]
-            label = escape(names.get(key) or row["unit"])
+            independent = row.get("session_funding", {})
+            label = escape(independent.get("name") or names.get(key) or row["unit"])
             limit = row.get("max_quote_amount", row["max_amount"])
             actions = [
                 title
@@ -327,6 +328,8 @@ def render(template, info, offers, credits, preview, stub, status, unavailable):
                 )
                 if field in row
             ]
+            if independent.get("allow_without_models"):
+                actions.append("Session funding without a model")
             cells.append(
                 f"<li><div><b>{label}</b><small>{escape(row['unit'])}</small></div>"
                 f"<div>{escape(row['mint'])}</div><div>{' · '.join(actions)}</div></li>"

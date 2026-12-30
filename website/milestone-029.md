@@ -103,6 +103,21 @@ You can switch between models on your list with the same key. To spend
 a different type of credit, open a separate session. Each balance stays
 in its original credit.
 
+## Can I fund a key before a model is available?
+
+Yes, when the provider explicitly accepts that credit for funding.
+In a local test, we opened a session with **75 ClearCare credits** and
+added **10** more. The key showed **85 available** and an empty model list.
+Trying to use a model that accepted other credits left all 85 untouched.
+
+The Recovery Key let us close the session and collect the full 85 as a
+Credit Key. If you keep a session open and a compatible model becomes
+available later, refresh the model list with the same Session API Key.
+
+Check the Sessions page before funding. It tells you when there are no
+compatible models. The ClearCare example used simulated funds and does
+not promise a future service.
+
 ## Try it in Goose Desktop
 
 1. Open [Clear402 Sessions](https://compute.safebox.dev/sessions) and

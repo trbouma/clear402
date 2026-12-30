@@ -1027,7 +1027,7 @@ def create_app(
             funding_socket, database, cipher, routes,
             setting=funding_routes, tokens=funding_tokens, inference_refresh_max=inference_refresh_max,
         )
-        funding_info = gateway.register(app)
+        funding_info = gateway.register(app, sessions=sessions)
         if sessions:
             from .sessions import Sessions
             session_store = Sessions(gateway)

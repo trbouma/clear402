@@ -27,9 +27,12 @@ budgets. A client that already has a token can continue to pay directly.
 
 Keep `CLEAR402_FUNDING_SOCKET` for the original Inference Credit route.
 Set `CLEAR402_FUNDING_ROUTES` to a JSON array of **additional** approved
-credits. Leave both settings empty to disable funding. A configured route
-must match an existing Clear inference policy by mint URL, CMU and full
-keyset. Several models can share one credit. Rates remain in the rate sheet.
+credits. Leave both settings empty to disable funding. By default, a configured
+route must match an existing Clear inference policy by mint URL, CMU and full
+keyset. An explicit per-credit `session_funding` pin can also enable funding
+before a model accepts the credit. See the ClearCare configuration in
+[029](029-ecash-backed-ephemeral-api-sessions.md). Several models can share
+one credit. Rates remain in the rate sheet.
 
 This example adds the Clear Brazil credit alongside Inference Credits on
 the same private connection. It also enables token operations for ImagineIF
