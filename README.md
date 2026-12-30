@@ -7,7 +7,7 @@ receiving wallet. The Chat Completions API also supports opt-in
 
 [033 · The Economics of Inference Failure, Retries and Settlement Risk](docs/033-the-economics-of-inference-failure-retries-and-settlement-risk.md) — [Who pays when the answer never arrives?](website/milestone-033.md) Compare 17 Clear402 settlements with OpenRouter’s bill for three attempts to create one PDF.
 
-[032 · Prepaid Generative Media](docs/032-prepaid-generative-media.md) — [Could the credits that planned a barbecue also pay for its poster?](website/milestone-032.md) The proposed Taskwell Image Wizard shows how to quote, deliver and recover an image purchase.
+[032 · Prepaid Generative Media](docs/032-prepaid-generative-media.md) — [Could the credits that planned a barbecue also pay for its poster?](website/milestone-032.md) The proposed Taskwell Image Wizard shows how to quote, deliver and recover an image purchase. [Clear402 Images for Goose Desktop](extensions/goose-images/README.md) uses the same Session API Key for chat and GPT Image 2.
 
 [031 · Token Estimation and Context Management](docs/031-token-estimation-and-context-management.md) — [Why did a short request almost fill the model’s context window?](website/milestone-031.md) Follow the Retro Digital Clock request and see how providers could choose a counting method for each model.
 
