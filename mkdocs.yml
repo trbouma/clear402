@@ -47,6 +47,7 @@ nav:
       - HTTP API and retries: api.md
   - Policy briefs:
       - From one account to none: policy-briefs/accountless-inference.md
+  - "032 · Prepaid Generative Media": milestone-032.md
   - "031 · Token Estimation and Context Management": milestone-031.md
   - "030 · The Economics of Successful Task Completion": milestone-030.md
   - "029 · Ecash-Backed Ephemeral API Sessions": milestone-029.md

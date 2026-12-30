@@ -5,6 +5,8 @@ It accepts Lightning and Clear Mint Notes through a dedicated Safebox-Acorn
 receiving wallet. The Chat Completions API also supports opt-in
 [Cashu sat payments with change](website/api.md#cashu-sats-with-change). The gateway needs no mint secrets or treasury credentials.
 
+[032 · Prepaid Generative Media](docs/032-prepaid-generative-media.md) — [Could the credits that planned a barbecue also pay for its poster?](website/milestone-032.md) The proposed Taskwell Image Wizard shows how to quote, deliver and recover an image purchase.
+
 [031 · Token Estimation and Context Management](docs/031-token-estimation-and-context-management.md) — [Why did a short request almost fill the model’s context window?](website/milestone-031.md) Follow the Retro Digital Clock request and see how providers could choose a counting method for each model.
 
 [030 · The Economics of Successful Task Completion](docs/030-the-economics-of-successful-task-completion.md) — [Compare three Pomodoro timers](website/milestone-030.md). Goose Desktop used one prepaid balance across three models. All 19 calls settled, but only Qwen3 Coder delivered a working timer without repairs.

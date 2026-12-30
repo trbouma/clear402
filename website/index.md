@@ -24,6 +24,12 @@ title: Clear402
 See how a neocloud could pre-sell 10,000 credits to one manufacturer
 without provisioning API keys for 1,000 devices.
 
+## 032 · Prepaid Generative Media
+
+[Could the credits that planned a barbecue also pay for its poster?](milestone-032.md)
+See how the proposed Taskwell Image Wizard would price a picture, let you
+download it again and ask before charging for a new version.
+
 ## 031 · Token Estimation and Context Management
 
 [Why did a short request to build a clock look too large?](milestone-031.md)
