@@ -36,6 +36,7 @@ BOUMSTER_7B_OUTPUT = 2048
 BOUMSTER_LARGE_CONTEXT = 8192
 MISTRAL_CHAT_ROUTE = "metered-openrouter-mistral-small"
 CLAUDE_ROUTE = "metered-openrouter-claude-sonnet-4-6"
+CLAUDE_TIMEOUT_SECONDS = 600
 CLAUDE_MODEL = "openrouter://anthropic/claude-sonnet-4.6"
 QWEN_ROUTE = "metered-openrouter-qwen3-coder"
 QWEN_MODEL = "openrouter://qwen/qwen3-coder"
@@ -589,6 +590,7 @@ class Pilot:
     cached_input_rate: int | None = None
     monitor: Boumster | None = None
     call_ceiling: int = MAX_CALL_CHARGE
+    claude_timeout: int = CLAUDE_TIMEOUT_SECONDS
 
     @property
     def available(self):
@@ -638,6 +640,8 @@ class Pilot:
             terms["max_charge_limit"] = self.call_ceiling
         if self.structured:
             terms["coding"] = coding.capabilities(self.limit)
+            if self.route == CLAUDE_ROUTE:
+                terms["coding"]["timeout_seconds"] = self.claude_timeout
             if self.boumster:
                 terms["max_charge_limit"] = (
                     self.limit * self.output_rate + SCALE - 1
@@ -925,6 +929,9 @@ class Pilot:
             if self.route == CLAUDE_ROUTE:
                 # Keep extended thinking off. Never mutate the signed conversation.
                 messages = dict(messages, reasoning={"effort": "none"})
+                return await coding.generate(
+                    self.model, messages, limit, total_timeout=self.claude_timeout
+                )
             return await coding.generate(self.model, messages, limit)
         if hosted.provider_for(self.model) == "numes-btc":
             return await hosted.metered_btc(self.model, messages, limit)
@@ -969,17 +976,24 @@ class Pilot:
         expiry = int(quote.split(".")[0])
         try:
             options = {"passthrough": passthrough, "session_tokens": session_tokens}
-            if (
-                self.route == CLAUDE_ROUTE
-                and self.call_ceiling != MAX_CALL_CHARGE
-                and cap <= MAX_CALL_CHARGE
-            ):
-                # Honor live signed quotes from the original 10k profile.
-                terms = replace(self, call_ceiling=MAX_CALL_CHARGE).terms(
-                    messages, cap, expiry, **options
+            if self.route == CLAUDE_ROUTE:
+                # Timeout is part of the signed rate version. Reconstruct
+                # existing offers only for matching, unexpired signatures.
+                ceilings = [self.call_ceiling]
+                if self.call_ceiling != MAX_CALL_CHARGE and cap <= MAX_CALL_CHARGE:
+                    ceilings.append(MAX_CALL_CHARGE)
+                candidates = (
+                    replace(self, call_ceiling=ceiling, claude_timeout=timeout)
+                    for ceiling in ceilings
+                    if cap <= ceiling
+                    for timeout in (self.claude_timeout, coding.CODING_TIMEOUT_SECONDS)
                 )
-                if not hmac.compare_digest(quote, self.quote(terms)):
-                    terms = self.terms(messages, cap, expiry, **options)
+                for candidate in candidates:
+                    terms = candidate.terms(messages, cap, expiry, **options)
+                    if hmac.compare_digest(quote, self.quote(terms)):
+                        break
+                else:
+                    raise ValueError("Unrecognized Claude quote")
             elif self.route == BOUMSTER_SECONDARY and self.output_rate != 500_000:
                 # Old caps can exceed the new ceiling. Reconstruct only the
                 # exact previous signed terms before applying the new limits.

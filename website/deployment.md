@@ -315,6 +315,12 @@ tokens. Clear402 rounds the combined charge up once per call. For example,
 1,000 input tokens including 600 cached, plus 200 output tokens, cost
 438 credits. The cache discount depends on reported usage.
 
+Claude allows **600 seconds** for each OpenRouter inference. Set Nginx
+`proxy_read_timeout 690s` for the shared Session API Key inference location
+and the direct `metered-openrouter-claude-sonnet-4-6` route. The extra
+90 seconds allow for queueing and settlement. Clients with shorter timeouts
+may disconnect first. Other models keep their own inference timeouts.
+
 Claude defaults to **10,000 credits per call**. To allow larger document
 reviews, add `max_charge_limit: 25000` to the Claude row. The setting accepts
 whole credits from 1 to 100,000. It applies to new Claude quotes and session
@@ -811,7 +817,7 @@ Input and cached input are free. Each answer costs one credit per two output tok
 | 2,048 | 1,024 | 180 seconds |
 | 4,096 | 2,048 | 480 seconds |
 
-For the larger profile, set Nginx `proxy_read_timeout 570s` for Session API Key inference and direct requests to this route. Allow client time for queueing and settlement. The timeout and credit ceiling follow the profile in Clear402 code. Other providers retain their own limits. A smaller spending ceiling reduces the answer limit. For recovery, retain the same route and set `paused: true` to stop new purchases while preserving existing receipts.
+For the larger profile, use a 570-second Nginx read timeout for direct requests to this route. Keep the shared Session API Key timeout at 690 seconds when Claude is enabled. Allow client time for queueing and settlement. The timeout and credit ceiling follow the profile in Clear402 code. Other providers retain their own limits. A smaller spending ceiling reduces the answer limit. For recovery, retain the same route and set `paused: true` to stop new purchases while preserving existing receipts.
 
 ## Direct Google Gemini for Goose
 

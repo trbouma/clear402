@@ -71,6 +71,7 @@ async def test_discovery_and_standard_quote(setup, case):
         (offer,) = [row for row in rows if row["model"] == MODEL]
         assert offer["model"] == MODEL and offer["coding"]["tools"]
         assert offer["max_charge_limit"] == 10000
+        assert offer["coding"]["timeout_seconds"] == 600
         assert offer["max_tender"] == 100000
         for field in (
             "input_per_million",
@@ -95,6 +96,15 @@ async def test_discovery_and_standard_quote(setup, case):
 
 async def test_session_tools_and_change(setup, case, monkeypatch):
     seen = []
+    from clear402 import coding
+
+    original = coding.ClientTimeout
+
+    def check_timeout(**kwargs):
+        assert kwargs["total"] == 600
+        return original(**kwargs)
+
+    monkeypatch.setattr(coding, "ClientTimeout", check_timeout)
 
     async def upstream(request):
         assert request.headers["Authorization"] == "Bearer OPENROUTER"
@@ -278,3 +288,38 @@ async def test_document_budget(setup, case, monkeypatch, fallback, limit, succes
             assert r.status == 400 and "call_limit_exceeded" in await r.text()
             gen.assert_not_awaited()
             assert await session.balance(c) == (20000, 0)
+
+
+@pytest.mark.parametrize("old_limit", [10000, 30000])
+async def test_replay_pre_upgrade_quote(setup, case, monkeypatch, old_limit):
+    from dataclasses import replace
+
+    original = metered.Pilot.describe
+    payload = dict(BODY, model=MODEL, max_charge=old_limit)
+    async with start(setup, case, dict(PROFILE, max_charge_limit=30000)) as c:
+        with monkeypatch.context() as legacy:
+            legacy.setattr(
+                metered.Pilot,
+                "describe",
+                lambda self: original(
+                    replace(self, claude_timeout=180, call_ceiling=old_limit)
+                ),
+            )
+            response = await c.post(PATH, json=payload)
+            assert response.status == 402
+            old = await response.json()
+            assert old["terms"]["coding"]["timeout_seconds"] == 180
+        gen = AsyncMock(return_value=result())
+        monkeypatch.setattr(metered.Pilot, "generate", gen)
+        setup[1].accept_clear_payment_with_change.return_value = session.change(
+            30000, 18
+        )
+        headers = {
+            "Idempotency-Key": "b" * 64,
+            "X-Cashu": session.mint.token(30000, "old"),
+            metered.QUOTE: old["quote"],
+        }
+        for _ in range(2):
+            r = await c.post(PATH, json=payload, headers=headers)
+            assert r.status == 200, await r.text()
+        gen.assert_awaited_once()

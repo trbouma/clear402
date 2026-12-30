@@ -19,7 +19,7 @@ from .funding import Failure, digest, require
 from .sessions import SESSION_CREDIT, describe, identity, policy
 
 # Per spending key, across all models. Leave time for inference and
-# settlement within the public proxy's 240-second response window.
+# settlement within the shared proxy's 690-second response window.
 MAX_WAITERS = 4
 QUEUE_WAIT_SECONDS = 45
 
