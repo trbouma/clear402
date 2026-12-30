@@ -83,6 +83,7 @@ class SessionPage:
             options.append(
                 f'<option value="{marker}" data-name="{escape(name)}" data-mint="{escape(dest.credit.mint)}" '
                 f'data-unit="{escape(dest.credit.unit)}" data-keyset="{escape(dest.credit.keyset)}" '
+                f'data-capacity="{self.store.balance_limit(backend)}" '
                 f'data-models="{len(online)}" data-limit="{self.store.funding_limit(backend)}" data-qr="{int(bool(dest.receiver))}">'
                 f"{escape(label)} · {escape(dest.credit.unit)}</option>"
             )
@@ -369,7 +370,7 @@ class SessionPage:
         backend = self.store.gateway.catalogue.backend(job["credit"])
         require(self.store.accepts(backend, online=True), 503, "provider_unavailable")
         require(
-            describe(job)["available"] + amount <= self.store.funding_limit(backend),
+            describe(job)["available"] + amount <= self.store.balance_limit(backend),
             400,
             "combined_limit",
         )
@@ -443,7 +444,10 @@ class SessionPage:
         )
         try:
             result = await backend.exchange(
-                "refresh", {"token": pending["deposit_token"]}, pending["mint_retry"]
+                "refresh",
+                {"token": pending["deposit_token"]},
+                pending["mint_retry"],
+                session_total=describe(job)["reserved"] + pending["amount"],
             )
         except Failure as exc:
             if exc.status != 400 or exc.code != "mint_rejected":
@@ -565,7 +569,7 @@ class SessionPage:
                 body,
                 headers,
                 qr["claim_key"],
-                combined_limit=self.store.funding_limit(backend),
+                combined_limit=self.store.balance_limit(backend),
             )
         finally:
             gateway.busy.remove(ref)

@@ -142,6 +142,9 @@ class Sessions:
             *(meter.tender_limit for meter in group.values()),
         )
 
+    def balance_limit(self, backend):
+        return f.session_capacity(backend.dest.terms, self.funding_limit(backend))
+
     def prepare(self, creation, recovery, spend, token):
         backend = self.gateway.for_token(token, session=True)
         amount, notes = f.inspect(token, backend.dest.credit)

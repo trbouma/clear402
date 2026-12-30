@@ -186,7 +186,9 @@ async def test_invalid_usage_and_provider_outage_release_balance(
 ):
     invalid = result()
     invalid["usage"]["prompt_tokens_details"]["cached_tokens"] = 51
-    gen = AsyncMock(side_effect=[invalid, hosted.ProviderRateLimited()])
+    oversized = result()
+    oversized["usage"].update(prompt_tokens=80000, total_tokens=80005)
+    gen = AsyncMock(side_effect=[invalid, oversized, hosted.ProviderRateLimited()])
     monkeypatch.setattr(metered.Pilot, "generate", gen)
     body = dict(session.TEXT, model=MODEL)
     async with start(setup, case) as c:
@@ -203,7 +205,11 @@ async def test_invalid_usage_and_provider_outage_release_balance(
             )
         assert await session.balance(c) == (20000, 0)
         gen.assert_not_awaited()
-        for expected in ("coding_invalid_response", "provider_unavailable"):
+        for expected in (
+            "coding_invalid_response",
+            "coding_invalid_response",
+            "provider_unavailable",
+        ):
             response = await c.post(session.CHAT, json=body, headers=SPEND)
             assert response.status == 502
             assert (await response.json())["error"]["code"] == expected
@@ -224,3 +230,51 @@ async def test_invalid_usage_and_provider_outage_release_balance(
 async def test_reject_invalid_profile(setup, case, overrides):
     with pytest.raises(ValueError):
         start(setup, case, dict(PROFILE, **overrides))
+
+
+@pytest.mark.parametrize("limit", [0, True, 100001, "25000"])
+async def test_invalid_call_ceiling(setup, case, limit):
+    with pytest.raises(ValueError):
+        async with start(setup, case, dict(PROFILE, max_charge_limit=limit)):
+            pytest.fail("Accepted invalid Claude ceiling")
+
+
+async def test_configured_ceiling(setup, case):
+    async with start(setup, case, dict(PROFILE, max_charge_limit=25000)) as c:
+        payload = dict(BODY, model=MODEL, max_charge=25000, max_tokens=16384)
+        r = await c.post(PATH, json=payload)
+        assert r.status == 402, await r.text()
+        assert (await r.json())["terms"]["max_charge_limit"] == 25000
+        assert (await c.post(PATH, json=dict(payload, max_charge=25001))).status == 400
+
+
+@pytest.mark.parametrize(
+    "fallback,limit,success",
+    [(False, 10000, True), (True, 10000, False), (True, 25000, True)],
+)
+async def test_document_budget(setup, case, monkeypatch, fallback, limit, success):
+    from clear402 import qwen3
+
+    if fallback:
+
+        def unavailable():
+            raise RuntimeError
+
+        monkeypatch.setattr(qwen3, "tokenizer", unavailable)
+    gen = AsyncMock(return_value=result())
+    monkeypatch.setattr(metered.Pilot, "generate", gen)
+    setup[1].accept_clear_payment_with_change.return_value = session.change(20000, 18)
+    async with start(setup, case, dict(PROFILE, max_charge_limit=limit)) as c:
+        await fund(c, case)
+        data = {
+            "model": MODEL,
+            "messages": [{"role": "user", "content": "Report from the pilot. " * 1800}],
+        }
+        r = await c.post(session.CHAT, json=data, headers=SPEND)
+        if success:
+            assert r.status == 200, await r.text()
+            assert await session.balance(c) == (19982, 0)
+        else:
+            assert r.status == 400 and "call_limit_exceeded" in await r.text()
+            gen.assert_not_awaited()
+            assert await session.balance(c) == (20000, 0)

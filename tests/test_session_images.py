@@ -33,6 +33,7 @@ def start(setup, case, price="5", rate=""):
         funding_tokens=True,
         sessions=True,
         session_inference=True,
+        session_page=getattr(case, "session_page", False),
         image_price=price,
         image_output_per_million=rate,
         inference_refresh_max="100000",
@@ -435,3 +436,28 @@ async def test_output_pricing():
     ):
         with pytest.raises(images.InvalidUsage):
             images.charge(terms, bad)
+
+
+async def test_large_balance_image_replay(setup, case, monkeypatch):
+    import test_session_page as page
+
+    case.session_page = True
+    gen = AsyncMock(return_value=png())
+    monkeypatch.setattr(images, "generate", gen)
+    setup[1].accept_clear_payment_with_change.return_value = chat.change(100075)
+    async with start(setup, case) as c:
+        await page.direct(c, case)
+        del case.inputs
+        case.refresh_amount = 100075
+        case.bad = {"token": chat.mint.token(100075, "replacement")}
+        await page.add(
+            c,
+            {"amount": 100000, "token": chat.mint.token(100000, "incoming")},
+            page.ORDER,
+        )
+        body = await order(c)
+        for _ in range(2):
+            r = await c.post(POST, json=body, headers=KEY)
+            assert r.status == 200, await r.text()
+        assert await chat.balance(c) == (100070, 0)
+    gen.assert_awaited_once()

@@ -311,7 +311,12 @@ class Images:
                         amount = describe(job)["available"]
                         require(amount >= self.ceiling, 402, "insufficient_credits")
                         require(
-                            amount <= self.offer.limit, 409, "tender_limit_exceeded"
+                            amount
+                            <= funding.session_capacity(
+                                job["credit"], self.offer.limit
+                            ),
+                            409,
+                            "tender_limit_exceeded",
                         )
                         job["purchase"] = {
                             "kind": "image",
@@ -397,7 +402,10 @@ class Images:
         usage = None
         verified(
             job["credit"] == funding.TERMS
-            and 0 < price <= amount <= terms["max_tender"]
+            and 0
+            < price
+            <= amount
+            <= funding.session_capacity(job["credit"], terms["max_tender"])
         )
         policy = replace(funding.CREDIT, price=price)
         proofs = policy.token_proofs(job["token"])
@@ -503,7 +511,7 @@ class Images:
             (op, digest(job["token"])),
         ).fetchone()
         if amount > policy.price:
-            offer = replace(self.offer, limit=p["terms"]["max_tender"])
+            offer = replace(self.offer, limit=max(amount, p["terms"]["max_tender"]))
             response = await offer.confirm(
                 db,
                 self.engine.wallet,

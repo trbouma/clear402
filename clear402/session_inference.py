@@ -3,11 +3,13 @@
 import asyncio
 import fcntl
 import json
+import logging
 import re
 import secrets
 import sqlite3
 import time
 from contextlib import closing, contextmanager
+from dataclasses import replace
 
 from aiohttp import web
 
@@ -23,6 +25,25 @@ QUEUE_WAIT_SECONDS = 45
 
 
 CLIENT_EFFORTS = ("off", "none", "minimal", "low", "medium", "high", "xhigh", "max")
+
+
+def claude_estimate(data):
+    """Size the entire canonical request locally, including tools and results.
+
+    The bundled BPE is a proxy, not Anthropic's tokenizer. Pad its count by
+    50%, reserve at least half the UTF-8 bytes and never exceed legacy sizing.
+    Settlement independently checks reported usage against the signed bounds.
+    """
+    raw = coding.canonical(data, max_chars=coding.EXTENDED_CHARS)
+    size = len(raw.encode())
+    try:
+        count = len(qwen3.tokenizer().encode(raw, add_special_tokens=False).ids)
+        return min(size, max((size + 1) // 2, (3 * count + 1) // 2))
+    except Exception:  # noqa: BLE001 - no prompt or tokenizer errors in logs
+        logging.getLogger(__name__).warning(
+            "Claude sizing unavailable, using byte limit"
+        )
+        return None
 
 
 class SessionRequestError(ValueError):
@@ -224,7 +245,7 @@ class SessionInference:
     @staticmethod
     def call_limit(meter):
         return min(
-            metered.MAX_CALL_CHARGE,
+            meter.call_ceiling,
             meter.describe().get("max_charge_limit", meter.tender_limit),
         )
 
@@ -264,13 +285,26 @@ class SessionInference:
         require(saved["binding"] == binding, 409, "request_already_bound")
         return saved["answer"]
 
+    @staticmethod
+    def session_meter(meter, credit, amount):
+        # Only internal reservations can tender the entire consolidated balance.
+        # Never raise the public offer or the buyer's per-call ceiling.
+        require(
+            amount <= funding.session_capacity(credit, meter.tender_limit),
+            409,
+            "tender_limit_exceeded",
+        )
+        if amount > meter.tender_limit:
+            return replace(meter, tender_limit=amount)
+        return meter
+
     def reserve(self, job, data, key, binding, session_tokens=None):
         meter = self.group(job["credit"]).get(data["model"])
         require(meter is not None, 400, "invalid_messages")
         require(meter.available, 503, "provider_unavailable")
         require(job["token"], 402, "insufficient_credits")
         available = describe(job)["available"]
-        require(available <= meter.tender_limit, 409, "tender_limit_exceeded")
+        meter = self.session_meter(meter, job["credit"], available)
         cap = min(available, self.call_limit(meter))
         if meter.boumster:
             # Bind retries to the original request but sign the exact bounded
@@ -296,6 +330,12 @@ class SessionInference:
             terms = meter.terms(
                 data, cap, int(time.time()) + 300, session_tokens=session_tokens
             )
+        except metered.BudgetExceeded:
+            if meter.route == metered.CLAUDE_ROUTE and available >= self.call_limit(
+                meter
+            ):
+                raise Failure(400, "call_limit_exceeded") from None
+            raise Failure(402, "insufficient_credits") from None
         except ValueError:
             raise Failure(402, "insufficient_credits") from None
         retry = secrets.token_hex(32)
@@ -358,6 +398,7 @@ class SessionInference:
         token = job["token"]
         proofs = meter.tender(token)
         amount = sum(p.amount for p in proofs)
+        meter = self.session_meter(meter, job["credit"], amount)
         purchase = metered.Purchase(
             saved["retry"], saved["operation"], token, proofs, amount, saved["quote"]
         )
@@ -476,6 +517,8 @@ class SessionInference:
         session_tokens = None
         if data["model"] == metered.BOUMSTER_MODELS[metered.BOUMSTER_CODING]:
             session_tokens = await asyncio.to_thread(qwen3.estimate, data)
+        elif data["model"] == metered.CLAUDE_MODEL:
+            session_tokens = await asyncio.to_thread(claude_estimate, data)
         with self.exclusive("spend", spend) as creation:
             with self.store.transaction() as db:
                 job = self.store.load(db, "creation", creation)
@@ -544,6 +587,12 @@ class SessionInference:
                 return result
             return deliver(result, stream, usage)
         except Failure as exc:
+            if exc.code == "call_limit_exceeded":
+                return error(
+                    exc.status,
+                    "Estimated input exceeds Claude’s per-call budget. Shorten the conversation or send a smaller document. No charge.",
+                    exc.code,
+                )
             return error(exc.status, exc.code.replace("_", " "), exc.code)
         except Exception:  # noqa: BLE001 - keep uncertain payments reserved
             return error(

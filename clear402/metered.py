@@ -94,6 +94,10 @@ def error(status, code, details=None, *, provider_failure=None):
     return completions.error(status, message, code, **headers)
 
 
+class BudgetExceeded(ValueError):
+    """The estimated input leaves no budget for even one output token."""
+
+
 def measure(body, terms, payload=None):
     """Only a complete answer with internally consistent provider counts is billable."""
     choices = body["choices"]
@@ -293,6 +297,15 @@ def configure(
         )
         google = isinstance(row, dict) and row.get("model") == gemini.MODEL
         claude = isinstance(row, dict) and row.get("model") == CLAUDE_MODEL
+        call_ceiling = MAX_CALL_CHARGE
+        if claude:
+            row = row.copy()
+            call_ceiling = row.pop("max_charge_limit", MAX_CALL_CHARGE)
+            if (
+                type(call_ceiling) is not int
+                or not 1 <= call_ceiling <= MAX_INFERENCE_TENDER
+            ):
+                raise ValueError("Claude max_charge_limit must be between 1 and 100000")
         hosted_profile = qwen or mistral_chat or google or claude
         if hosted_profile:
             row = row.copy()
@@ -518,6 +531,7 @@ def configure(
             qwen=qwen,
             extra_session=extra_session,
             extended=qwen or google or claude,
+            call_ceiling=call_ceiling,
             allow_passthrough=passthrough if qwen else False,
             database=database,
             key=secret.encode(),
@@ -574,6 +588,7 @@ class Pilot:
     mistral_chat: bool = False
     cached_input_rate: int | None = None
     monitor: Boumster | None = None
+    call_ceiling: int = MAX_CALL_CHARGE
 
     @property
     def available(self):
@@ -620,7 +635,7 @@ class Pilot:
         if (
             self.dedicated_coding or self.mistral_chat or self.boumster
         ) and self.tender_limit > MAX_CALL_CHARGE:
-            terms["max_charge_limit"] = MAX_CALL_CHARGE
+            terms["max_charge_limit"] = self.call_ceiling
         if self.structured:
             terms["coding"] = coding.capabilities(self.limit)
             if self.boumster:
@@ -678,7 +693,7 @@ class Pilot:
         # Only the session adapter supplies a locally counted prompt.
         if session_tokens is not None:
             if (
-                not self.boumster
+                not (self.boumster or self.route == CLAUDE_ROUTE)
                 or not structured
                 or type(session_tokens) is not int
                 or session_tokens <= 0
@@ -717,7 +732,7 @@ class Pilot:
                 raise ValueError("Boumster context full")
         available = (cap * SCALE - self.input_rate * bound) // self.output_rate
         if available < 1:
-            raise ValueError
+            raise BudgetExceeded
         return dict(terms, input_bound=bound, max_tokens=min(available, limit))
 
     def quote(self, terms):
@@ -954,7 +969,18 @@ class Pilot:
         expiry = int(quote.split(".")[0])
         try:
             options = {"passthrough": passthrough, "session_tokens": session_tokens}
-            if self.route == BOUMSTER_SECONDARY and self.output_rate != 500_000:
+            if (
+                self.route == CLAUDE_ROUTE
+                and self.call_ceiling != MAX_CALL_CHARGE
+                and cap <= MAX_CALL_CHARGE
+            ):
+                # Honor live signed quotes from the original 10k profile.
+                terms = replace(self, call_ceiling=MAX_CALL_CHARGE).terms(
+                    messages, cap, expiry, **options
+                )
+                if not hmac.compare_digest(quote, self.quote(terms)):
+                    terms = self.terms(messages, cap, expiry, **options)
+            elif self.route == BOUMSTER_SECONDARY and self.output_rate != 500_000:
                 # Old caps can exceed the new ceiling. Reconstruct only the
                 # exact previous signed terms before applying the new limits.
                 prior = replace(self, output_rate=500_000)

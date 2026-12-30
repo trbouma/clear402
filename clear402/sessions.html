@@ -706,9 +706,11 @@
         choose(data);
         picker.disabled = true;
         el("credit").textContent = data.unit + " · " + data.mint;
-        const room = Number(el("amount").max) - data.available;
+        const perDeposit = Number(el("amount").max);
+        const capacity = Number(picker.selectedOptions[0]?.dataset.capacity || perDeposit);
+        const room = Math.max(0, Math.min(perDeposit, capacity - data.available));
         el("extra").max = room;
-        el("room").textContent = "Up to " + number(room) + " credits";
+        el("room").textContent = "Up to " + number(room) + " credits per top-up";
         show("addFunds", active && !data.reserved && !data.topup_pending && room > 0);
         el("id").textContent = data.session_id;
         for (const key of ["available", "reserved"]) el(key).textContent = number(data[key]);

@@ -156,8 +156,8 @@ credits:
 # Optional Claude Sonnet 4.6 for Inference Credits. Append to the metered list.
 # Requires CLEAR402_OPENROUTER_API_KEY and change on inference-mistral.
 # With Session API Key inference enabled this adds Claude to compatible keys.
-# Standard metering only. The 10,000-credit call ceiling and conservative
-# input estimate reduce the 16,384-token upper limit before dispatch.
+# Standard metering only. The default call ceiling is 10,000 credits.
+# Optionally set max_charge_limit to an integer from 1 to 100,000.
 #   - source: inference-mistral
 #     route_id: metered-openrouter-claude-sonnet-4-6
 #     model: openrouter://anthropic/claude-sonnet-4.6
@@ -167,4 +167,5 @@ credits:
 #     output_per_million: 1500000
 #     prompt_overhead: 256
 #     output_limit: 16384
+#     max_charge_limit: 10000
 #     max_tender: 100000

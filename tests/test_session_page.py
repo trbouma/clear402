@@ -403,3 +403,49 @@ async def test_pasted_topup_rejection_keeps_balance(setup, case, monkeypatch):
         assert result["status"] == "REJECTED" and result["available"] == 75
         assert await pilot.balance(c) == (75, 0)
         assert await add(c, body, ORDER) == result
+
+
+@pytest.mark.parametrize("paste", [False, True])
+async def test_full_topup_over_existing_balance(setup, case, monkeypatch, paste):
+    async with start(setup, case) as c:
+        await direct(c, case)
+        assert (
+            await c.post(TOPUP, json={"amount": 100001}, headers=ORDER)
+        ).status == 400
+        order = {"amount": 100000}
+        case.incoming = pilot.mint.token(100000, "incoming")
+        if paste:
+            del case.inputs
+            case.refresh_amount = 100075
+            case.bad = {"token": pilot.mint.token(100075, "replacement")}
+            order["token"] = case.incoming
+        else:
+            case.amount = 100000
+            case.request = pilot.mint.qr(amount=100000)
+            case.merge_inputs[0] = case.incoming
+            case.combined = 100075
+            case.replacement = pilot.mint.token(100075, "consolidated")
+            assert (await add(c, order, ORDER))["status"] == "UNPAID"
+            case.status = "PAID"
+            await add(c)
+        assert (await add(c, order, ORDER))["available"] == 100075
+    async with start(setup, case) as c:
+        assert (await add(c, order, ORDER))["available"] == 100075
+        # A separate top-up can also use the full allowance after a restart.
+        if hasattr(case, "inputs"):
+            del case.inputs
+        case.refresh_amount = 200075
+        case.bad = {"token": pilot.mint.token(200075, "second")}
+        second = {"amount": 100000, "token": pilot.mint.token(100000, "more")}
+        headers = {**ORDER, "Idempotency-Key": "e" * 64}
+        assert (await add(c, second, headers))["available"] == 200075
+        monkeypatch.setattr(
+            pilot.metered.Pilot,
+            "generate",
+            pilot.AsyncMock(return_value=pilot.output()),
+        )
+        setup[1].accept_clear_payment_with_change.return_value = pilot.change(200075)
+        r = await c.post(pilot.CHAT, json=pilot.TEXT, headers=SPEND)
+        assert r.status == 200, await r.text()
+        assert await pilot.balance(c) == (200070, 0)
+        assert (await (await c.post(CLOSE, headers=OWNER)).json())["refund"] == 200070

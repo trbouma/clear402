@@ -315,12 +315,24 @@ tokens. Clear402 rounds the combined charge up once per call. For example,
 1,000 input tokens including 600 cached, plus 200 output tokens, cost
 438 credits. The cache discount depends on reported usage.
 
-The 100,000-credit tender limit is separate from the 10,000-credit spending
-ceiling per call. Standard metering budgets for the full input estimate at
-the uncached rate before allocating output. Even with a full balance the
-answer will be shorter than 6,667 tokens at these rates, despite the
-16,384-token model setting. Long histories can leave no room for an answer.
-Start a fresh chat or reduce tool definitions if that happens.
+Claude defaults to **10,000 credits per call**. To allow larger document
+reviews, add `max_charge_limit: 25000` to the Claude row. The setting accepts
+whole credits from 1 to 100,000. It applies to new Claude quotes and session
+calls. Other models keep their own ceilings. The available session balance
+and any lower client spending limit still apply.
+
+For Claude sessions, Clear402 counts the full request locally, including tools
+and their results. The bundled Qwen tokenizer provides an approximation.
+Clear402 adds 50% to that count, uses at least half the UTF-8 byte count
+and caps the estimate at one token per byte. It then adds the configured
+prompt overhead. If the tokenizer fails, or a client requests a direct Credit
+Key quote, Clear402 uses the original byte estimate plus overhead.
+
+Clear402 budgets input at the uncached rate and allows up to 16,384 output
+tokens within the remaining budget. Settlement uses validated provider usage.
+If input alone leaves no room for an answer at the configured ceiling,
+a fully funded session receives `call_limit_exceeded` before any charge.
+Shorten the document or conversation, or review the Claude ceiling.
 
 Set `paused: true` on the row to stop new calls while keeping recovery
 available. Preserve the source, change secret and receipt database.
@@ -842,3 +854,17 @@ the database and existing change secret across restarts. The client must
 return the original tool-call IDs and arguments. Start a new conversation
 when switching providers with tool history. Keep the route configured
 with `paused: true` to stop new calls while allowing recovery.
+
+## OakGate top-ups and session balances
+
+With Inference Credit refresh and all compatible session offers configured
+for 100,000 credits, each OakGate QR payment or pasted Credit Key can add up
+to **100,000 Inference Credits**. A session with 75 credits can receive a
+full top-up and hold 100,075. Repeated deposits have no separate business
+limit on the balance. Clear consolidates the balance into one token, so
+the mint's technical maximum of 2,147,483,647 credits still applies.
+The page checks available room before requesting payment.
+
+The session reserves the full token during settlement. Each model's spending
+ceiling still applies to the charge. Public Credit Key tender limits, smaller
+configured funding limits and other credit identities keep their existing limits.

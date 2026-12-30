@@ -55,6 +55,7 @@ const assert=require('node:assert/strict');
  assert(await p.isHidden('#close') && await p.isHidden('#recover') && await p.isHidden('#refund'));
  assert((await p.innerText('#credit')).includes('cmu-008057f10479383f'));
  await fit();
+ assert.equal(await p.getAttribute('#extra','max'),'100000');
  console.log('inspected');
  await p.fill('#extra','100');
  await p.click('#topup');

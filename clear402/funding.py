@@ -64,6 +64,14 @@ def verified(ok):
     require(ok, 502, "invalid_mint_response")
 
 
+def session_capacity(credit, limit):
+    # Clear's split and consolidation protocols use a signed 31-bit amount.
+    # Only a full-size Inference Credit session can exceed a single deposit.
+    if credit == TERMS and limit == INFERENCE_QUOTE_MAX:
+        return 2**31 - 1
+    return limit
+
+
 async def read(stream, limit):
     body = bytearray()
     async for chunk in stream.iter_chunked(4096):
@@ -371,12 +379,17 @@ class Backend:
     def refresh_limit(self):
         return self.gateway.inference_refresh_max if self.dest.terms == TERMS else MAX
 
-    async def exchange(self, operation, data, retry):
+    async def exchange(self, operation, data, retry, *, session_total=None):
         split = operation == "split"
         require(set(data) == ({"token", "amount"} if split else {"token"}))
         require(isinstance(data["token"], str))
         total, seen = inspect(data["token"], self.dest.credit)
-        require(1 <= total <= (MAX if split else self.refresh_limit))
+        limit = MAX if split else self.refresh_limit
+        if session_total is not None:
+            # Only the internal top-up journal supplies a verified combined value.
+            require(operation == "refresh" and total == session_total)
+            limit = session_capacity(self.dest.terms, limit)
+        require(1 <= total <= limit)
         if split:
             require(type(data["amount"]) is int and 0 < data["amount"] < total)
 
