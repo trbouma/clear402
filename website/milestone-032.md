@@ -1,9 +1,46 @@
 ---
 title: Prepaid Generative Media
-description: Follow a Taskwell Image Wizard example from a neighbourhood barbecue poster brief to a download, a revision and the remaining prepaid balance.
+description: See how Claude Sonnet 4.6 called GPT Image 2 from Goose Desktop using one Clear402 Session API Key and one prepaid balance.
 ---
 
 # 032 — Prepaid Generative Media
+
+**One prepaid balance paid for the conversation and the illustration.**
+
+In a live test, we asked Claude Sonnet 4.6 in Goose Desktop for a vintage
+travel poster of a snowy Canadian village at dusk. A moment later, the
+illustration opened in macOS Preview. We stayed in the same chat and used
+the same Clear402 Session API Key throughout.
+
+## How Claude called an illustrator
+
+1. **Claude handled the conversation.** It used a tool called Clear402 Images.
+   Goose Desktop supports tools through the Model Context Protocol (MCP),
+   so we could add image generation without modifying Goose.
+2. **We approved the purchase.** The extension checked the balance and
+   price using the key Goose already had. The Mac asked us to approve
+   a maximum of **5,000 Inference Credits** for one image.
+3. **GPT Image 2 made the poster.** Clear402 reached both models through
+   OpenRouter. The image cost **4,900 Inference Credits**. The unused
+   100 credits stayed available for other work.
+
+Claude’s chat calls drew from the same balance at their own rate.
+The 4,900 credits covered the illustration alone.
+
+## Why the picture opened in Preview
+
+In our first test, Goose saved a picture of a canoe, then tried to send the
+entire image back to Claude. The request was too large. Goose kept trying
+to shorten the conversation even though the picture was already paid for.
+
+For the village poster, Preview displayed the picture and Claude received
+a file path and receipt. The conversation finished normally. If Preview
+ever fails to open, you can open the saved file yourself without buying
+the image again.
+
+[Set up Clear402 Images for Goose Desktop](https://github.com/trbouma/clear402/tree/main/extensions/goose-images){ .md-button }
+
+## Another example — Taskwell Image Wizard
 
 **Could the credits that helped you plan a barbecue also pay for its poster?**
 
@@ -70,4 +107,4 @@ credits it accepts and its price. You could use the same prepaid
 balance wherever that credit is accepted.
 
 [How a prepaid session works](milestone-029.md){ .md-button }
-[Read the 032 proposal](https://github.com/trbouma/clear402/blob/main/docs/032-prepaid-generative-media.md){ .md-button }
+[Read the 032 brief](https://github.com/trbouma/clear402/blob/main/docs/032-prepaid-generative-media.md){ .md-button }

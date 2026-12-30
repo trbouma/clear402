@@ -31,9 +31,9 @@ Goose completed 17 calls without delivering the PDF. See how much the customer s
 
 ## 032 · Prepaid Generative Media
 
-[Could the credits that planned a barbecue also pay for its poster?](milestone-032.md)
-See how the proposed Taskwell Image Wizard would price a picture, let you
-download it again and ask before charging for a new version.
+[How did two models share one prepaid balance?](milestone-032.md)
+In Goose Desktop, Claude Sonnet 4.6 called GPT Image 2 to illustrate a winter
+village. The image cost 4,900 Inference Credits and opened in macOS Preview.
 
 ## 031 · Token Estimation and Context Management
 
