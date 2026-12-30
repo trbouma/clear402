@@ -13,7 +13,7 @@ from dataclasses import replace
 
 from aiohttp import web
 
-from . import change, coding, funding, gemini, metered, qwen3
+from . import change, coding, funding, gemini, hosted, metered, qwen3
 from .completions import error
 from .funding import Failure, digest, require
 from .sessions import SESSION_CREDIT, describe, identity, policy
@@ -106,6 +106,13 @@ def parse(data, meter):
                 + ". "
                 + policy
             )
+    elif meter.route == metered.CHEAPER_ROUTE:
+        # Goose may include an effort preference and a large client default.
+        # Keep the provider default and let the signed offer bound generation.
+        request_limit = 262144
+        effort = data.pop("reasoning_effort", "none")
+        if not isinstance(effort, str) or effort.lower() not in CLIENT_EFFORTS:
+            raise SessionRequestError("Invalid reasoning_effort for Cheaper Inference.")
     elif "reasoning_effort" in data:
         raise SessionRequestError("Omit reasoning_effort for this session model.")
     if "max_tokens" in data and "max_completion_tokens" in data:
@@ -172,6 +179,7 @@ class SessionInference:
             (metered.QWEN_ROUTE, metered.QWEN_MODEL),
             (gemini.ROUTE, gemini.MODEL),
             (metered.CLAUDE_ROUTE, metered.CLAUDE_MODEL),
+            (metered.CHEAPER_ROUTE, hosted.CHEAPER_MODEL),
             (metered.BOUMSTER_CODING, metered.BOUMSTER_MODELS[metered.BOUMSTER_CODING]),
         ):
             meter = meters.get(route)

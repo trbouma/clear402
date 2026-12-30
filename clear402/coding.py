@@ -223,9 +223,13 @@ async def generate(
             require(1 <= limit <= provider_limit)
         if provider == "numes-btc":
             await hosted.verify_btc_key(headers)
-        endpoint = (
-            hosted.GEMINI_ENDPOINT if provider == "gemini" else hosted.APIS[provider]
-        )
+        if provider == "cheaperinference":
+            endpoint = hosted.CHEAPER_ENDPOINT
+            require(model == hosted.CHEAPER_MODEL and 1 <= limit <= provider_limit)
+        elif provider == "gemini":
+            endpoint = hosted.GEMINI_ENDPOINT
+        else:
+            endpoint = hosted.APIS[provider]
         upstream = model.partition("://")[2]
     body = dict(payload, model=upstream, stream=False)
     requested_limit = body.pop("max_completion_tokens", body.get("max_tokens", limit))
@@ -249,7 +253,9 @@ async def generate(
         if response.status in (408, 504):
             raise CodingTimeout
         hosted.check_availability(
-            provider, response.status, server_errors=provider in ("numes-btc", "gemini")
+            provider,
+            response.status,
+            server_errors=provider in ("numes-btc", "gemini", "cheaperinference"),
         )
         require(response.status == 200)
         return await response.json()

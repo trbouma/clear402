@@ -35,6 +35,7 @@ BOUMSTER_CONTEXT = 2048
 BOUMSTER_7B_OUTPUT = 2048
 BOUMSTER_LARGE_CONTEXT = 8192
 MISTRAL_CHAT_ROUTE = "metered-openrouter-mistral-small"
+CHEAPER_ROUTE = "metered-cheaperinference-qwen4-35b-a3b"
 CLAUDE_ROUTE = "metered-openrouter-claude-sonnet-4-6"
 CLAUDE_TIMEOUT_SECONDS = 600
 CLAUDE_MODEL = "openrouter://anthropic/claude-sonnet-4.6"
@@ -297,6 +298,7 @@ def configure(
             isinstance(row, dict) and row.get("model") == hosted.MISTRAL_SMALL
         )
         google = isinstance(row, dict) and row.get("model") == gemini.MODEL
+        cheaper = isinstance(row, dict) and row.get("model") == hosted.CHEAPER_MODEL
         claude = isinstance(row, dict) and row.get("model") == CLAUDE_MODEL
         call_ceiling = MAX_CALL_CHARGE
         if claude:
@@ -307,7 +309,7 @@ def configure(
                 or not 1 <= call_ceiling <= MAX_INFERENCE_TENDER
             ):
                 raise ValueError("Claude max_charge_limit must be between 1 and 100000")
-        hosted_profile = qwen or mistral_chat or google or claude
+        hosted_profile = qwen or mistral_chat or google or claude or cheaper
         if hosted_profile:
             row = row.copy()
             row.pop("model")
@@ -356,6 +358,7 @@ def configure(
             or route in used
             or (route in BOUMSTER_MODELS) != boumster
             or (route == gemini.ROUTE) != google
+            or (route == CHEAPER_ROUTE) != cheaper
             or (route == CLAUDE_ROUTE) != claude
             or route in (ROUTE, CODING_ROUTE)
         ):
@@ -438,7 +441,7 @@ def configure(
             ):
                 raise ValueError("Invalid Qwen Inference Credit coding profile")
             model = QWEN_MODEL
-        if claude:
+        if claude or cheaper:
             if (
                 source != "inference-mistral"
                 or model != hosted.MISTRAL_SMALL
@@ -446,12 +449,14 @@ def configure(
                 or secondary
                 or cached_rate is None
                 or row["prompt_overhead"] != 256
-                or row["output_limit"] != 16384
+                or row["output_limit"] != (8192 if cheaper else 16384)
                 or row.get("max_tender") != MAX_INFERENCE_TENDER
                 or "response_model" in row
             ):
+                if cheaper:
+                    raise ValueError("Invalid Cheaper Inference coding profile")
                 raise ValueError("Invalid Claude Sonnet 4.6 coding profile")
-            model = CLAUDE_MODEL
+            model = hosted.CHEAPER_MODEL if cheaper else CLAUDE_MODEL
         if google:
             if (
                 source != "inference-mistral"
@@ -531,7 +536,7 @@ def configure(
             mistral_chat=mistral_chat,
             qwen=qwen,
             extra_session=extra_session,
-            extended=qwen or google or claude,
+            extended=qwen or google or claude or cheaper,
             call_ceiling=call_ceiling,
             allow_passthrough=passthrough if qwen else False,
             database=database,
@@ -600,7 +605,10 @@ class Pilot:
 
     @property
     def dedicated_coding(self):
-        return self.route in (CODING_ROUTE, gemini.ROUTE, CLAUDE_ROUTE) or self.qwen
+        return (
+            self.route in (CODING_ROUTE, gemini.ROUTE, CLAUDE_ROUTE, CHEAPER_ROUTE)
+            or self.qwen
+        )
 
     @property
     def context_bytes(self):
@@ -797,7 +805,8 @@ class Pilot:
                     and (self.extended or QUOTE in request.headers),
                 )
                 if (
-                    self.qwen or self.route in (gemini.ROUTE, CLAUDE_ROUTE)
+                    self.qwen
+                    or self.route in (gemini.ROUTE, CLAUDE_ROUTE, CHEAPER_ROUTE)
                 ) and "clear402_context" in data:
                     raise ValueError
                 messages = json.loads(canonical)

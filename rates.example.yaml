@@ -169,3 +169,17 @@ credits:
 #     output_limit: 16384
 #     max_charge_limit: 10000
 #     max_tender: 100000
+
+# Optional Cheaper Inference pilot. Add this row to metered after configuring
+# CLEAR402_CHEAPERINFERENCE_API_KEY. Uses the inference-mistral payment
+# identity only. Verify provider usage and rates before enabling.
+#   - source: inference-mistral
+#     route_id: metered-cheaperinference-qwen4-35b-a3b
+#     model: cheaperinference://qwen4-35b-a3b
+#     operation: coding
+#     input_per_million: 0
+#     cached_input_per_million: 0
+#     output_per_million: 1000000
+#     prompt_overhead: 256
+#     output_limit: 8192
+#     max_tender: 100000

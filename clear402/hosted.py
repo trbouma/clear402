@@ -15,9 +15,12 @@ APIS = {
     "numes": "https://api.numes.ai/api/v1",
     "numes-btc": "https://api.numes.ai/api/v1",
 }
+CHEAPER_MODEL = "cheaperinference://qwen4-35b-a3b"
+CHEAPER_ENDPOINT = "https://api.cheaperinference.com/v1"
 GEMINI_MODEL = "gemini://gemini-3.1-flash-lite"
 GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/openai"
 NAMES = {
+    "cheaperinference": "Cheaper Inference",
     "gemini": "Google Gemini",
     "openrouter": "OpenRouter",
     "numes": "Numes",
@@ -56,6 +59,8 @@ def check_availability(provider, status, *, server_errors=False):
 
 
 def provider_for(model):
+    if model == CHEAPER_MODEL:
+        return "cheaperinference"
     if model == GEMINI_MODEL:
         return "gemini"
     prefix, sep, _ = model.partition("://")
@@ -86,7 +91,7 @@ def settings(provider):
         and key == os.getenv("CLEAR402_NUMES_API_KEY", "").strip()
     ):
         raise ValueError("Configure a separate Numes BTC inference key")
-    if provider == "gemini":
+    if provider in ("gemini", "cheaperinference"):
         return {"Authorization": "Bearer " + key}, 8192
     default = "1024" if provider == "numes-btc" else "384"
     limit = int(os.getenv(f"{prefix}_MAX_TOKENS", default))

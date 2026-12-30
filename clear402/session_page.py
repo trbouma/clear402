@@ -99,6 +99,8 @@ class SessionPage:
                     name = "Qwen3 8B · Boumster"
                 elif meter.route == metered.CLAUDE_ROUTE:
                     name = "Claude Sonnet 4.6 · OpenRouter"
+                elif meter.route == metered.CHEAPER_ROUTE:
+                    name = "Qwen4 35B A3B · Cheaper Inference"
                 elif meter.qwen:
                     name = "Qwen3 Coder · OpenRouter"
                 if rates["provider"] == "gemini":
