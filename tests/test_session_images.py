@@ -25,7 +25,7 @@ CAT = images.CATALOGUE
 KEY = chat.KEY
 
 
-def start(setup, case, price="5"):
+def start(setup, case, price="5", rate=""):
     return setup[0](
         [chat.ROW],
         {chat.discovery.sheet.MISTRAL: hosted.MISTRAL_SMALL},
@@ -34,6 +34,7 @@ def start(setup, case, price="5"):
         sessions=True,
         session_inference=True,
         image_price=price,
+        image_output_per_million=rate,
         inference_refresh_max="100000",
     )
 
@@ -334,3 +335,103 @@ async def test_pending_split_can_close_and_recover_after_pause(
         r = await c.post(CLOSE, headers=OWNER)
         assert (await r.json())["refund"] == 70
     gen.assert_awaited_once()
+
+
+async def test_output_metered_recovery_and_fixed_switch(setup, case, monkeypatch):
+    raw = png()
+    calls = []
+
+    async def upstream(request):
+        calls.append(await request.json())
+        return web.json_response(
+            {
+                "data": [{"b64_json": base64.b64encode(raw).decode()}],
+                "usage": {
+                    "prompt_tokens": 99,
+                    "completion_tokens": 2,
+                    "total_tokens": 101,
+                    "cost": 0.001,
+                },
+            }
+        )
+
+    app = web.Application()
+    app.router.add_post("/images/generations", upstream)
+    pay = setup[1].accept_clear_payment_with_change
+    pay.side_effect = [TimeoutError(), chat.change(charge=50)]
+    async with TestServer(app) as server, start(setup, case, "75", "25000000") as c:
+        monkeypatch.setitem(
+            hosted.APIS, "openrouter", str(server.make_url("/")).rstrip("/")
+        )
+        await chat.fund(c)
+        body = await order(c)
+        terms = (await (await c.get("/info")).json())["services"]["images"]["offer"]
+        assert "price" not in terms and terms["max_charge"] == 75
+        assert terms["rate_version"] == body["rate_version"]
+        assert "25,000,000" in await (await c.get("/services")).text()
+        assert (await c.post(POST, json=body, headers=KEY)).status == 503
+        assert await chat.balance(c) == (0, 75)
+    async with start(setup, case, "5") as c:
+        assert (await c.post(chat.RECOVER, headers=OWNER)).status == 200
+        assert await chat.balance(c) == (25, 0)
+        result = await (await c.post(POST, json=body, headers=KEY)).json()
+        assert base64.b64decode(result["data"][0]["b64_json"]) == raw
+        receipt = result["receipt"]
+        assert receipt["charged"] == 50 and receipt["remaining"] == 25
+        assert receipt["terms"] == terms
+        assert receipt["usage"] == {
+            "prompt_tokens": 99,
+            "completion_tokens": 2,
+            "total_tokens": 101,
+        }
+        assert (
+            await c.post(POST, json=body, headers={**KEY, "Idempotency-Key": "another"})
+        ).status == 409
+    assert len(calls) == 1
+    assert pay.await_args_list[0].args[1:] == pay.await_args_list[1].args[1:]
+
+
+async def test_missing_usage_no_charge(setup, case, monkeypatch):
+    calls = []
+
+    async def upstream(request):
+        calls.append(await request.json())
+        return web.json_response(
+            {"data": [{"b64_json": base64.b64encode(png()).decode()}]}
+        )
+
+    app = web.Application()
+    app.router.add_post("/images/generations", upstream)
+    async with TestServer(app) as server, start(setup, case, "75", "25000000") as c:
+        monkeypatch.setitem(
+            hosted.APIS, "openrouter", str(server.make_url("/")).rstrip("/")
+        )
+        await chat.fund(c)
+        body = await order(c)
+        for _ in range(2):
+            r = await c.post(POST, json=body, headers=KEY)
+            assert (
+                r.status == 502
+                and (await r.json())["error"]["code"] == "image_invalid_usage"
+            )
+        assert await chat.balance(c) == (75, 0)
+    assert len(calls) == 1
+    setup[1].accept_clear_payment_with_change.assert_not_awaited()
+
+
+async def test_output_pricing():
+    terms = {"output_per_million": 25000000, "max_charge": 5000}
+    usage = {"prompt_tokens": 99, "completion_tokens": 196}
+    assert images.charge(terms, usage) == 4900
+    assert images.charge(terms, dict(usage, completion_tokens=201)) == 5000
+    assert images.charge(dict(terms, output_per_million=500001), usage) == 99
+    for bad in (
+        None,
+        {},
+        dict(usage, total_tokens=2),
+        dict(usage, prompt_tokens=-1),
+        dict(usage, completion_tokens=True),
+        dict(usage, completion_tokens=0),
+    ):
+        with pytest.raises(images.InvalidUsage):
+            images.charge(terms, bad)

@@ -1,6 +1,6 @@
 # 032 — Prepaid Generative Media
 
-**Status** — Clear402 has an opt-in [image API pilot](../website/api-reference/images.md) tested with a simulated OpenRouter endpoint and synthetic credits. It is disabled by default. Taskwell Image Wizard remains the proposed first client. The example price is illustrative.
+**Status** — Clear402 has an opt-in [image API pilot](../website/api-reference/images.md) tested with a simulated OpenRouter endpoint and synthetic credits. It is disabled by default. Taskwell Image Wizard is the first client. Fixed and metered offers are supported. The pricing examples are illustrative.
 
 [Visitor overview](../website/milestone-032.md) · [Session API Keys](029-ecash-backed-ephemeral-api-sessions.md) · [Usage-based settlement](019-metered-inference-and-usage-based-settlement.md) · [Cost of successful work](030-the-economics-of-successful-task-completion.md)
 
@@ -57,6 +57,23 @@ remains open. Save the image before closing. A failed or interrupted
 generation without a staged result cannot be replayed upstream. Clear402
 checks that the proofs are unspent before releasing this reservation.
 An upstream charge for a lost response is an operator risk.
+
+## Purchasing power by market
+
+A provider can choose which credits to accept for each service and how
+much output one unit buys. For example, a community programme could issue
+a distinct credit with a sponsored rate for the same model offered to
+commercial customers. The rate applies to a particular model and credit
+identity. It does not establish a market exchange rate between credits.
+
+The image pilot accepts only Clear Brazil Inference Credits. It offers
+one pricing mode at a time. At 25 million credits per million output
+tokens, 196 output tokens cost 4,900 credits with free input. With a
+5,000-credit ceiling, the operator bears costs above 200 output tokens.
+Clear402 saves validated counts with the encrypted image. Recovery uses
+the original terms even if the current offer has changed. Missing or
+inconsistent usage cannot trigger a metered charge. See the
+[operator settings](../website/api-reference/images.md#operator-configuration).
 
 ## Recovery and acceptance tests
 

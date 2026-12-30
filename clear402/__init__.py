@@ -198,6 +198,7 @@ def create_app(
     sessions=False,
     session_inference=False,
     image_price="",
+    image_output_per_million="",
     session_page=False,
     cashu_sats="",
     change_limits="",
@@ -1038,7 +1039,7 @@ def create_app(
         raise ValueError("Sessions require the Funding Gateway")
 
     image_terms = None
-    if image_price and not session_inference:
+    if (image_price or image_output_per_million) and not session_inference:
         raise ValueError("Session images require session inference")
     if session_inference:
         from .session_inference import SessionInference
@@ -1052,7 +1053,7 @@ def create_app(
         from . import session_images
 
         image_terms = session_images.install(
-            app, session_store.inference, database, changes, image_price
+            app, session_store.inference, database, changes, image_price, image_output_per_million
         )
 
     if session_page:
@@ -1225,6 +1226,7 @@ async def startup():
         sessions=os.getenv("CLEAR402_SESSIONS") == "1",
         session_inference=os.getenv("CLEAR402_SESSION_INFERENCE") == "1",
         image_price=os.getenv("CLEAR402_SESSION_IMAGE_PRICE", "").strip(),
+        image_output_per_million=os.getenv("CLEAR402_SESSION_IMAGE_OUTPUT_PER_MILLION", "").strip(),
         session_page=os.getenv("CLEAR402_SESSION_PAGE") == "1",
         cashu_sats=cashu_sats,
         change_limits=os.getenv("CLEAR402_CHANGE_LIMITS", ""),

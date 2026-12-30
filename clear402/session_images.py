@@ -1,4 +1,4 @@
-"""One fixed-price PNG against a Clear Brazil session. No public file URLs."""
+"""One fixed-price or metered PNG against a Clear Brazil session. No public file URLs."""
 
 import asyncio
 import base64
@@ -8,6 +8,7 @@ import json
 import re
 import secrets
 import sqlite3
+import struct
 import time
 from contextlib import closing, suppress
 from dataclasses import replace
@@ -57,7 +58,32 @@ def validate_image(data):
     return raw
 
 
-async def generate(prompt):
+class InvalidUsage(ValueError):
+    pass
+
+
+def counts(usage):
+    if not isinstance(usage, dict):
+        raise InvalidUsage
+    i, o = usage.get("prompt_tokens"), usage.get("completion_tokens")
+    if (
+        type(i) is not int
+        or type(o) is not int
+        or not 0 <= i <= 1048576
+        or not 1 <= o <= 1048576
+        or type(usage.get("total_tokens", i + o)) is not int
+        or usage.get("total_tokens", i + o) != i + o
+    ):
+        raise InvalidUsage
+    return {"prompt_tokens": i, "completion_tokens": o, "total_tokens": i + o}
+
+
+def charge(terms, usage):
+    weighted = counts(usage)["completion_tokens"] * terms["output_per_million"]
+    return min(terms["max_charge"], (weighted + 999999) // 1000000)
+
+
+async def generate(prompt, *, metered=False):
     headers, _ = hosted.settings("openrouter")
     payload = dict(model=MODEL.split("://")[1], prompt=prompt, **SETTINGS)
     async with (
@@ -72,10 +98,17 @@ async def generate(prompt):
         if r.status != 200:
             raise ValueError
         body = await funding.read(r.content, MAX_BYTES * 4 // 3 + 65536)
-    return await asyncio.to_thread(validate_image, body)
+    raw = await asyncio.to_thread(validate_image, body)
+    if metered:
+        return raw, counts(body.get("usage"))
+    return raw
 
 
-def install(app, inference, database, changes, price):
+def install(app, inference, database, changes, price, rate=""):
+    if rate and (not price or not re.fullmatch(r"[1-9][0-9]{0,8}", rate)):
+        raise ValueError(
+            "Metered images require a positive output rate and image price ceiling"
+        )
     # Removing the offer freezes new sales. Existing receipts remain retrievable
     # and a reserved purchase can settle using its original price.
     if not price:
@@ -109,7 +142,7 @@ def install(app, inference, database, changes, price):
             10000, offer.limit
         ):
             raise ValueError("Invalid image price or Inference Credit tender limit")
-    images = Images(inference, database, offer, int(price or 0))
+    images = Images(inference, database, offer, int(price or 0), int(rate or 0))
     inference.images = images
     app.router.add_post(POST, images.handle)
     app.router.add_get(CATALOGUE, images.handle, allow_head=False)
@@ -118,12 +151,12 @@ def install(app, inference, database, changes, price):
 
 
 class Images:
-    def __init__(self, inference, database, offer, price):
+    def __init__(self, inference, database, offer, price, rate=0):
         self.engine = inference
         self.store = inference.store
         self.database = database
         self.offer = offer
-        self.price = price
+        self.ceiling = price
         self.terms = dict(
             **funding.TERMS,
             model=MODEL,
@@ -134,6 +167,16 @@ class Images:
             max_prompt_chars=1500,
             **SETTINGS,
         )
+        if rate:
+            self.terms.update(
+                pricing="metered-v2",
+                max_charge=self.terms.pop("price"),
+                input_per_million=0,
+                cached_input_per_million=0,
+                output_per_million=rate,
+                denominator=1000000,
+                rounding="ceil_total",
+            )
         self.terms["rate_version"] = change.digest("session-image-v1", self.terms)
         self.active = 0
         with closing(sqlite3.connect(database)) as db:
@@ -197,7 +240,7 @@ class Images:
                 return web.json_response(
                     {
                         "object": "list",
-                        "data": [self.terms] if compatible and self.price else [],
+                        "data": [self.terms] if compatible and self.ceiling else [],
                     },
                     headers={
                         "Cache-Control": "private, no-store",
@@ -259,14 +302,14 @@ class Images:
                             "purchase_pending",
                         )
                     else:
-                        require(self.price, 409, "images_paused")
+                        require(self.ceiling, 409, "images_paused")
                         require(
                             data["rate_version"] == self.terms["rate_version"],
                             409,
                             "stale_image_price",
                         )
                         amount = describe(job)["available"]
-                        require(amount >= self.price, 402, "insufficient_credits")
+                        require(amount >= self.ceiling, 402, "insufficient_credits")
                         require(
                             amount <= self.offer.limit, 409, "tender_limit_exceeded"
                         )
@@ -303,7 +346,8 @@ class Images:
                 "SELECT sealed FROM session_images WHERE operation=?", (receipt["id"],)
             ).fetchone()
         require(row, 503, "image_unavailable")
-        raw = self.decode(receipt["id"], row[0])
+        raw, usage = self.decode(receipt["id"], row[0], receipt["terms"])
+        verified(usage == receipt.get("usage"))
         require(
             hashlib.sha256(raw).hexdigest() == receipt["sha256"],
             503,
@@ -322,10 +366,16 @@ class Images:
             }
         )
 
-    def decode(self, op, sealed):
+    def decode(self, op, sealed, terms):
         data = self.store.gateway.cipher.decrypt(sealed)
         verified(data.startswith(op.encode()))
-        return data[len(op) :]
+        raw = data[len(op) :]
+        if "price" in terms:
+            return raw, None
+        # The two counts commit atomically with the encrypted image and split
+        # intent. Replays always price them against the original saved terms.
+        i, o = struct.unpack(">II", raw[:8])
+        return raw[8:], counts({"prompt_tokens": i, "completion_tokens": o})
 
     async def fail(self, job, proofs, status, code):
         # No payment was staged. Record a terminal failure so even a timeout
@@ -343,7 +393,8 @@ class Images:
         p = job["purchase"]
         op, terms = p["operation"], p["terms"]
         amount, _ = funding.inspect(job["token"], funding.CREDIT)
-        price = terms["price"]
+        price = terms.get("price", terms.get("max_charge"))
+        usage = None
         verified(
             job["credit"] == funding.TERMS
             and 0 < price <= amount <= terms["max_tender"]
@@ -372,16 +423,29 @@ class Images:
                 if not await change.eligible(policy):
                     return await self.fail(job, proofs, 503, "mint_unavailable")
                 try:
-                    raw = await generate(prompt)
+                    prefix = op.encode()
+                    if "price" in terms:
+                        raw = await generate(prompt)
+                    else:
+                        raw, usage = await generate(prompt, metered=True)
+                        price = charge(terms, usage)
+                        prefix += struct.pack(
+                            ">II", usage["prompt_tokens"], usage["completion_tokens"]
+                        )
+                except InvalidUsage:
+                    return await self.fail(job, proofs, 502, "image_invalid_usage")
                 except TimeoutError:
                     return await self.fail(job, proofs, 504, "image_timeout")
                 except Exception:  # noqa: BLE001 - upstream payloads stay private
                     return await self.fail(job, proofs, 502, "image_generation_failed")
                 sealed = await asyncio.to_thread(
-                    self.store.gateway.cipher.encrypt, op.encode() + raw
+                    self.store.gateway.cipher.encrypt, prefix + raw
                 )
             else:
-                raw = await asyncio.to_thread(self.decode, op, staged[0])
+                raw, usage = await asyncio.to_thread(self.decode, op, staged[0], terms)
+                if usage:
+                    price = charge(terms, usage)
+            policy = replace(policy, price=price)
             # No global locks are held during provider I/O. The requested
             # image, proof reservation and payment intent commit together.
             async with self.engine.lock:
@@ -421,6 +485,8 @@ class Images:
             "remaining": amount - price,
             "sha256": hashlib.sha256(raw).hexdigest(),
         }
+        if usage:
+            receipt["usage"] = usage
         self.engine.update(job, receipt, token)
         with closing(sqlite3.connect(self.database)) as db, db:
             db.execute(

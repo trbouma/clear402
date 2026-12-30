@@ -324,13 +324,19 @@ def render(template, info, offers, credits, preview, stub, status, unavailable):
     if "images" in services:
         service = services["images"]
         offer = service["offer"]
+        price = (
+            f"{offer['price']:,} Inference Credits per image"
+            if "price" in offer
+            else f"{offer['output_per_million']:,} Inference Credits per million output tokens · Free input · "
+            f"Up to {offer['max_charge']:,} credits per image"
+        )
         jumps.append('<a href="#images">Image generation <span>1</span></a>')
         sections.append(
             '<section id="images"><h2>Image generation</h2>'
-            f'<p>{escape(offer["model"])} · OpenRouter · One 1,024 × 1,024 PNG · Low quality</p>'
-            f'<p>{offer["price"]:,} Inference Credits per image · Clear Brazil Session API Key required. '
-            'Download for 24 hours while the session remains open.</p>'
-            f'<footer><code>GET {service["catalogue"]}</code><code>POST {service["post"]}</code></footer></section>'
+            f"<p>{escape(offer['model'])} · OpenRouter · One 1,024 × 1,024 PNG · Low quality</p>"
+            f"<p>{price} · Clear Brazil Session API Key required. "
+            "Download for 24 hours while the session remains open.</p>"
+            f"<footer><code>GET {service['catalogue']}</code><code>POST {service['post']}</code></footer></section>"
         )
     if credits:
         jumps.append(
