@@ -6,7 +6,7 @@ import time
 
 from aiohttp import web
 
-from . import coding, conversation
+from . import coding, conversation, hosted
 
 
 def error(status, message, code, **headers):
@@ -235,10 +235,10 @@ async def purchase(
             "provider_unavailable", "purchase_cancelled",
             "coding_output_limit", "coding_invalid_response", "coding_timeout",
         ):
-            return error(
-                response.status, result["detail"], failure,
-                **{"X-Clear402-Failure": failure, "Cache-Control": "no-store"},
-            )
+            headers = {"X-Clear402-Failure": failure, "Cache-Control": "no-store"}
+            if hosted.PROVIDER_REASON in response.headers:
+                headers[hosted.PROVIDER_REASON] = response.headers[hosted.PROVIDER_REASON]
+            return error(response.status, result["detail"], failure, **headers)
         return error(response.status, result["detail"], "clear402_error")
     if isinstance(decision, coding.Pilot):
         choice = json.loads(result["detail"])

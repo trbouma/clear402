@@ -216,7 +216,7 @@ async def test_gemini_recovery_after_restart(setup, case, monkeypatch):
         gen.assert_awaited_once()
 
 
-async def test_gemini_failures_do_not_charge(setup, case, monkeypatch):
+async def test_gemini_failures_do_not_charge(setup, case, monkeypatch, caplog):
     monkeypatch.setenv("CLEAR402_GEMINI_API_KEY", "synthetic")
     monkeypatch.setenv("CLEAR402_BOUMSTER_OLLAMA_URL", "http://localhost:11434")
     missing = answer(True)
@@ -225,7 +225,8 @@ async def test_gemini_failures_do_not_charge(setup, case, monkeypatch):
     invalid["usage"]["total_tokens"] += 1
     results = iter(
         [
-            web.Response(status=429),
+            web.Response(status=429, text="private quota data"),
+            web.Response(status=503, text="private upstream data"),
             web.json_response(missing),
             web.json_response(invalid),
         ]
@@ -242,10 +243,25 @@ async def test_gemini_failures_do_not_charge(setup, case, monkeypatch):
         )
         async with session.multi(setup, case, PROFILE) as c:
             await session.fund(c)
-            for _ in range(3):
+            for reason in ("rate_limited", "temporarily_unavailable", None, None):
                 r = await c.post(
                     CHAT, json=dict(BODY, model=gemini.MODEL), headers=SPEND
                 )
                 assert r.status == 502
+                assert r.headers.get("X-Clear402-Provider-Reason") == reason
+                error = (await r.json())["error"]
+                if reason:
+                    assert error["code"] == "provider_unavailable"
+                    phrase = {
+                        "rate_limited": "rate limit reached",
+                        "temporarily_unavailable": "temporarily unavailable",
+                    }[reason]
+                    assert phrase in error["message"]
+                    assert "private" not in await r.text()
+                else:
+                    assert error["code"] == "coding_invalid_response"
                 assert await session.balance(c) == (75, 0)
+    assert "provider=gemini status=429 reason=rate_limited" in caplog.text
+    assert "provider=gemini status=503 reason=temporarily_unavailable" in caplog.text
+    assert "private quota data" not in caplog.text
     setup[1].accept_clear_payment_with_change.assert_not_awaited()

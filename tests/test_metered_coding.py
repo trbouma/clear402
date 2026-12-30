@@ -339,6 +339,8 @@ async def test_metered_provider_failure_headers(case, monkeypatch, status):
         h, _ = await quote(c)
         r = await c.post(PATH, json=FIRST, headers=h)
         expected = "coding_timeout" if status == 504 else "provider_unavailable"
+        reason = {429: "rate_limited", 504: None}.get(status, "temporarily_unavailable")
+        assert r.headers.get("X-Clear402-Provider-Reason") == reason
         assert r.status == (504 if status == 504 else 502)
         assert r.headers["X-Clear402-Failure"] == expected
         assert (await r.json())["error"]["code"] == expected

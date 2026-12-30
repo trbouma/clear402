@@ -1013,6 +1013,8 @@ async def test_hosted_paid_chat(route_file, tmp_path, monkeypatch, provider, mod
                 failed.status == 502 and "private-test-key" not in await failed.text()
             )
             assert failed.headers["X-Clear402-Failure"] == "provider_unavailable"
+            assert failed.headers["X-Clear402-Provider-Reason"] == "rate_limited"
+            assert "rate limit" in (await failed.json())["detail"]
             w.accept_pending_clear_receipt.assert_not_called()
             for _ in range(2):
                 r = await c.post("/api/chat", json=data, headers=headers())

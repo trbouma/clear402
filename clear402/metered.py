@@ -71,7 +71,7 @@ def diagnostic(body, limit):
     return {f"X-Clear402-Coding-{k}": str(v) for k, v in fields.items()}
 
 
-def error(status, code, details=None):
+def error(status, code, details=None, *, provider_failure=None):
     headers = PRIVATE.copy()
     if details:
         logging.getLogger(__name__).warning("Coding failure %s %s", code, details)
@@ -84,7 +84,12 @@ def error(status, code, details=None):
         "purchase_cancelled",
     }:
         headers["X-Clear402-Failure"] = code
-    return completions.error(status, code.replace("_", " "), code, **headers)
+    message = code.replace("_", " ")
+    if provider_failure is not None:
+        # Existing clients use the original status and code for recovery.
+        headers[hosted.PROVIDER_REASON] = provider_failure.reason
+        message = provider_failure.message
+    return completions.error(status, message, code, **headers)
 
 
 def measure(body, terms, payload=None):
@@ -988,13 +993,13 @@ class Pilot:
             body = None
             limit = terms["max_tokens"]
 
-            def failure_response(status, code):
+            def failure_response(status, code, provider_failure=None):
                 details = (
                     diagnostic(body, limit)
                     if self.dedicated_coding or (self.boumster and self.structured)
                     else None
                 )
-                return error(status, code, details)
+                return error(status, code, details, provider_failure=provider_failure)
 
             try:
                 enabled = messages.get("clear402_context")
@@ -1013,14 +1018,20 @@ class Pilot:
                 return failure_response(504, "coding_timeout")
             except coding.OutputLimit:
                 return failure_response(502, "coding_output_limit")
-            except (hosted.ProviderUnavailable, ClientConnectionError):
-                return failure_response(502, "provider_unavailable")
+            except hosted.ProviderUnavailable as exc:
+                return failure_response(502, "provider_unavailable", exc)
+            except ClientConnectionError:
+                return failure_response(
+                    502, "provider_unavailable", hosted.ProviderUnavailable()
+                )
             except Exception:  # noqa: BLE001 - never forward provider details
                 return failure_response(502, "coding_invalid_response")
         else:
             try:
                 body = await self.generate(messages, terms["max_tokens"])
                 answer, usage, price = measure(body, terms)
+            except hosted.ProviderUnavailable as exc:
+                return error(502, "unconfirmed_metered_response", provider_failure=exc)
             except Exception:  # noqa: BLE001 - never forward provider details
                 return error(502, "unconfirmed_metered_response")
         created = int(time.time())

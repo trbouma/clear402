@@ -1,5 +1,6 @@
 """Opt-in hosted chat. Only server-configured routes may select this provider."""
 
+import logging
 import os
 import re
 from urllib.parse import urlsplit
@@ -27,6 +28,31 @@ NAMES = {
 
 class ProviderUnavailable(ValueError):
     """The upstream service rejected the call before inference settlement."""
+
+    reason = "temporarily_unavailable"
+    message = "Provider temporarily unavailable. Please try again later."
+
+
+class ProviderRateLimited(ProviderUnavailable):
+    reason = "rate_limited"
+    message = "Provider rate limit reached. Wait before retrying or choose another model."
+
+
+PROVIDER_REASON = "X-Clear402-Provider-Reason"
+
+
+def check_availability(provider, status, *, server_errors=False):
+    """Keep provider bodies, credentials and arbitrary headers out of diagnostics."""
+    if status == 429:
+        failure = ProviderRateLimited
+    elif status == 503 or (server_errors and 500 <= status < 600):
+        failure = ProviderUnavailable
+    else:
+        return
+    logging.getLogger(__name__).warning(
+        "Provider failure provider=%s status=%d reason=%s", provider, status, failure.reason
+    )
+    raise failure(failure.message)
 
 
 def provider_for(model):
@@ -77,8 +103,7 @@ async def verify_btc_key(headers):
             APIS["numes-btc"] + "/key", headers=headers, allow_redirects=False
         ) as response,
     ):
-        if response.status in (429, 503):
-            raise ProviderUnavailable("Provider busy or rate limited")
+        check_availability("numes-btc", response.status)
         if response.status != 200:
             raise ValueError("Numes BTC key check failed")
         data = (await response.json())["data"]
@@ -123,8 +148,7 @@ async def _completion(model, messages, *, max_tokens=None, mistral_chat=False):
             allow_redirects=False,
         ) as response,
     ):
-        if response.status in (429, 503):
-            raise ProviderUnavailable("Provider busy or rate limited")
+        check_availability(provider, response.status)
         if response.status != 200:
             raise ValueError(f"{NAMES[provider]} returned HTTP {response.status}")
         return await response.json()

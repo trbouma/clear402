@@ -606,11 +606,14 @@ def create_app(
                             "The coding response was incomplete or invalid. Payment was not attempted for this call.",
                             **{"X-Clear402-Failure": "coding_invalid_response"},
                         )
-                    except hosted.ProviderUnavailable:
+                    except hosted.ProviderUnavailable as exc:
                         return reply(
                             502,
-                            "Provider temporarily unavailable. Payment was not attempted for this call.",
-                            **{"X-Clear402-Failure": "provider_unavailable"},
+                            exc.message + " Payment was not attempted for this call.",
+                            **{
+                                "X-Clear402-Failure": "provider_unavailable",
+                                hosted.PROVIDER_REASON: exc.reason,
+                            },
                         )
                     except briefings.Unavailable:
                         return reply(410, "Briefing expired. No payment attempted. Review current reports.")
