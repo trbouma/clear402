@@ -114,7 +114,7 @@ class SessionPage:
                 if meter.route == metered.CLAUDE_ROUTE:
                     prices.append(
                         "<p>Claude reserves room for input first. Your balance and the "
-                        "per-call limit can shorten the answer. Set thinking to none.</p>"
+                        "per-call limit can shorten the answer. Clear402 turns off extended thinking automatically.</p>"
                     )
                 index = len(fields)
                 field = f"model{index}" if index else "model"

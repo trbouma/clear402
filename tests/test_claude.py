@@ -126,15 +126,31 @@ async def test_session_tools_and_change(setup, case, monkeypatch):
         assert {m["id"] for m in models["data"]} == {session.MODEL, MODEL}
         assert "Claude Sonnet 4.6" in await (await c.get("/sessions")).text()
         body = dict(
-            BODY, model=MODEL, stream=True, max_tokens=128000, reasoning_effort="none"
+            BODY, model=MODEL, stream=True, max_tokens=128000, reasoning_effort="medium"
         )
         r = await c.post(session.CHAT, json=body, headers=session.KEY)
         assert r.status == 200, await r.text()
         text = await r.text()
         assert "developer__read" in text and "data: [DONE]" in text
         assert await session.balance(c) == (19982, 0)
-        replay = await c.post(session.CHAT, json=body, headers=session.KEY)
-        assert await replay.text() == text
+        for effort in (
+            None,
+            "off",
+            "none",
+            "minimal",
+            "low",
+            "Medium",
+            "high",
+            "xhigh",
+            "max",
+        ):
+            retry = dict(body, reasoning_effort=effort)
+            if effort is None:
+                retry.pop("reasoning_effort")
+            replay = await c.post(session.CHAT, json=retry, headers=session.KEY)
+            assert await replay.text() == text
+        assert len(seen) == pay.await_count == 1
+        assert await session.balance(c) == (19982, 0)
         r = await c.post(session.CHAT, json=dict(FOLLOW, model=MODEL), headers=SPEND)
         assert r.status == 200, await r.text()
         assert await session.balance(c) == (19964, 0)
@@ -158,6 +174,7 @@ async def test_recovery_after_pause(setup, case, monkeypatch):
     async with start(setup, case, dict(PROFILE, paused=True)) as c:
         assert (await c.post(session.RECOVER, headers=OWNER)).status == 200
         assert await session.balance(c) == (19982, 0)
+        body["reasoning_effort"] = "medium"
         assert (
             await c.post(session.CHAT, json=body, headers=session.KEY)
         ).status == 200
@@ -174,10 +191,17 @@ async def test_invalid_usage_and_provider_outage_release_balance(
     body = dict(session.TEXT, model=MODEL)
     async with start(setup, case) as c:
         await fund(c, case)
-        bad = await c.post(
-            session.CHAT, json=dict(body, reasoning_effort="high"), headers=SPEND
-        )
-        assert bad.status == 400
+        for effort in ("private-invalid-effort", None, [], True, 1):
+            bad = await c.post(
+                session.CHAT, json=dict(body, reasoning_effort=effort), headers=SPEND
+            )
+            assert bad.status == 400
+            message = (await bad.json())["error"]["message"]
+            assert (
+                "reasoning_effort" in message
+                and "private-invalid-effort" not in message
+            )
+        assert await session.balance(c) == (20000, 0)
         gen.assert_not_awaited()
         for expected in ("coding_invalid_response", "provider_unavailable"):
             response = await c.post(session.CHAT, json=body, headers=SPEND)

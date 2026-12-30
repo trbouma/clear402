@@ -22,10 +22,7 @@ MAX_WAITERS = 4
 QUEUE_WAIT_SECONDS = 45
 
 
-# These are client preferences. Gemini's upstream effort stays fixed in
-# gemini.restore. Discard recognized preferences before binding the purchase
-# so retries remain equivalent to the original minimal/omitted requests.
-GEMINI_EFFORTS = ("off", "none", "minimal", "low", "medium", "high", "xhigh", "max")
+CLIENT_EFFORTS = ("off", "none", "minimal", "low", "medium", "high", "xhigh", "max")
 
 
 class SessionRequestError(ValueError):
@@ -68,24 +65,25 @@ def parse(data, meter):
             ):
                 raise SessionRequestError("Session messages support text content only.")
             message["content"] = "".join(p["text"] for p in content)
-    # Stock Goose uses Gemini's native 65,536-token request default.
-    # Keep it in the request binding. The offer and balance constrain generation.
+    # Keep large client output defaults in the binding. The offer and balance
+    # constrain generation. Only these routes enforce a fixed upstream effort,
+    # so discard their recognized preferences before binding payment or replay.
     request_limit = 16384
-    if meter.route == gemini.ROUTE:
-        effort = data.pop("reasoning_effort", "minimal")
-        if not isinstance(effort, str) or effort.lower() not in GEMINI_EFFORTS:
+    if meter.route in (gemini.ROUTE, metered.CLAUDE_ROUTE):
+        google = meter.route == gemini.ROUTE
+        request_limit = 65536 if google else 128000
+        effort = data.pop("reasoning_effort", "minimal" if google else "none")
+        if not isinstance(effort, str) or effort.lower() not in CLIENT_EFFORTS:
+            policy = (
+                "This Gemini service uses minimal effort."
+                if google
+                else "This Claude service disables extended thinking."
+            )
             raise SessionRequestError(
                 "Omit reasoning_effort or choose "
-                + ", ".join(GEMINI_EFFORTS)
-                + ". This Gemini service uses minimal effort."
-            )
-        request_limit = 65536
-    elif meter.route == metered.CLAUDE_ROUTE:
-        # Accept large client defaults. The signed offer and balance still cap output.
-        request_limit = 128000
-        if data.pop("reasoning_effort", "none") not in ("none", "off"):
-            raise SessionRequestError(
-                "Omit reasoning_effort or choose none for Claude."
+                + ", ".join(CLIENT_EFFORTS)
+                + ". "
+                + policy
             )
     elif "reasoning_effort" in data:
         raise SessionRequestError("Omit reasoning_effort for this session model.")

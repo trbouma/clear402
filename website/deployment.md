@@ -302,9 +302,12 @@ For Session API Keys, keep the Qwen3 Coder base offer and session inference
 enabled. Confirm that authenticated `GET /v1/models` lists
 `openrouter://anthropic/claude-sonnet-4.6`. Select that model in Goose
 using the existing Clear402 provider and an Inference Credit session.
-Leave thinking effort unset or choose **None**. Clear402 requests
+Goose can keep its existing thinking effort, including **Medium**.
+Clear402 accepts recognized effort settings and automatically requests
 [standard generation without extended thinking](https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/claude-4-6).
-It streams the answer or structured tool calls after settlement.
+Changing only this preference on a retry with the same idempotency key
+preserves the original purchase. Clear402 streams the answer or structured
+tool calls after settlement.
 
 The example charges 300,000 credits per million uncached input tokens,
 30,000 per million reported cache reads and 1,500,000 per million output
