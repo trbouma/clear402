@@ -22,6 +22,7 @@ cbor2 = ">=5.6.5,<6"
 pytest = { version = ">=8", optional = true }
 pytest-asyncio = { version = ">=0.25", optional = true }
 tokenizers = "0.22.2"
+pillow = ">=12.2,<13"
 
 [tool.poetry.extras]
 test = ["pytest", "pytest-asyncio"]

@@ -1,6 +1,6 @@
 # 032 — Prepaid Generative Media
 
-**Status** — Design proposal. Taskwell Image Wizard is the first reference example. No media offer, price or endpoint described here is live in Clear402.
+**Status** — Clear402 has an opt-in [image API pilot](../website/api-reference/images.md) tested with a simulated OpenRouter endpoint and synthetic credits. It is disabled by default. Taskwell Image Wizard remains the proposed first client. The example price is illustrative.
 
 [Visitor overview](../website/milestone-032.md) · [Session API Keys](029-ecash-backed-ephemeral-api-sessions.md) · [Usage-based settlement](019-metered-inference-and-usage-based-settlement.md) · [Cost of successful work](030-the-economics-of-successful-task-completion.md)
 
@@ -35,12 +35,28 @@ These are settled balances. While a purchase is pending, Clear402 may reserve th
 | --- | --- |
 | Discover | Clear402 advertises image generation through `/info`. The authenticated catalogue returns compatible offers for the session. Taskwell shows the Wizard only when an eligible offer exists and identifies which balance can pay. |
 | Quote | Bind the offer version, model, provider, credit identity, dimensions, quality, output format, image count and total price. Recheck availability and funds at submission. A changed price requires fresh approval. |
-| Submit | Taskwell persists a request identifier before sending the approved request to a proposed `POST /v1/images/generations` route. Clear402 authenticates the Session API Key, checks the spending ceiling and records the reservation before contacting the upstream provider. |
+| Submit | Taskwell persists a request identifier before sending the approved request to the pilot `POST /v1/images/generations` route. Clear402 authenticates the Session API Key, checks the spending ceiling and records the reservation before contacting the upstream provider. |
 | Generate | Clear402 holds the upstream credential. It submits one bounded request, records the provider request ID when available and checks the returned image count, media type, dimensions, byte limit and decodability. |
 | Settle | Stage the validated image privately and durably before committing the charge. Link the settlement, receipt and result identifier so retries can finish delivery without a second purchase. Keep remaining credits in the session. |
 | Deliver | Taskwell displays a preview, a download action and a receipt for the saved version. Authorize retrieval against the original purchase. Disclose when the image expires and retain receipt metadata separately. |
 
 Use the existing session authorization, reservation and recovery rules. Media needs its own result handling because a text completion replay contains a message, while an image purchase must also recover the file. Keep image bytes, prompts, secrets and download credentials out of logs. Do not put bearer credentials in image URLs. Limit the pilot to a safe raster format and bounded output size.
+
+## Pilot decisions
+
+Use GPT Image 2 via OpenRouter at low quality and a fixed square size. The
+operator explicitly sets the price. An authenticated image catalogue keeps
+the offer separate from chat model discovery. The session must hold Clear
+Brazil Inference Credits. A versioned offer and a required idempotency key
+bind the purchase to the reviewed settings and prompt.
+
+Clear402 stores an encrypted PNG alongside the payment intent before
+submitting proofs. Successful settlement gives the client 24 hours to
+retrieve the same bytes by repeating the original request while the session
+remains open. Save the image before closing. A failed or interrupted
+generation without a staged result cannot be replayed upstream. Clear402
+checks that the proofs are unspent before releasing this reservation.
+An upstream charge for a lost response is an operator risk.
 
 ## Recovery and acceptance tests
 

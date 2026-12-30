@@ -197,6 +197,7 @@ def create_app(
     funding_tokens=False,
     sessions=False,
     session_inference=False,
+    image_price="",
     session_page=False,
     cashu_sats="",
     change_limits="",
@@ -1036,6 +1037,9 @@ def create_app(
     elif sessions:
         raise ValueError("Sessions require the Funding Gateway")
 
+    image_terms = None
+    if image_price and not session_inference:
+        raise ValueError("Session images require session inference")
     if session_inference:
         from .session_inference import SessionInference
 
@@ -1045,6 +1049,11 @@ def create_app(
             session_store, meters, lock, wallet_lock, wallet, check_notes, accept
         )
         app.router.add_post("/v1/session/recover", session_store.inference.recover)
+        from . import session_images
+
+        image_terms = session_images.install(
+            app, session_store.inference, database, changes, image_price
+        )
 
     if session_page:
         from .session_page import SessionPage
@@ -1158,7 +1167,7 @@ def create_app(
         routes=[describe(p) for p in active], cash=[describe(p) for p in cash_routes],
         meters=meters.values(), decisions=pilot, briefing=briefing, collection=collection,
         funding=funding_info,
-        session_catalogue=gateway if session_mints else None,
+        session_catalogue=gateway if session_mints else None, image_terms=image_terms,
     )
     return app
 
@@ -1215,6 +1224,7 @@ async def startup():
         funding_tokens=os.getenv("CLEAR402_FUNDING_TOKENS") == "1",
         sessions=os.getenv("CLEAR402_SESSIONS") == "1",
         session_inference=os.getenv("CLEAR402_SESSION_INFERENCE") == "1",
+        image_price=os.getenv("CLEAR402_SESSION_IMAGE_PRICE", "").strip(),
         session_page=os.getenv("CLEAR402_SESSION_PAGE") == "1",
         cashu_sats=cashu_sats,
         change_limits=os.getenv("CLEAR402_CHANGE_LIMITS", ""),

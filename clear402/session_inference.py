@@ -137,6 +137,7 @@ def deliver(answer, stream, usage):
 class SessionInference:
     def __init__(self, store, meters, lock, wallet_lock, wallet, check_notes, accept):
         self.store = store
+        self.images = None
         # Only admit reviewed coding profiles. Keep paused/offline meters for
         # settlement and never resolve an ambiguous ID by provider availability.
         self.groups = {}
@@ -303,7 +304,7 @@ class SessionInference:
             "operation": change.digest("session-qwen-v1", job["id"], retry, binding),
         }, data
 
-    def update(self, job, answer=None, token=None):
+    def update(self, job, answer=None, token=None, *, uncharged=False):
         with self.store.transaction() as db:
             current = self.store.load(db, "creation", job["creation"])
             # The only allowed concurrent mutation is the funder's close.
@@ -313,7 +314,8 @@ class SessionInference:
                 if token:
                     _, notes = funding.inspect(token, policy(job))
                     self.store.reserve(db, job, notes)
-                current["token"] = token
+                if not uncharged:
+                    current["token"] = token
                 record = {
                     "creation": job["creation"],
                     "request": saved["request"],
@@ -337,6 +339,9 @@ class SessionInference:
         # Only the caller that persisted a fresh reservation may generate.
         # Recovery can finish an existing receipt but never buy another answer.
         saved = job["purchase"]
+        if saved.get("kind") == "image":
+            require(self.images is not None, 503, "purchase_pending")
+            return await self.images.settle(job)
         # Pre-multi-model reservations could only have used OpenRouter.
         meter = self.group(job["credit"]).get(saved.get("model", metered.QWEN_MODEL))
         require(

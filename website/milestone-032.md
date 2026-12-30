@@ -12,8 +12,9 @@ You have 12,000 Inference Credits left. You still need something to
 share with the neighbourhood.
 
 Our proposed **Taskwell Image Wizard** would let you spend some of that
-balance on a picture. The Wizard and prices below are examples for a
-future pilot.
+balance on a picture. Clear402’s [image API pilot](api-reference/images.md)
+has been tested with simulated payments and images. It is off by default.
+The Wizard and prices below are examples.
 
 ## Ask for a poster
 

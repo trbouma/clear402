@@ -23,6 +23,7 @@ def register(
     collection,
     funding,
     session_catalogue=None,
+    image_terms=None,
 ):
     # Only advertise public operations. Never serialize handlers, credentials or
     # recovery-only offers. Keep large catalogues behind same-origin links.
@@ -103,6 +104,16 @@ def register(
                 for method, path in sorted(registered)
                 if method in ("GET", "POST") and path.startswith("/v1/funding/")
             ],
+        }
+    if image_terms:
+        from .session_images import CATALOGUE, POST
+
+        services["images"] = {
+            "catalogue": CATALOGUE,
+            "post": POST,
+            "authentication": "session",
+            "offers": 1,
+            "offer": image_terms,
         }
     info = {
         **funding,
@@ -309,6 +320,17 @@ def render(template, info, offers, credits, preview, stub, status, unavailable):
             f'<section id="{name}"><h2>{title}</h2><p>{description}</p><ul>{cells}</ul>'
             f'<footer><a href="{escape(service["catalogue"])}">View terms (JSON)</a>'
             f"<code>POST {service['post']}</code></footer></section>"
+        )
+    if "images" in services:
+        service = services["images"]
+        offer = service["offer"]
+        jumps.append('<a href="#images">Image generation <span>1</span></a>')
+        sections.append(
+            '<section id="images"><h2>Image generation</h2>'
+            f'<p>{escape(offer["model"])} · OpenRouter · One 1,024 × 1,024 PNG · Low quality</p>'
+            f'<p>{offer["price"]:,} Inference Credits per image · Clear Brazil Session API Key required. '
+            'Download for 24 hours while the session remains open.</p>'
+            f'<footer><code>GET {service["catalogue"]}</code><code>POST {service["post"]}</code></footer></section>'
         )
     if credits:
         jumps.append(

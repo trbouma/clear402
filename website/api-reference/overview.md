@@ -14,6 +14,9 @@ Clear402 lets an app or agent buy one AI answer at a time. Choose a model, check
 Need credits first? The optional [funding gateway](funding.md) lets
 a harness collect a Clear Brazil top-up and save the token for later use.
 
+The optional [image generation pilot](images.md) uses a Session API Key
+funded with Clear Brazil Inference Credits. Check `/info` for availability.
+
 ## Base URL
 
 ```text

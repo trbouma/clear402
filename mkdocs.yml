@@ -42,6 +42,7 @@ nav:
       - Models and offers: api-reference/models.md
       - Funding gateway (pilot): api-reference/funding.md
       - Chat completions: api-reference/chat-completions.md
+      - Image generation (pilot): api-reference/images.md
       - Briefings (pilot): api-reference/briefings.md
       - Decisions (pilot): api-reference/decisions.md
       - HTTP API and retries: api.md
