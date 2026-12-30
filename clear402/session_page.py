@@ -9,7 +9,7 @@ from pathlib import Path
 
 from aiohttp import web
 
-from . import change
+from . import change, metered
 from . import funding as f
 from .funding import Failure, digest, require, verified
 from .qr import matrix
@@ -96,6 +96,8 @@ class SessionPage:
                 name = escape(meter.model)
                 if meter.boumster:
                     name = "Qwen3 8B · Boumster"
+                elif meter.route == metered.CLAUDE_ROUTE:
+                    name = "Claude Sonnet 4.6 · OpenRouter"
                 elif meter.qwen:
                     name = "Qwen3 Coder · OpenRouter"
                 if rates["provider"] == "gemini":
@@ -109,6 +111,11 @@ class SessionPage:
                     f"{rates['output_per_million']:,} output<br>"
                     f"Up to {self.inference.call_limit(meter):,} credits per call</p>"
                 )
+                if meter.route == metered.CLAUDE_ROUTE:
+                    prices.append(
+                        "<p>Claude reserves room for input first. Your balance and the "
+                        "per-call limit can shorten the answer. Set thinking to none.</p>"
+                    )
                 index = len(fields)
                 field = f"model{index}" if index else "model"
                 fields.append(

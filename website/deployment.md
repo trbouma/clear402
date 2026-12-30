@@ -278,6 +278,50 @@ and three rates in its catalogue. Validate provider usage and overhead
 before accepting real payments. To stop new quotes while retaining replay,
 set `paused: true` on this row and retain the source and recovery data.
 
+## Claude Sonnet 4.6 through OpenRouter
+
+Keep `CLEAR402_OPENROUTER_API_KEY` on the server. Append the following entry
+to the existing `metered` list to enable the coding offer. The change-enabled
+`inference-mistral` source supplies the Clear Brazil Inference Credit identity
+and change journal. OpenRouter receives the conversation and tool results.
+
+```yaml
+  - source: inference-mistral
+    route_id: metered-openrouter-claude-sonnet-4-6
+    model: openrouter://anthropic/claude-sonnet-4.6
+    operation: coding
+    input_per_million: 300000
+    cached_input_per_million: 30000
+    output_per_million: 1500000
+    prompt_overhead: 256
+    output_limit: 16384
+    max_tender: 100000
+```
+
+For Session API Keys, keep the Qwen3 Coder base offer and session inference
+enabled. Confirm that authenticated `GET /v1/models` lists
+`openrouter://anthropic/claude-sonnet-4.6`. Select that model in Goose
+using the existing Clear402 provider and an Inference Credit session.
+Leave thinking effort unset or choose **None**. Clear402 requests
+[standard generation without extended thinking](https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/claude-4-6).
+It streams the answer or structured tool calls after settlement.
+
+The example charges 300,000 credits per million uncached input tokens,
+30,000 per million reported cache reads and 1,500,000 per million output
+tokens. Clear402 rounds the combined charge up once per call. For example,
+1,000 input tokens including 600 cached, plus 200 output tokens, cost
+438 credits. The cache discount depends on reported usage.
+
+The 100,000-credit tender limit is separate from the 10,000-credit spending
+ceiling per call. Standard metering budgets for the full input estimate at
+the uncached rate before allocating output. Even with a full balance the
+answer will be shorter than 6,667 tokens at these rates, despite the
+16,384-token model setting. Long histories can leave no room for an answer.
+Start a fresh chat or reduce tool definitions if that happens.
+
+Set `paused: true` on the row to stop new calls while keeping recovery
+available. Preserve the source, change secret and receipt database.
+
 ## Qwen3 Coder 480B through OpenRouter
 
 This optional coding profile uses Clear Brazil Inference Credits. Append this

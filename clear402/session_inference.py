@@ -80,6 +80,13 @@ def parse(data, meter):
                 + ". This Gemini service uses minimal effort."
             )
         request_limit = 65536
+    elif meter.route == metered.CLAUDE_ROUTE:
+        # Accept large client defaults. The signed offer and balance still cap output.
+        request_limit = 128000
+        if data.pop("reasoning_effort", "none") not in ("none", "off"):
+            raise SessionRequestError(
+                "Omit reasoning_effort or choose none for Claude."
+            )
     elif "reasoning_effort" in data:
         raise SessionRequestError("Omit reasoning_effort for this session model.")
     if "max_tokens" in data and "max_completion_tokens" in data:
@@ -145,6 +152,7 @@ class SessionInference:
         for route, model in (
             (metered.QWEN_ROUTE, metered.QWEN_MODEL),
             (gemini.ROUTE, gemini.MODEL),
+            (metered.CLAUDE_ROUTE, metered.CLAUDE_MODEL),
             (metered.BOUMSTER_CODING, metered.BOUMSTER_MODELS[metered.BOUMSTER_CODING]),
         ):
             meter = meters.get(route)

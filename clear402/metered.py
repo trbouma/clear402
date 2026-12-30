@@ -35,6 +35,8 @@ BOUMSTER_CONTEXT = 2048
 BOUMSTER_7B_OUTPUT = 2048
 BOUMSTER_LARGE_CONTEXT = 8192
 MISTRAL_CHAT_ROUTE = "metered-openrouter-mistral-small"
+CLAUDE_ROUTE = "metered-openrouter-claude-sonnet-4-6"
+CLAUDE_MODEL = "openrouter://anthropic/claude-sonnet-4.6"
 QWEN_ROUTE = "metered-openrouter-qwen3-coder"
 QWEN_MODEL = "openrouter://qwen/qwen3-coder"
 MODEL = "numes-btc://deepseek/deepseek-v4.1-flash-1017"
@@ -290,7 +292,9 @@ def configure(
             isinstance(row, dict) and row.get("model") == hosted.MISTRAL_SMALL
         )
         google = isinstance(row, dict) and row.get("model") == gemini.MODEL
-        if qwen or mistral_chat or google:
+        claude = isinstance(row, dict) and row.get("model") == CLAUDE_MODEL
+        hosted_profile = qwen or mistral_chat or google or claude
+        if hosted_profile:
             row = row.copy()
             row.pop("model")
         # Additional session routes require an explicit operator choice.
@@ -338,6 +342,7 @@ def configure(
             or route in used
             or (route in BOUMSTER_MODELS) != boumster
             or (route == gemini.ROUTE) != google
+            or (route == CLAUDE_ROUTE) != claude
             or route in (ROUTE, CODING_ROUTE)
         ):
             raise ValueError("Invalid or conflicting metered route ID")
@@ -419,6 +424,20 @@ def configure(
             ):
                 raise ValueError("Invalid Qwen Inference Credit coding profile")
             model = QWEN_MODEL
+        if claude:
+            if (
+                source != "inference-mistral"
+                or model != hosted.MISTRAL_SMALL
+                or row["operation"] != "coding"
+                or secondary
+                or cached_rate is None
+                or row["prompt_overhead"] != 256
+                or row["output_limit"] != 16384
+                or row.get("max_tender") != MAX_INFERENCE_TENDER
+                or "response_model" in row
+            ):
+                raise ValueError("Invalid Claude Sonnet 4.6 coding profile")
+            model = CLAUDE_MODEL
         if google:
             if (
                 source != "inference-mistral"
@@ -456,7 +475,7 @@ def configure(
         if type(paused) is not bool:
             raise ValueError("Expected a boolean metered pause flag")
         structured = row["operation"] == "coding"
-        maximum = 16384 if qwen else 8192
+        maximum = 16384 if qwen or claude else 8192
         if boumster:
             maximum = max(BOUMSTER_CODING_TIMEOUTS) if local_coding else 512
             if (
@@ -480,7 +499,7 @@ def configure(
                 "max_tender",
                 tender,
                 MAX_INFERENCE_TENDER
-                if ((qwen or boumster) and not extra_session) or mistral_chat or google
+                if (hosted_profile or boumster) and not extra_session
                 else min(changes[p].limit, 10_000),
             ),
         ]:
@@ -492,13 +511,13 @@ def configure(
             route=route,
             policy=p,
             offer=change.Offer.build(p, model, tender, changes[p].journal)
-            if qwen or mistral_chat or boumster or google
+            if hosted_profile or boumster
             else changes[p],
             boumster=boumster,
             mistral_chat=mistral_chat,
             qwen=qwen,
             extra_session=extra_session,
-            extended=qwen or google,
+            extended=qwen or google or claude,
             allow_passthrough=passthrough if qwen else False,
             database=database,
             key=secret.encode(),
@@ -564,7 +583,7 @@ class Pilot:
 
     @property
     def dedicated_coding(self):
-        return self.route in (CODING_ROUTE, gemini.ROUTE) or self.qwen
+        return self.route in (CODING_ROUTE, gemini.ROUTE, CLAUDE_ROUTE) or self.qwen
 
     @property
     def context_bytes(self):
@@ -759,7 +778,7 @@ class Pilot:
                     and (self.extended or QUOTE in request.headers),
                 )
                 if (
-                    self.qwen or self.route == gemini.ROUTE
+                    self.qwen or self.route in (gemini.ROUTE, CLAUDE_ROUTE)
                 ) and "clear402_context" in data:
                     raise ValueError
                 messages = json.loads(canonical)
@@ -888,6 +907,9 @@ class Pilot:
                 self.model, messages, limit, btc_coding_limit=self.limit
             )
         if self.structured:
+            if self.route == CLAUDE_ROUTE:
+                # Keep extended thinking off. Never mutate the signed conversation.
+                messages = dict(messages, reasoning={"effort": "none"})
             return await coding.generate(self.model, messages, limit)
         if hosted.provider_for(self.model) == "numes-btc":
             return await hosted.metered_btc(self.model, messages, limit)

@@ -1,0 +1,202 @@
+"""Claude Sonnet via a local OpenRouter stand-in and disposable Clear proofs."""
+
+from unittest.mock import AsyncMock
+
+import pytest
+import test_session_inference as session
+from aiohttp import web
+from aiohttp.test_utils import TestServer
+from test_coding import BODY, FOLLOW
+from test_metered_coding import DISCOVERY
+from test_sessions import CLOSE, OWNER, SPEND
+
+from clear402 import hosted, metered
+
+case = session.case
+setup = session.setup
+pytestmark = pytest.mark.asyncio
+MODEL = metered.CLAUDE_MODEL
+PROFILE = {
+    "source": "inference-mistral",
+    "route_id": metered.CLAUDE_ROUTE,
+    "model": MODEL,
+    "operation": "coding",
+    "input_per_million": 300000,
+    "cached_input_per_million": 30000,
+    "output_per_million": 1500000,
+    "prompt_overhead": 256,
+    "output_limit": 16384,
+    "max_tender": 100000,
+}
+PATH = session.CHAT + "?route=" + metered.CLAUDE_ROUTE
+
+
+def start(setup, case, profile=PROFILE):
+    return setup[0](
+        [session.ROW, profile],
+        {session.discovery.sheet.MISTRAL: hosted.MISTRAL_SMALL},
+        funding_socket=case.path,
+        funding_tokens=True,
+        sessions=True,
+        session_inference=True,
+        session_page=True,
+        inference_refresh_max="100000",
+    )
+
+
+async def fund(client, case):
+    case.refresh_amount = 20000
+    body = dict(session.BODY, token=session.mint.token(20000, "old"))
+    r = await client.post(session.CREATE, json=body, headers=session.HEADERS)
+    assert r.status == 200, await r.text()
+    assert await session.balance(client) == (20000, 0)
+
+
+def result(tool=False):
+    # 30 uncached + 20 cached + 5 output cost 9 + 0.6 + 7.5 = 17.1.
+    data = session.output(tool=tool)
+    data["model"] = "anthropic/claude-sonnet-4.6"
+    data["usage"]["prompt_tokens_details"] = {"cached_tokens": 20}
+    return data
+
+
+async def test_discovery_and_standard_quote(setup, case):
+    payload = dict(BODY, model=MODEL, max_charge=10000, max_tokens=16384)
+    async with session.start(setup, case) as c:
+        previous = await (await c.get(DISCOVERY)).json()
+        assert MODEL not in str(previous)
+    async with start(setup, case) as c:
+        rows = (await (await c.get(DISCOVERY)).json())["data"]
+        assert [row for row in rows if row["model"] != MODEL] == previous["data"]
+        (offer,) = [row for row in rows if row["model"] == MODEL]
+        assert offer["model"] == MODEL and offer["coding"]["tools"]
+        assert offer["max_charge_limit"] == 10000
+        assert offer["max_tender"] == 100000
+        for field in (
+            "input_per_million",
+            "cached_input_per_million",
+            "output_per_million",
+        ):
+            assert offer[field] == PROFILE[field]
+        r = await c.post(PATH, json=payload)
+        assert r.status == 402, await r.text()
+        t = (await r.json())["terms"]
+        assert t["max_tokens"] == (10000 * 10 - 3 * t["input_bound"]) // 15
+        assert (await c.post(PATH, json=dict(payload, max_charge=10001))).status == 400
+        assert (
+            await c.post(
+                PATH, json=payload, headers={metered.MODE_HEADER: metered.PASS}
+            )
+        ).status == 400
+        assert (
+            await c.post(PATH, json=dict(payload, clear402_context=True))
+        ).status == 400
+
+
+async def test_session_tools_and_change(setup, case, monkeypatch):
+    seen = []
+
+    async def upstream(request):
+        assert request.headers["Authorization"] == "Bearer OPENROUTER"
+        assert (
+            "X-Cashu" not in request.headers
+            and "Idempotency-Key" not in request.headers
+        )
+        data = await request.json()
+        assert data["model"] == "anthropic/claude-sonnet-4.6"
+        assert data["reasoning"] == {"effort": "none"}
+        assert not data["stream"] and "reasoning_effort" not in data
+        assert 0 < data["max_tokens"] < 6667
+        assert data["tools"] == BODY["tools"]
+        if seen:
+            assert data["messages"][-2:] == FOLLOW["messages"][-2:]
+        seen.append(data)
+        return web.json_response(result(tool=len(seen) == 1))
+
+    server = web.Application()
+    server.router.add_post("/chat/completions", upstream)
+    pay = setup[1].accept_clear_payment_with_change
+    pay.side_effect = [session.change(20000, 18), session.change(19982, 18, "last")]
+    async with TestServer(server) as srv, start(setup, case) as c:
+        monkeypatch.setitem(
+            hosted.APIS, "openrouter", str(srv.make_url("/")).rstrip("/")
+        )
+        await fund(c, case)
+        models = await (await c.get("/v1/models", headers=SPEND)).json()
+        assert {m["id"] for m in models["data"]} == {session.MODEL, MODEL}
+        assert "Claude Sonnet 4.6" in await (await c.get("/sessions")).text()
+        body = dict(
+            BODY, model=MODEL, stream=True, max_tokens=128000, reasoning_effort="none"
+        )
+        r = await c.post(session.CHAT, json=body, headers=session.KEY)
+        assert r.status == 200, await r.text()
+        text = await r.text()
+        assert "developer__read" in text and "data: [DONE]" in text
+        assert await session.balance(c) == (19982, 0)
+        replay = await c.post(session.CHAT, json=body, headers=session.KEY)
+        assert await replay.text() == text
+        r = await c.post(session.CHAT, json=dict(FOLLOW, model=MODEL), headers=SPEND)
+        assert r.status == 200, await r.text()
+        assert await session.balance(c) == (19964, 0)
+        assert len(seen) == pay.await_count == 2
+        refund = await (await c.post(CLOSE, headers=OWNER)).json()
+        assert refund["refund"] == 19964
+
+
+async def test_recovery_after_pause(setup, case, monkeypatch):
+    gen = AsyncMock(return_value=result())
+    monkeypatch.setattr(metered.Pilot, "generate", gen)
+    pay = setup[1].accept_clear_payment_with_change
+    pay.side_effect = [TimeoutError(), session.change(20000, 18)]
+    body = dict(session.TEXT, model=MODEL)
+    async with start(setup, case) as c:
+        await fund(c, case)
+        assert (
+            await c.post(session.CHAT, json=body, headers=session.KEY)
+        ).status == 503
+        assert await session.balance(c) == (0, 20000)
+    async with start(setup, case, dict(PROFILE, paused=True)) as c:
+        assert (await c.post(session.RECOVER, headers=OWNER)).status == 200
+        assert await session.balance(c) == (19982, 0)
+        assert (
+            await c.post(session.CHAT, json=body, headers=session.KEY)
+        ).status == 200
+    gen.assert_awaited_once()
+
+
+async def test_invalid_usage_and_provider_outage_release_balance(
+    setup, case, monkeypatch
+):
+    invalid = result()
+    invalid["usage"]["prompt_tokens_details"]["cached_tokens"] = 51
+    gen = AsyncMock(side_effect=[invalid, hosted.ProviderRateLimited()])
+    monkeypatch.setattr(metered.Pilot, "generate", gen)
+    body = dict(session.TEXT, model=MODEL)
+    async with start(setup, case) as c:
+        await fund(c, case)
+        bad = await c.post(
+            session.CHAT, json=dict(body, reasoning_effort="high"), headers=SPEND
+        )
+        assert bad.status == 400
+        gen.assert_not_awaited()
+        for expected in ("coding_invalid_response", "provider_unavailable"):
+            response = await c.post(session.CHAT, json=body, headers=SPEND)
+            assert response.status == 502
+            assert (await response.json())["error"]["code"] == expected
+            assert await session.balance(c) == (20000, 0)
+    setup[1].accept_clear_payment_with_change.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"operation": "chat"},
+        {"route_id": "unreviewed"},
+        {"response_model": "unreviewed"},
+        {"pass_through": True},
+        {"cached_input_per_million": 300001},
+    ],
+)
+async def test_reject_invalid_profile(setup, case, overrides):
+    with pytest.raises(ValueError):
+        start(setup, case, dict(PROFILE, **overrides))
