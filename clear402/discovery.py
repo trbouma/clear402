@@ -22,6 +22,7 @@ def register(
     briefing,
     collection,
     funding,
+    session_catalogue=None,
 ):
     # Only advertise public operations. Never serialize handlers, credentials or
     # recovery-only offers. Keep large catalogues behind same-origin links.
@@ -93,7 +94,7 @@ def register(
                 ),
             }
     credits = funding.get("funding_credits", [])
-    if credits:
+    if credits or session_catalogue:
         services["funding"] = {
             "credits": "#/funding_credits",
             "offers": len(credits),
@@ -133,6 +134,9 @@ def register(
     monitored = {m.route: m for m in meters if m.monitor and not m.paused}
 
     def snapshot():
+        if session_catalogue:
+            credits[:] = session_catalogue.offers(True)["funding_credits"]
+            services["funding"]["offers"] = len(credits)
         # Keep volatile status out of signed terms and recovery identities.
         status = {route: m.monitor.status(m.model) for route, m in monitored.items()}
         if all(state == "Online" for state in status.values()):

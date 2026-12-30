@@ -457,7 +457,7 @@
       const creditName = () => picker.selectedOptions[0]?.dataset.name || "credits";
       const hasModels = () => Number(picker.selectedOptions[0]?.dataset.models) > 0;
       function choose(data) {
-        if (data) picker.value = data.keyset_id + ":" + data.unit;
+        if (data) picker.value = data.mint + ":" + data.keyset_id + ":" + data.unit;
         const item = picker.selectedOptions[0];
         if (!item || (data && item.dataset.mint !== data.mint)) {
           // A retired credit can still have a recoverable balance.
@@ -479,7 +479,11 @@
         return {mint, unit, keyset_id:keyset};
       }
       picker.onchange = () => choose();
-      choose();
+      if (picker.options.length) choose();
+      else {
+        el("generate").disabled = true;
+        el("limit").textContent = "No credits currently listed. Existing sessions can still be recovered.";
+      }
       function mask(id) {
         el(id).type = "password";
         document.querySelector('[data-show="' + id + '"]').textContent = "Show";
@@ -540,9 +544,18 @@
         const token = el("incoming").value.trim();
         if (!token) return say("Paste a Credit Key first.");
         const info = await api("inspect", {token});
-        const selected = choose();
+        // Inspection may identify an unlisted credit or a keyset added since page load.
+        // Only a verified inspection can add a token-only option to this tab.
+        const selected = adding ? choose() : null;
         if (adding && (info.mint !== selected.mint || info.unit !== selected.unit ||
             info.keyset_id !== selected.keyset_id)) throw Error("credit_mismatch");
+        if (!adding && !Array.from(picker.options).some(o =>
+            o.dataset.mint === info.mint && o.dataset.unit === info.unit && o.dataset.keyset === info.keyset_id)) {
+          const option = new Option(info.unit, info.mint + ":" + info.keyset_id + ":" + info.unit);
+          Object.assign(option.dataset, {name:info.unit, mint:info.mint, unit:info.unit,
+            keyset:info.keyset_id, limit:info.amount, models:0, qr:0});
+          picker.add(option);
+        }
         choose(info);
         if (adding && info.amount > Number(el("extra").max)) throw Error("combined_limit");
         deposit = {token, amount:info.amount};

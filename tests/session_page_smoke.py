@@ -260,8 +260,10 @@ const assert=require('node:assert/strict');
 
 
 @pytest.mark.asyncio
-async def test_clearcare_without_models(setup, case):
+@pytest.mark.parametrize("dynamic", [False, True])
+async def test_clearcare_without_models(setup, case, dynamic):
     import test_session_independent as care
+    import test_session_mints as discovered
 
     script = BROWSER.split(" await p.fill('#amount'")[0] + r"""
  await p.click('#pasteNew');
@@ -290,7 +292,8 @@ async def test_clearcare_without_models(setup, case):
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
 """
-    async with care.start(setup, case) as client:
+    start = discovered.start if dynamic else care.start
+    async with start(setup, case) as client:
         proc = await asyncio.create_subprocess_exec(
             "node", "-e", script, str(client.make_url("/sessions")),
             care.mint.token(75, "browser", credit=care.CARE),

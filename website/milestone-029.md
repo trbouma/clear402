@@ -105,7 +105,16 @@ in its original credit.
 
 ## Can I fund a key before a model is available?
 
-Yes, when the provider explicitly accepts that credit for funding.
+Yes. A provider can approve a single credit or choose to accept eligible
+credits from a trusted Clear mint. With mint discovery enabled, Clear402
+checks the mint for new credits about once a minute. A treasurer can issue
+a new credit without waiting for a separate funding rule for that credit.
+
+For example, you could paste a Credit Key today, keep the balance in its
+own session and check for compatible models later. The mint verifies the
+funds. The provider decides which models accept that credit and at what rate.
+You can withdraw the balance even if the model list stays empty.
+
 In a local test, we opened a session with **75 ClearCare credits** and
 added **10** more. The key showed **85 available** and an empty model list.
 Trying to use a model that accepted other credits left all 85 untouched.

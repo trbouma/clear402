@@ -61,11 +61,11 @@ class Sessions:
         try:
             self.backend = gateway.select(f.TERMS)
         except Failure:
-            if not self.independent:
+            if not self.independent and not gateway.catalogue.sockets:
                 raise ValueError(
                     "Sessions require Clear Brazil Inference Credits"
                 ) from None
-            self.backend = self.independent[0]
+            self.backend = self.independent[0] if self.independent else None
         self.gateway = gateway
         self.inference = None
         self.page = None
@@ -120,9 +120,16 @@ class Sessions:
 
     def accepts(self, backend, *, online=False):
         """Funding permission never adds a model or changes completion authorization."""
-        if backend.dest.independent_session_name:
+        if (
+            backend.dest.independent_session_name
+            or backend.dest.credit in self.gateway.catalogue.active
+        ):
             return True
-        if not self.inference:
+        p = backend.dest.credit
+        if (
+            self.gateway.backends.get((p.unit, p.keyset)) is not backend
+            or not self.inference
+        ):
             return False
         lookup = self.inference.online if online else self.inference.group
         return bool(lookup(backend.dest.terms))
@@ -136,7 +143,7 @@ class Sessions:
         )
 
     def prepare(self, creation, recovery, spend, token):
-        backend = self.gateway.for_token(token)
+        backend = self.gateway.for_token(token, session=True)
         amount, notes = f.inspect(token, backend.dest.credit)
         binding = {
             "creation": creation,
@@ -155,7 +162,7 @@ class Sessions:
                     )
                     return job
                 limit = backend.refresh_limit
-                if backend.dest.terms != f.TERMS:
+                if backend.dest.terms != f.TERMS or backend is not self.backend:
                     require(
                         self.accepts(backend, online=True), 400, "unsupported_credit"
                     )
@@ -213,7 +220,7 @@ class Sessions:
         require(creation not in self.busy, 409, "deposit_pending")
         self.busy.add(creation)
         try:
-            result = await self.gateway.select(job["credit"]).exchange(
+            result = await self.gateway.catalogue.backend(job["credit"]).exchange(
                 "refresh", {"token": job["token"]}, job["retry"]
             )
             amount, notes = f.inspect(result["token"], policy(job))

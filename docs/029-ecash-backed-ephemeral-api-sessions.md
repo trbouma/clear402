@@ -712,6 +712,51 @@ Synthetic tests funded 75 ClearCare credits, added 10, restarted and
 retrieved the same 85-credit refund twice. A separate simulated OakGate
 QR flow returned all 100 credits. These checks used local mint fixtures.
 
+### Discovering session credits from trusted Clear mints
+
+An operator can accept new credits from an entire Clear mint. This is an
+opt-in custody decision. Leave `CLEAR402_SESSION_MINTS` unset to retain
+the existing per-credit configuration. Enabling discovery covers future
+eligible credits from that mint, including credits issued by other treasurers.
+
+Set `CLEAR402_SESSIONS=1` and `CLEAR402_FUNDING_TOKENS=1` with the existing
+durable encrypted funding store. Keep the normal session inference and page
+switches enabled for the web flow. Supply a JSON array in
+`CLEAR402_SESSION_MINTS`, for example in the Compose environment.
+
+```dotenv
+CLEAR402_SESSION_MINTS=[{"mint":"https://clear.example","socket":"/run/clear/mint.sock"}]
+```
+
+Use the same private socket as any existing funding routes for that mint.
+The socket must be mounted inside the container and support `GET /v1/info`,
+`GET /v1/keysets`, `POST /v1/checkstate` and `POST /v1/token/refresh`.
+The Credit Key supplies the claimed mint, CMU and keyset. Only operator
+configuration determines the network destination.
+
+- At startup and approximately every minute Clear402 checks the mint URL,
+  zero-fee refresh contract and 24-hour replay window, then reads active,
+  unambiguous Clear keysets with no input fees or expiry. A failed check
+  removes that mint's discovered offers until the next successful poll.
+  Existing explicit routes keep their original permissions.
+- Publicly listed identities appear in `/info`, Services and Sessions.
+  New public offers include token refresh for compatible funding clients.
+  Discovery alone adds no QR receiver, split operation or inference route.
+  Unlisted identities can fund a session by presenting the matching Credit
+  Key directly. They stay out of the discovered public listings.
+- Inspection checks the token structure and exact identity. Funding requires
+  the mint to exchange the proofs successfully. Each key holds one identity.
+  The default combined limit is 1,000 credits, subject to existing
+  identity-specific limits and any lower model tender limit.
+- A pending request keeps its original identity and mint retry key. Keep the
+  private mint binding in place until pending operations finish. A mint can
+  replay a saved exchange in drain mode. Closure of a settled session uses
+  its encrypted balance even if the keyset disappears from discovery.
+
+Before taking funds, verify the advertised identity and the session's
+authenticated model list. A successful deposit can legitimately return an
+empty model list. The operator configures pricing and inference separately.
+
 ### Enabling a model for another Clear credit
 
 Keep the existing Inference Credit configuration. Pin the additional

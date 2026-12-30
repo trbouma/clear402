@@ -193,6 +193,7 @@ def create_app(
     lightning=False,
     funding_socket="",
     funding_routes="",
+    session_mints="",
     funding_tokens=False,
     sessions=False,
     session_inference=False,
@@ -1018,14 +1019,14 @@ def create_app(
 
     session_store = None
     funding_info = {}
-    if funding_socket or funding_routes:
+    if funding_socket or funding_routes or session_mints:
         from .funding import Gateway
 
         if preview or paid_stub:
             raise ValueError("Funding requires a live gateway")
         gateway = Gateway(
             funding_socket, database, cipher, routes,
-            setting=funding_routes, tokens=funding_tokens, inference_refresh_max=inference_refresh_max,
+            session_mints=session_mints, setting=funding_routes, tokens=funding_tokens, inference_refresh_max=inference_refresh_max,
         )
         funding_info = gateway.register(app, sessions=sessions)
         if sessions:
@@ -1157,6 +1158,7 @@ def create_app(
         routes=[describe(p) for p in active], cash=[describe(p) for p in cash_routes],
         meters=meters.values(), decisions=pilot, briefing=briefing, collection=collection,
         funding=funding_info,
+        session_catalogue=gateway if session_mints else None,
     )
     return app
 
@@ -1207,6 +1209,7 @@ async def startup():
         database,
         paid_stub=mode == "paid-stub",
         cipher=receiver_cipher(secret),
+        session_mints=os.getenv("CLEAR402_SESSION_MINTS", ""),
         funding_routes=os.getenv("CLEAR402_FUNDING_ROUTES", ""),
         funding_socket=os.getenv("CLEAR402_FUNDING_SOCKET", ""),
         funding_tokens=os.getenv("CLEAR402_FUNDING_TOKENS") == "1",

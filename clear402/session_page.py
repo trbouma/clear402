@@ -24,12 +24,13 @@ class SessionPage:
         if store.independent and not store.accepts(self.backend):
             self.backend = store.independent[0]
         if (
-            not self.backend.dest.receiver
+            self.backend
+            and not self.backend.dest.receiver
             and not self.backend.dest.independent_session_name
         ):
             raise ValueError("Session page requires Inference Credit QR funding")
         self.inference = store.inference
-        self.maximum = self.store.funding_limit(self.backend)
+        self.maximum = self.store.funding_limit(self.backend) if self.backend else f.MAX
         self.busy = set()
         with store.transaction() as db:
             db.execute("""CREATE TABLE IF NOT EXISTS session_topups (
@@ -54,21 +55,30 @@ class SessionPage:
         options, rates_html, models_html = [], [], []
         fields = []
         for backend in sorted(
-            self.store.gateway.backends.values(), key=lambda b: b is not self.backend
+            [
+                *self.store.gateway.backends.values(),
+                *self.store.gateway.catalogue.published(),
+            ],
+            key=lambda b: b is not self.backend,
         ):
             dest = backend.dest
             group = self.inference.group(dest.terms)
-            if not self.store.accepts(backend):
+            independent = (
+                dest.independent_session_name
+                or self.store.gateway.catalogue.label(backend)
+            )
+            if not independent and not group:
                 continue
             label = (
                 "Clear Brazil · Inference Credits"
                 if dest.terms == f.TERMS
-                else dest.independent_session_name
-                or next(iter(group.values())).friendly_name
+                else independent or next(iter(group.values())).friendly_name
             )
             name = "Inference Credits" if dest.terms == f.TERMS else label
-            marker = escape(dest.credit.keyset + ":" + dest.credit.unit)
-            hidden = "" if backend is self.backend else " hidden"
+            marker = escape(
+                dest.credit.mint + ":" + dest.credit.keyset + ":" + dest.credit.unit
+            )
+            hidden = "" if not options else " hidden"
             online = self.inference.online(dest.terms)
             options.append(
                 f'<option value="{marker}" data-name="{escape(name)}" data-mint="{escape(dest.credit.mint)}" '
@@ -114,7 +124,7 @@ class SessionPage:
                     or (
                         "No compatible models are available. You can fund this session, top it up "
                         "and collect the balance with your Recovery Key. Inference is unavailable."
-                        if dest.independent_session_name
+                        if independent
                         else "No session models are online."
                     )
                 )
@@ -249,7 +259,7 @@ class SessionPage:
         try:
             token = standard(value)
             require(isinstance(token, str))
-            backend = self.store.gateway.for_token(token)
+            backend = self.store.gateway.for_token(token, session=True)
             amount, _ = f.inspect(token, backend.dest.credit)
             require(amount > 0)
             return token, amount, backend
@@ -316,7 +326,7 @@ class SessionPage:
                     require(
                         data["amount"]
                         <= self.store.funding_limit(
-                            self.store.gateway.select(job["credit"])
+                            self.store.gateway.catalogue.backend(job["credit"])
                         )
                     )
                     row = db.execute(
@@ -349,7 +359,7 @@ class SessionPage:
         require(job["state"] == "active", 409, "session_closed")
         require("purchase" not in job, 409, "purchase_pending")
         require("topup" not in job, 409, "topup_pending")
-        backend = self.store.gateway.select(job["credit"])
+        backend = self.store.gateway.catalogue.backend(job["credit"])
         require(self.store.accepts(backend, online=True), 503, "provider_unavailable")
         require(
             describe(job)["available"] + amount <= self.store.funding_limit(backend),
@@ -417,7 +427,7 @@ class SessionPage:
         return job
 
     async def redeem(self, job):
-        backend = self.store.gateway.select(job["credit"])
+        backend = self.store.gateway.catalogue.backend(job["credit"])
         pending = job["topup"]
         require(
             time.time() < pending["started"] + f.RECOVERY_SECONDS,

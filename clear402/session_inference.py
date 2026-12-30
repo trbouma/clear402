@@ -147,7 +147,11 @@ class SessionInference:
             (metered.BOUMSTER_CODING, metered.BOUMSTER_MODELS[metered.BOUMSTER_CODING]),
         ):
             meter = meters.get(route)
-            if meter is None and (route != metered.QWEN_ROUTE or store.independent):
+            if meter is None and (
+                route != metered.QWEN_ROUTE
+                or store.independent
+                or store.gateway.catalogue.sockets
+            ):
                 continue
             if (
                 not meter

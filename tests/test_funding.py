@@ -134,6 +134,9 @@ async def case(tmp_path):
             obj.update(status=s.status, token=getattr(s, "incoming", NEW))
             if s.gate:
                 await s.gate.wait()
+        elif request.path == "/v1/keysets":
+            assert request.method == "GET" and "Authorization" not in request.headers
+            obj = {"keysets": s.keysets}
         elif request.path == "/v1/info":
             obj = {
                 "mint_url": getattr(s, "exchange_credit", f.CREDIT).mint,

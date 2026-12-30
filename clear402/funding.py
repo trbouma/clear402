@@ -136,6 +136,33 @@ def validate_quote(data, amount, dest):
         )
 
 
+async def upstream(socket, path, body=None, headers=None):
+    # Operator-provisioned Unix socket only. No redirects or proxy env.
+    async with (
+        ClientSession(
+            connector=UnixConnector(path=socket),
+            timeout=ClientTimeout(total=15),
+            auto_decompress=False,
+            headers={"Accept-Encoding": "identity"},
+        ) as session,
+        session.request(
+            "GET" if body is None else "POST",
+            "http://localhost" + path,
+            json=body,
+            headers=headers,
+            allow_redirects=False,
+        ) as r,
+    ):
+        if r.status != 200:
+            if r.status in (400, 404, 409, 429):
+                raise Failure(
+                    r.status,
+                    "mint_rejected" if r.status != 429 else "retry_later",
+                )
+            raise Failure(503, "retry_same_request")
+        return await read(r.content, 65536)
+
+
 class Backend:
     """One pinned credit. No mutable request-specific routing state."""
 
@@ -145,30 +172,7 @@ class Backend:
         self.socket = dest.socket
 
     async def upstream(self, path, body=None, headers=None):
-        # Operator-provisioned Unix socket only. No redirects or proxy env.
-        async with (
-            ClientSession(
-                connector=UnixConnector(path=self.socket),
-                timeout=ClientTimeout(total=15),
-                auto_decompress=False,
-                headers={"Accept-Encoding": "identity"},
-            ) as session,
-            session.request(
-                "GET" if body is None else "POST",
-                "http://localhost" + path,
-                json=body,
-                headers=headers,
-                allow_redirects=False,
-            ) as r,
-        ):
-            if r.status != 200:
-                if r.status in (400, 404, 409, 429):
-                    raise Failure(
-                        r.status,
-                        "mint_rejected" if r.status != 429 else "retry_later",
-                    )
-                raise Failure(503, "retry_same_request")
-            return await read(r.content, 65536)
+        return await upstream(self.socket, path, body, headers)
 
     @property
     def quote_limit(self):
@@ -433,6 +437,7 @@ class Gateway:
         routes,
         *,
         setting="",
+        session_mints="",
         tokens=False,
         inference_refresh_max="",
     ):
@@ -448,6 +453,9 @@ class Gateway:
         legacy = Destination(CREDIT, socket, RECEIVER, RELAY)
         pins = destinations(setting, legacy, routes, tokens)
         self.backends = {key: Backend(self, pin) for key, pin in pins.items()}
+        from .session_credits import Catalogue
+
+        self.catalogue = Catalogue(self, session_mints, pins)
         self.tokens = tokens
         self.db = str(database) + ".funding"
         self.cipher = cipher
@@ -552,7 +560,7 @@ class Gateway:
             require(backend.dest.credit.mint == data["mint"])
         return backend
 
-    def for_token(self, token):
+    def for_token(self, token, *, session=False, refresh=False):
         # Decode locally for routing only. Backend revalidates every proof
         # against its pinned policy before contacting that mint.
         require(
@@ -564,7 +572,14 @@ class Gateway:
             (keyset,) = {p.id for p in decoded.get_proofs()}
         except (TypeError, ValueError, AttributeError):
             raise Failure(400, "invalid_token") from None
-        return self.select({"mint": mint, "unit": decoded.unit, "keyset_id": keyset})
+        terms = {"mint": mint, "unit": decoded.unit, "keyset_id": keyset}
+        if session:
+            return self.catalogue.backend(terms)
+        if refresh and mint in self.catalogue.sockets:
+            backend = self.catalogue.backend(terms)
+            if self.catalogue.label(backend):
+                return backend
+        return self.select(terms)
 
     async def dispatch(self, request):
         require(not request.query and "X-Cashu" not in request.headers)
@@ -590,9 +605,9 @@ class Gateway:
                         require(set(data) == {"Ys", "unit", "keyset_id"})
                         backend = self.select(data)
                     return await backend.proof_status({"Ys": data["Ys"]})
-                return await self.for_token(data.get("token")).exchange(
-                    operation, data, credential(request, "Idempotency-Key")
-                )
+                return await self.for_token(
+                    data.get("token"), refresh=operation == "refresh"
+                ).exchange(operation, data, credential(request, "Idempotency-Key"))
             if request.path == DISCOVERY["quote"]:
                 require("Authorization" not in request.headers)
                 return await self.select(data, qr=True).quote(request, data)
@@ -637,8 +652,12 @@ class Gateway:
             self.active -= 1
 
     def register(self, app, *, sessions=False):
-        offers = []
-        info = {"funding_credits": offers}
+        if self.catalogue.sockets:
+            if not sessions or not self.tokens:
+                raise ValueError(
+                    "Trusted session mints require sessions and token refresh"
+                )
+            app.cleanup_ctx.append(self.catalogue.lifecycle)
         if any(b.dest.receiver for b in self.backends.values()):
             app.router.add_post(DISCOVERY["quote"], self.handle)
             app.router.add_get(DISCOVERY["status"], self.handle, allow_head=False)
@@ -646,7 +665,12 @@ class Gateway:
         if self.tokens:
             for operation, path in TOKEN_PATHS.items():
                 app.router.add_post(path, self.handle, name=operation)
-        for backend in self.backends.values():
+        return self.offers(sessions)
+
+    def offers(self, sessions):
+        offers = []
+        info = {"funding_credits": offers}
+        for backend in [*self.backends.values(), *self.catalogue.published()]:
             dest = backend.dest
             offer = dict(dest.terms, max_amount=MAX, fee=0)
             if dest.receiver:
@@ -655,12 +679,21 @@ class Gateway:
                 if backend.quote_limit > MAX:
                     offer["max_quote_amount"] = backend.quote_limit
             if self.tokens:
-                offer.update(TOKEN_PATHS, recovery_seconds=RECOVERY_SECONDS, max_ys=128)
+                if (dest.credit.unit, dest.credit.keyset) in self.backends:
+                    offer.update(
+                        TOKEN_PATHS, recovery_seconds=RECOVERY_SECONDS, max_ys=128
+                    )
+                else:
+                    offer.update(
+                        refresh=TOKEN_PATHS["refresh"],
+                        recovery_seconds=RECOVERY_SECONDS,
+                    )
                 if backend.refresh_limit > MAX:
                     offer["max_refresh_amount"] = backend.refresh_limit
-            if sessions and dest.independent_session_name:
+            label = dest.independent_session_name or self.catalogue.label(backend)
+            if sessions and label:
                 offer["session_funding"] = {
-                    "name": dest.independent_session_name,
+                    "name": label,
                     "allow_without_models": True,
                 }
             offers.append(offer)
