@@ -44,8 +44,8 @@ Clear402 found room for a reply and why the call cost only 55 credits.
 ## 030 · The Economics of Successful Task Completion
 
 [Which AI built the best timer for the credits?](milestone-030.md)
-Three models tried the same assignment in Goose Desktop. The cheapest
-timer counted past zero. See what 2,360 credits bought in 43 seconds.
+Five models built the same timer in Goose Desktop. Qwen3 Coder was fastest.
+Qwen4 met the brief in 88 lines and led us to lower its price.
 
 ## 029 · Ecash-Backed Ephemeral API Sessions
 

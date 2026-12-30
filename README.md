@@ -11,7 +11,7 @@ receiving wallet. The Chat Completions API also supports opt-in
 
 [031 · Token Estimation and Context Management](docs/031-token-estimation-and-context-management.md) — [Why did a short request almost fill the model’s context window?](website/milestone-031.md) Follow the Retro Digital Clock request and see how providers could choose a counting method for each model.
 
-[030 · The Economics of Successful Task Completion](docs/030-the-economics-of-successful-task-completion.md) — [Compare three Pomodoro timers](website/milestone-030.md). Goose Desktop used one prepaid balance across three models. All 19 calls settled, but only Qwen3 Coder delivered a working timer without repairs.
+[030 · The Economics of Successful Task Completion](docs/030-the-economics-of-successful-task-completion.md) — [Compare five Pomodoro timers](website/milestone-030.md). All 27 calls settled. Qwen4 passed the core checks for $0.001422 in upstream fees. See how changing its rate affects what a credit buys.
 
 [029 · Ecash-Backed Ephemeral API Sessions](docs/029-ecash-backed-ephemeral-api-sessions.md) — [Switch models and providers on one prepaid balance](website/milestone-029.md). Unmodified Goose Desktop used the same Session API Key to switch from Google’s Gemini 3.1 Flash-Lite to self-hosted Qwen3 8B and spend the remaining credits through Clear402.
 
