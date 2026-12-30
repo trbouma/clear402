@@ -5,6 +5,8 @@ It accepts Lightning and Clear Mint Notes through a dedicated Safebox-Acorn
 receiving wallet. The Chat Completions API also supports opt-in
 [Cashu sat payments with change](website/api.md#cashu-sats-with-change). The gateway needs no mint secrets or treasury credentials.
 
+[033 · The Economics of Inference Failure, Retries and Settlement Risk](docs/033-the-economics-of-inference-failure-retries-and-settlement-risk.md) — [Who pays when the answer never arrives?](website/milestone-033.md) Compare 17 Clear402 settlements with OpenRouter’s bill for three attempts to create one PDF.
+
 [032 · Prepaid Generative Media](docs/032-prepaid-generative-media.md) — [Could the credits that planned a barbecue also pay for its poster?](website/milestone-032.md) The proposed Taskwell Image Wizard shows how to quote, deliver and recover an image purchase.
 
 [031 · Token Estimation and Context Management](docs/031-token-estimation-and-context-management.md) — [Why did a short request almost fill the model’s context window?](website/milestone-031.md) Follow the Retro Digital Clock request and see how providers could choose a counting method for each model.

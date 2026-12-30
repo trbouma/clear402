@@ -24,6 +24,11 @@ title: Clear402
 See how a neocloud could pre-sell 10,000 credits to one manufacturer
 without provisioning API keys for 1,000 devices.
 
+## 033 · The Economics of Inference Failure, Retries and Settlement Risk
+
+[Who pays when the answer never arrives?](milestone-033.md)
+Goose completed 17 calls without delivering the PDF. See how much the customer spent and what the provider paid for retries.
+
 ## 032 · Prepaid Generative Media
 
 [Could the credits that planned a barbecue also pay for its poster?](milestone-032.md)

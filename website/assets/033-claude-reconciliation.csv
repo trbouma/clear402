@@ -1,0 +1,4 @@
+date,attempt,start_minute_utc,end_minute_utc,stop_reason,call_ceiling_credits,settled_calls,settled_input_tokens,settled_cached_input_tokens,settled_output_tokens,charged_credits,openrouter_usd,estimated_settled_cost_usd,difference_usd
+2026-12-30,1,16:48,16:49,budget,10000,6,26943,0,609,8999,0.089964,0.089964,0.000000
+2026-12-30,2,17:09,17:13,output_limit,10000,4,17380,0,668,6217,0.357528,0.062160,0.295368
+2026-12-30,3,17:17,17:30,timeout,30000,7,38543,0,899,12914,0.241335,0.129114,0.112221
