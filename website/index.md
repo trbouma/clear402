@@ -33,6 +33,11 @@ works and who controls the balance after a purchase.
 See how a neocloud could pre-sell 10,000 credits to one manufacturer
 without provisioning API keys for 1,000 devices.
 
+## 035 · Delegated Prepaid Keys and Hierarchical Purchasing Power
+
+[Could your assistant hire help without giving anyone the ability to cash out?](milestone-035.md)
+See how Clear402 could [manage proofs, not accounts](milestone-035.md#manage-proofs-not-accounts) as an assistant divides 100,000 credits among three workers.
+
 ## 034 · Proof-Backed API Keys (PBAK)
 
 [Which key should you give an AI assistant?](milestone-034.md)

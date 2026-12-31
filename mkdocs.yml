@@ -49,6 +49,7 @@ nav:
       - HTTP API and retries: api.md
   - Policy briefs:
       - From one account to none: policy-briefs/accountless-inference.md
+  - "035 · Delegated Prepaid Keys and Hierarchical Purchasing Power": milestone-035.md
   - "034 · Proof-Backed API Keys (PBAK)": milestone-034.md
   - "033 · The Economics of Inference Failure, Retries and Settlement Risk": milestone-033.md
   - "032 · Prepaid Generative Media": milestone-032.md

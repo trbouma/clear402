@@ -15,6 +15,8 @@ receiving wallet. The Chat Completions API also supports opt-in
 
 ## Project milestones
 
+[035 · Delegated Prepaid Keys and Hierarchical Purchasing Power](docs/035-delegated-prepaid-keys-and-hierarchical-purchasing-power.md) — [How could an agent share its budget?](website/milestone-035.md) A proposal for giving each worker a spending allowance while the funder keeps sole withdrawal authority.
+
 [034 · Proof-Backed API Keys (PBAK)](docs/034-proof-backed-api-keys.md) — [Which key should you give an agent?](website/milestone-034.md) Learn how a Credit Key funds a session, a Prepaid Key spends from it and a Recovery Key lets the funder collect the remainder.
 
 [033 · The Economics of Inference Failure, Retries and Settlement Risk](docs/033-the-economics-of-inference-failure-retries-and-settlement-risk.md) — [Who pays when the answer never arrives?](website/milestone-033.md) Compare 17 Clear402 settlements with OpenRouter’s bill for three attempts to create one PDF.

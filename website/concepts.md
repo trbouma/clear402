@@ -17,6 +17,10 @@ description: Choose between a transferable Credit Key and a Prepaid Key, and lea
 
 **Proof-Backed API Key (PBAK)** is the technical term for a **Prepaid Key**. Older versions of Clear402 called it a *Session API Key*. Your existing key still works. A conventional API key often authorizes usage against a provider account. A Clear402 Prepaid Key authorizes spending against digital notes that Clear402 holds for one session. The operator keeps any upstream provider API key private.
 
+## Sharing a key and delegating an allowance
+
+Today, two people with copies of the same Prepaid Key can spend from the same balance. [Delegated Prepaid Keys](milestone-035.md) are a proposal to give each worker a separate allowance. A worker could return unused credits to its parent. Only the root Recovery Key holder could withdraw the family’s remaining credits.
+
 ## Follow 200 credits through Goose
 
 In a [live test with unmodified Goose](milestone-029.md), the funder paid 100 Inference Credits from OakGate by QR. Goose used a Prepaid Key and spent 12 credits. The funder added another 100, bringing the available balance to 188. Goose spent 7 more with the same key. The funder used the Recovery Key to close the session and collected **181 credits** in OakGate.
@@ -24,6 +28,8 @@ In a [live test with unmodified Goose](milestone-029.md), the funder paid 100 In
 A payment-aware client can instead [pay with a Credit Key](milestone-025.md). In that case the client must save the change itself. The earlier modified Goose client did exactly that. Both approaches remain useful.
 
 ## What backs an Inference Session?
+
+[Manage proofs, not accounts](milestone-035.md#manage-proofs-not-accounts) means each session’s purchasing power comes from the specific unspent notes Clear402 holds for it. The balance is a summary. Under the delegation proposal, every child would need its own separate notes before it could spend.
 
 A **Cashu proof** is a digital note issued by a mint. A **Credit Key** packages proofs into a transferable Cashu token. The supported `cashuB` and `cashub1` encodings can represent the same proofs. Converting between them creates no additional value.
 
