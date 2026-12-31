@@ -199,6 +199,8 @@ def create_app(
     session_inference=False,
     image_price="",
     image_output_per_million="",
+    svg_cap="",
+    svg_rate="",
     session_page=False,
     cashu_sats="",
     change_limits="",
@@ -1041,8 +1043,8 @@ def create_app(
     elif sessions:
         raise ValueError("Sessions require the Funding Gateway")
 
-    image_terms = None
-    if (image_price or image_output_per_million) and not session_inference:
+    image_terms = svg_terms = None
+    if (image_price or image_output_per_million or svg_cap or svg_rate) and not session_inference:
         raise ValueError("Session images require session inference")
     if session_inference:
         from .session_inference import SessionInference
@@ -1056,8 +1058,10 @@ def create_app(
         from . import session_images
 
         image_terms = session_images.install(
-            app, session_store.inference, database, changes, image_price, image_output_per_million
+            app, session_store.inference, database, changes, image_price, image_output_per_million, svg_cap, svg_rate
         )
+        if session_store.inference.images:
+            svg_terms = session_store.inference.images.svg
 
     if session_page:
         from .session_page import SessionPage
@@ -1171,7 +1175,7 @@ def create_app(
         routes=[describe(p) for p in active], cash=[describe(p) for p in cash_routes],
         meters=meters.values(), decisions=pilot, briefing=briefing, collection=collection,
         funding=funding_info,
-        session_catalogue=gateway if session_mints else None, image_terms=image_terms,
+        session_catalogue=gateway if session_mints else None, image_terms=image_terms, svg_terms=svg_terms,
     )
     return app
 
@@ -1228,6 +1232,8 @@ async def startup():
         funding_tokens=os.getenv("CLEAR402_FUNDING_TOKENS") == "1",
         sessions=os.getenv("CLEAR402_SESSIONS") == "1",
         session_inference=os.getenv("CLEAR402_SESSION_INFERENCE") == "1",
+        svg_cap=os.getenv("CLEAR402_SESSION_RECRAFT_MAX_CHARGE", "").strip(),
+        svg_rate=os.getenv("CLEAR402_SESSION_RECRAFT_OUTPUT_PER_MILLION", "").strip(),
         image_price=os.getenv("CLEAR402_SESSION_IMAGE_PRICE", "").strip(),
         image_output_per_million=os.getenv("CLEAR402_SESSION_IMAGE_OUTPUT_PER_MILLION", "").strip(),
         session_page=os.getenv("CLEAR402_SESSION_PAGE") == "1",

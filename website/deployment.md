@@ -874,3 +874,44 @@ The page checks available room before requesting payment.
 The session reserves the full token during settlement. Each model's spending
 ceiling still applies to the charge. Public Credit Key tender limits, smaller
 configured funding limits and other credit identities keep their existing limits.
+
+## Optional Recraft V4 vector images
+
+Clear402 can sell one native SVG through Cheaper Inference to a Session API Key
+funded with Clear Brazil Inference Credits. The pilot is disabled by default.
+With session inference, Inference Credit change support and
+`CLEAR402_CHEAPERINFERENCE_API_KEY` configured, set both values to enable it.
+
+```dotenv
+CLEAR402_SESSION_RECRAFT_OUTPUT_PER_MILLION=100000
+CLEAR402_SESSION_RECRAFT_MAX_CHARGE=1000
+```
+
+The pilot requires at least 1,000 available credits before ordering. Clear402
+counts the exact UTF-8 SVG text, including whitespace and provenance metadata,
+with its pinned Qwen3 tokenizer and no added special tokens. The offer includes
+the tokenizer SHA-256 digest. Base64 transport encoding and prompt text are free.
+Cheaper Inference billed the pilot per image and reported zero inference tokens.
+The delivered file provides the measurable unit for the customer price.
+
+At this rate, divide the SVG token count by ten, round up once to a whole
+credit and cap the result at 1,000. The test SVG contained 7,611 tokens and
+would cost **762 credits**. Any file with 10,000 or more tokens costs 1,000.
+A short file can earn fewer credits than the provider needs to cover its cost.
+
+1. Find the offer under `services.vectors` in `GET /info`. With the session
+   bearer key, request `GET /v1/images/models?format=svg`. The default
+   catalogue stays dedicated to PNG clients.
+2. Send the returned `model` (`cheaperinference://recraft-v4`), `rate_version`
+   and a `prompt` of up to 1,500 characters to `POST /v1/images/generations`
+   with the same bearer key and a fresh `Idempotency-Key`.
+3. Decode `data[0].b64_json` as an SVG file. Check `receipt.usage.svg_tokens`
+   and `receipt.charged`. Save the original bytes to preserve provenance.
+   Repeat the identical request with the same idempotency key to retrieve
+   the result within 24 hours.
+
+The pilot accepts the observed 1024 × 1024 path-based SVG profile up to
+512 KiB. Raster images, scripts, external references and unsupported markup
+fail validation before settlement. Clear both settings to pause new SVG
+orders. Keep sessions and their recovery configuration enabled so staged
+purchases can settle at their original rates.

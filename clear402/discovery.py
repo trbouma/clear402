@@ -24,6 +24,7 @@ def register(
     funding,
     session_catalogue=None,
     image_terms=None,
+    svg_terms=None,
 ):
     # Only advertise public operations. Never serialize handlers, credentials or
     # recovery-only offers. Keep large catalogues behind same-origin links.
@@ -114,6 +115,16 @@ def register(
             "authentication": "session",
             "offers": 1,
             "offer": image_terms,
+        }
+    if svg_terms:
+        from .session_images import CATALOGUE, POST
+
+        services["vectors"] = {
+            "catalogue": CATALOGUE + "?format=svg",
+            "post": POST,
+            "authentication": "session",
+            "offers": 1,
+            "offer": svg_terms,
         }
     info = {
         **funding,
@@ -320,6 +331,19 @@ def render(template, info, offers, credits, preview, stub, status, unavailable):
             f'<section id="{name}"><h2>{title}</h2><p>{description}</p><ul>{cells}</ul>'
             f'<footer><a href="{escape(service["catalogue"])}">View terms (JSON)</a>'
             f"<code>POST {service['post']}</code></footer></section>"
+        )
+    if "vectors" in services:
+        service = services["vectors"]
+        offer = service["offer"]
+        jumps.append('<a href="#vectors">Vector graphics <span>1</span></a>')
+        sections.append(
+            '<section id="vectors"><h2>Vector graphics</h2>'
+            f"<p>Recraft V4 · Cheaper Inference · One native SVG · {escape(offer['model'])}</p>"
+            f"<p>{offer['output_per_million']:,} Inference Credits per million delivered SVG tokens · "
+            f"Free input · Up to {offer['max_charge']:,} credits per image</p>"
+            "<p>Clear402 counts the entire SVG file, including metadata, with the Qwen3 tokenizer. "
+            "Requires a Clear Brazil Inference Credit Session API Key. Download for 24 hours while the session remains open.</p>"
+            f"<footer><code>GET {service['catalogue']}</code><code>POST {service['post']}</code></footer></section>"
         )
     if "images" in services:
         service = services["images"]

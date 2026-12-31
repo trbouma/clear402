@@ -1,4 +1,4 @@
-"""One fixed-price or metered PNG against a Clear Brazil session. No public file URLs."""
+"""One fixed-price PNG, metered PNG or metered SVG against a Clear Brazil session. No public file URLs."""
 
 import asyncio
 import base64
@@ -15,7 +15,7 @@ from dataclasses import replace
 
 from aiohttp import ClientSession, ClientTimeout, web
 
-from . import change, funding, hosted
+from . import change, funding, hosted, recraft
 from .completions import error
 from .funding import Failure, digest, require, verified
 from .sessions import SESSION_CREDIT, describe, unauthorized
@@ -104,14 +104,15 @@ async def generate(prompt, *, metered=False):
     return raw
 
 
-def install(app, inference, database, changes, price, rate=""):
+def install(app, inference, database, changes, price, rate="", svg_cap="", svg_rate=""):
     if rate and (not price or not re.fullmatch(r"[1-9][0-9]{0,8}", rate)):
         raise ValueError(
             "Metered images require a positive output rate and image price ceiling"
         )
     # Removing the offer freezes new sales. Existing receipts remain retrievable
     # and a reserved purchase can settle using its original price.
-    if not price:
+    enabled = bool(price or svg_cap or svg_rate)
+    if not enabled:
         with closing(sqlite3.connect(database)) as db:
             if not db.execute(
                 "SELECT 1 FROM sqlite_master WHERE name='session_images'"
@@ -125,7 +126,7 @@ def install(app, inference, database, changes, price, rate=""):
         == (funding.CREDIT.mint, funding.CREDIT.unit, funding.CREDIT.keyset)
     ]
     if not candidates:
-        if not price:
+        if not enabled:
             return None
         raise ValueError("Image sessions require Inference Credit change support")
     # Use the same encrypted split journal and tender capacity as the session.
@@ -142,7 +143,8 @@ def install(app, inference, database, changes, price, rate=""):
             10000, offer.limit
         ):
             raise ValueError("Invalid image price or Inference Credit tender limit")
-    images = Images(inference, database, offer, int(price or 0), int(rate or 0))
+    svg = recraft.terms(offer.limit, WINDOW, svg_cap, svg_rate)
+    images = Images(inference, database, offer, int(price or 0), int(rate or 0), svg)
     inference.images = images
     app.router.add_post(POST, images.handle)
     app.router.add_get(CATALOGUE, images.handle, allow_head=False)
@@ -151,12 +153,13 @@ def install(app, inference, database, changes, price, rate=""):
 
 
 class Images:
-    def __init__(self, inference, database, offer, price, rate=0):
+    def __init__(self, inference, database, offer, price, rate=0, svg=None):
         self.engine = inference
         self.store = inference.store
         self.database = database
         self.offer = offer
         self.ceiling = price
+        self.svg = svg
         self.terms = dict(
             **funding.TERMS,
             model=MODEL,
@@ -232,15 +235,25 @@ class Images:
             return failure
         try:
             require(
-                not request.query_string
+                (
+                    not request.query_string
+                    or (
+                        request.method == "GET" and request.query_string == "format=svg"
+                    )
+                )
                 and "X-Clear-Token-Format" not in request.headers
             )
             compatible = request[SESSION_CREDIT] == funding.TERMS
             if request.method == "GET":
+                offer = (
+                    self.svg
+                    if request.query_string
+                    else (self.terms if self.ceiling else None)
+                )
                 return web.json_response(
                     {
                         "object": "list",
-                        "data": [self.terms] if compatible and self.ceiling else [],
+                        "data": [offer] if compatible and offer else [],
                     },
                     headers={
                         "Cache-Control": "private, no-store",
@@ -260,7 +273,7 @@ class Images:
                 prompt = data["prompt"]
                 require(
                     set(data) == {"model", "rate_version", "prompt"}
-                    and data["model"] == MODEL
+                    and data["model"] in (MODEL, recraft.MODEL)
                     and isinstance(data["rate_version"], str)
                     and funding.KEY.fullmatch(data["rate_version"])
                     and isinstance(prompt, str)
@@ -302,14 +315,23 @@ class Images:
                             "purchase_pending",
                         )
                     else:
-                        require(self.ceiling, 409, "images_paused")
+                        terms = (
+                            self.svg
+                            if data["model"] == recraft.MODEL
+                            else (self.terms if self.ceiling else None)
+                        )
+                        require(terms, 409, "images_paused")
                         require(
-                            data["rate_version"] == self.terms["rate_version"],
+                            data["rate_version"] == terms["rate_version"],
                             409,
                             "stale_image_price",
                         )
                         amount = describe(job)["available"]
-                        require(amount >= self.ceiling, 402, "insufficient_credits")
+                        require(
+                            amount >= terms.get("price", terms.get("max_charge")),
+                            402,
+                            "insufficient_credits",
+                        )
                         require(
                             amount
                             <= funding.session_capacity(
@@ -324,7 +346,7 @@ class Images:
                             "binding": binding,
                             "operation": secrets.token_hex(32),
                             "retry": secrets.token_hex(32),
-                            "terms": self.terms,
+                            "terms": terms,
                         }
                         self.store.save(db, job)
                         fresh = True
@@ -365,7 +387,9 @@ class Images:
                 "data": [
                     {
                         "b64_json": base64.b64encode(raw).decode(),
-                        "media_type": "image/png",
+                        "media_type": recraft.MEDIA
+                        if receipt["terms"]["model"] == recraft.MODEL
+                        else "image/png",
                     }
                 ],
             }
@@ -375,6 +399,8 @@ class Images:
         data = self.store.gateway.cipher.decrypt(sealed)
         verified(data.startswith(op.encode()))
         raw = data[len(op) :]
+        if terms["model"] == recraft.MODEL:
+            return raw[4:], {"svg_tokens": struct.unpack(">I", raw[:4])[0]}
         if "price" in terms:
             return raw, None
         # The two counts commit atomically with the encrypted image and split
@@ -432,7 +458,11 @@ class Images:
                     return await self.fail(job, proofs, 503, "mint_unavailable")
                 try:
                     prefix = op.encode()
-                    if "price" in terms:
+                    if terms["model"] == recraft.MODEL:
+                        raw, usage = await recraft.generate(prompt)
+                        price = recraft.charge(terms, usage)
+                        prefix += struct.pack(">I", usage["svg_tokens"])
+                    elif "price" in terms:
                         raw = await generate(prompt)
                     else:
                         raw, usage = await generate(prompt, metered=True)
@@ -451,7 +481,9 @@ class Images:
                 )
             else:
                 raw, usage = await asyncio.to_thread(self.decode, op, staged[0], terms)
-                if usage:
+                if terms["model"] == recraft.MODEL:
+                    price = recraft.charge(terms, usage)
+                elif usage:
                     price = charge(terms, usage)
             policy = replace(policy, price=price)
             # No global locks are held during provider I/O. The requested
@@ -511,7 +543,11 @@ class Images:
             (op, digest(job["token"])),
         ).fetchone()
         if amount > policy.price:
-            offer = replace(self.offer, limit=max(amount, p["terms"]["max_tender"]))
+            offer = replace(
+                self.offer,
+                model=p["terms"]["model"],
+                limit=max(amount, p["terms"]["max_tender"]),
+            )
             response = await offer.confirm(
                 db,
                 self.engine.wallet,
@@ -538,7 +574,7 @@ class Images:
                 answer=op,
                 saved=op,
                 pack=None,
-                dispatch_model=MODEL,
+                dispatch_model=p["terms"]["model"],
             )
             require(response.status == 200, 503, "purchase_pending")
         return None
