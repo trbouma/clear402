@@ -1,21 +1,23 @@
 ---
 title: Image generation
-description: Discover fixed or metered image pricing, authorize one PNG with a Session API Key and recover the same result after a disconnect.
+description: Discover fixed or metered image pricing, authorize one PNG or SVG with a Session API Key and recover the same result after a disconnect.
 ---
 
 # Image generation
 
 **Opt-in pilot, disabled by default.** One approved purchase buys one
-1,024 × 1,024 PNG at low quality from GPT Image 2 through OpenRouter.
+1,024 × 1,024 image. GPT Image 2 through OpenRouter delivers a low-quality
+PNG. Recraft V4 through Cheaper Inference delivers a native SVG.
 It requires a Session API Key funded with Clear Brazil Inference Credits.
-The [Taskwell Image Wizard](../milestone-032.md) uses this API.
+The [Taskwell Image Wizard](../milestone-032.md) uses the PNG offer.
 
 ## Discover the price
 
-1. Read `GET /info` at the gateway root. Look for `services.images`.
-   Its absence means there is no offer for new purchases.
-2. Send `GET /v1/images/models` with `Authorization: Bearer <session-api-key>`.
-   An empty `data` list means this key has no compatible image offer.
+1. Read `GET /info` at the gateway root. Look for `services.images`
+   for PNG or `services.vectors` for SVG. Each offer can be enabled independently.
+2. Send `GET /v1/images/models` for PNG or `GET /v1/images/models?format=svg`
+   for SVG with `Authorization: Bearer <session-api-key>`.
+   An empty `data` list means this key has no compatible offer for that format.
 3. Show the returned model, provider, settings, credit identity, fixed `price` or
    metered rate and `max_charge`, and download window before asking for approval. Check
    `GET /v1/session/balance` for available and reserved value. The available
@@ -26,6 +28,8 @@ Chat clients can continue to use `/v1/models`. Image generation uses a
 separate catalogue. The public price in `/info` does not authorize spending.
 
 ## How much does one image cost?
+
+### GPT Image 2 PNG
 
 Fixed offers charge the advertised `price`. A metered offer has
 `pricing: metered-v2` and replaces `price` with `max_charge`. Both input
@@ -41,6 +45,19 @@ and their sum in `total_tokens`. Multiply completion tokens by the output rate,
 divide by the denominator, round up once to whole credits and apply the ceiling.
 This must match `receipt.charged`. Clear402 saves the original usage and
 terms for retries even when the provider changes rates or resumes fixed pricing.
+
+### Recraft V4 SVG
+
+The `cheaperinference://recraft-v4` offer uses `metered-svg-v1`. Verify
+`receipt.terms` against the approved offer and hash the decoded file before
+any XML formatting. Use the Qwen3 tokenizer identified by `tokenizer_sha256`
+on the entire UTF-8 text, including metadata, with `add_special_tokens=False`.
+Compare the count with `receipt.usage.svg_tokens`.
+
+Multiply that count by `output_per_million`, divide by `denominator`, round
+up once and apply `max_charge`. The [live Recraft test](../milestone-032.md)
+measured 5,721 SVG tokens at 100,000 credits per million. The charge was
+573 credits with a 1,000-credit ceiling.
 
 ## Buy one image
 
@@ -62,11 +79,13 @@ Content-Type: application/json
 }
 ```
 
-The request sends the prompt to OpenRouter. Keep payment credentials out
+This PNG example sends the prompt to OpenRouter. For SVG, use the model
+and rate version from the SVG catalogue. Cheaper Inference receives the prompt. Keep payment credentials out
 of the prompt. The client never needs the upstream API key. Do not send
 a Recovery Key, Cashu token, image URL or provider overrides.
 
-On success, decode `data[0].b64_json` as PNG bytes. Check the SHA-256 digest
+On success, decode `data[0].b64_json` according to the approved format.
+Check `data[0].media_type` for `image/png` or `image/svg+xml`. Check the SHA-256 digest
 against `receipt.sha256`. The receipt includes the operation ID, approved
 terms, credits charged, remaining balance at settlement and `expires_at`
 in Unix seconds. The current session balance may change after settlement.
@@ -95,6 +114,9 @@ uses the saved image and original payment operation. It never generates
 a replacement image.
 
 ## Operator configuration
+
+For Recraft, follow the [SVG deployment instructions](../deployment.md#optional-recraft-v4-vector-images).
+The remaining settings below apply to GPT Image 2.
 
 Enable sessions and session inference with encrypted storage, Inference
 Credit change support and a server-side `CLEAR402_OPENROUTER_API_KEY`.

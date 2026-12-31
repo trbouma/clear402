@@ -1,9 +1,40 @@
 ---
 title: Prepaid Generative Media
-description: See how Claude Sonnet 4.6 called GPT Image 2 from Goose Desktop using one Clear402 Session API Key and one prepaid balance.
+description: See how Clear402 priced a Recraft V4 vector illustration at 573 Inference Credits and how Goose Desktop paid for chat and a poster from one balance.
 ---
 
 # 032 — Prepaid Generative Media
+
+**How much should a picture cost when the image provider gives you no token count?** In a live test, Clear402 measured the file Recraft V4 delivered. The canoe below cost **573 Inference Credits**.
+
+![Red canoe on teal water under a golden sun](assets/032-recraft-canoe.svg){ width="320" }
+
+[Open the original SVG](assets/032-recraft-canoe.svg)
+
+## How Clear402 calculated the charge
+
+We ordered one illustration through the Clear402 API with an existing Session API Key. Cheaper Inference bills per image. Clear402 offered us a price based on the contents of the finished file, with a maximum of **1,000 credits**.
+
+An SVG is a text file that describes shapes. Anyone with the original file and the same counting tool can check the bill.
+
+1. **Count the text.** Clear402 used the Qwen3 tokenizer to divide the SVG into 5,721 pieces called tokens. It counted the six paths, spacing and embedded information about the image’s origin. The prompt was free.
+2. **Apply the rate.** At 100,000 Inference Credits per million SVG tokens, one credit buys ten tokens. Dividing 5,721 by ten gives 572.1.
+3. **Round up once.** The charge came to **573 credits**, below the 1,000-credit cap. We checked the original file against the receipt and got the same count.
+
+| Session balance | Inference Credits |
+| --- | ---: |
+| Available before purchase | 80,548 |
+| Charged for the SVG | 573 |
+| Available after settlement | **79,975** |
+| Still reserved | 0 |
+
+The request took 14.4 seconds. The count measures how much text describes the drawing. Two files can look identical and cost different amounts if one contains more detail or metadata.
+
+[How to verify the SVG charge](https://github.com/trbouma/clear402/blob/main/docs/032-prepaid-generative-media.md#reproduce-the-charge)
+
+## A different way to price a poster
+
+For GPT Image 2, Clear402 used the output token count supplied by the provider. We tested this through Goose Desktop.
 
 **One prepaid balance paid for the conversation and the illustration.**
 

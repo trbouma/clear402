@@ -31,7 +31,8 @@ Goose completed 17 calls without delivering the PDF. See how much the customer s
 
 ## 032 · Prepaid Generative Media
 
-[How did two models share one prepaid balance?](milestone-032.md)
+[How did Clear402 price a vector illustration at 573 credits?](milestone-032.md)
+We verified the charge by counting the text in the SVG from Recraft V4.
 In Goose Desktop, Claude Sonnet 4.6 called GPT Image 2 to illustrate a winter
 village. The image cost 4,900 Inference Credits and opened in macOS Preview.
 

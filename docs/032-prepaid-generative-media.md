@@ -1,6 +1,6 @@
 # 032 — Prepaid Generative Media
 
-**Status** — Live image generation demonstrated with Goose Desktop and the [Clear402 Images MCP extension](../extensions/goose-images/README.md). Taskwell Image Wizard was the first client. The opt-in [image API pilot](../website/api-reference/images.md) supports fixed and metered offers and remains disabled by default.
+**Status** — Recraft V4 delivered a native SVG through the session API for **573 Inference Credits**. Live PNG generation demonstrated with Goose Desktop and the [Clear402 Images MCP extension](../extensions/goose-images/README.md). Taskwell Image Wizard was the first client. The opt-in [image API pilot](../website/api-reference/images.md) supports fixed and metered offers and remains disabled by default.
 
 [Visitor overview](../website/milestone-032.md) · [Session API Keys](029-ecash-backed-ephemeral-api-sessions.md) · [Usage-based settlement](019-metered-inference-and-usage-based-settlement.md) · [Cost of successful work](030-the-economics-of-successful-task-completion.md)
 
@@ -9,6 +9,41 @@
 Let an inference provider sell a defined media result against the same prepaid balance a customer uses for text. Quote either a fixed whole-credit price or a metered rate with a charge ceiling for one image of a specified size and quality. The buyer can judge the cost before generation. The provider can measure what it costs to deliver that result.
 
 Use an existing Clear402 Inference Session for the pilot. Each session retains its single credit identity. A provider decides which identities it accepts and how many units of each it charges. Adding an image offer grants no new withdrawal authority to the client.
+
+## Live test — metering the delivered Recraft V4 SVG
+
+An existing Session API Key paid **573 Clear Brazil Inference Credits** for a red canoe emblem. We ordered directly through Clear402 using `cheaperinference://recraft-v4`. The request returned HTTP 200 in 14.4 seconds, including settlement.
+
+Cheaper Inference bills Recraft per image. Its upstream test reported zero input, output and image tokens. Clear402 therefore offered a separate unit the buyer could verify from the file. An **SVG token** is a unit of the delivered SVG text measured with the tokenizer specified in the offer. It measures file content, including provenance metadata, and says nothing about the model’s internal computation.
+
+| Step | Live observation |
+| --- | --- |
+| Discover | `GET /info` advertised `services.vectors`. The authenticated `GET /v1/images/models?format=svg` returned a `metered-svg-v1` offer at 100,000 credits per million SVG tokens, free input and a 1,000-credit cap. |
+| Authorize | The session had 80,548 available and zero reserved. The client saved the approved rate version and an idempotency key for one `POST /v1/images/generations` request. |
+| Validate | Clear402 accepted a 1,024 × 1,024 native SVG with six paths. The decoded file contained 8,226 bytes. |
+| Measure | The pinned Qwen3 tokenizer counted **5,721 tokens** in the original UTF-8 text, including whitespace and C2PA metadata. The count excludes special tokens and the Base64 transport wrapper. |
+| Settle | The receipt recorded **573 charged**. A fresh balance check confirmed **79,975 available** and **0 reserved**. |
+
+### Reproduce the charge
+
+Download the [original canoe SVG](../website/assets/032-recraft-canoe.svg). Verify its SHA-256 against the receipt digest below before opening it in an editor. Reformatting the XML or removing metadata can change the count even when the image looks identical.
+
+- File SHA-256 — `b36af208ffb32cdd524c08542441ea902acdc616ad9ce67aca8d1e71b81ba88b`
+- [Qwen3 tokenizer](../clear402/qwen3_data/tokenizer.json.gz) SHA-256 after decompression — `aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4`
+
+Running this from the Clear402 repository with the project dependencies installed reproduces the independent client check.
+
+```python
+from pathlib import Path
+from clear402.qwen3 import tokenizer
+
+raw = Path("website/assets/032-recraft-canoe.svg").read_bytes()
+count = len(tokenizer().encode(raw.decode("utf-8"), add_special_tokens=False).ids)
+charge = min(1_000, (count * 100_000 + 999_999) // 1_000_000)
+assert (count, charge) == (5_721, 573)
+```
+
+The client matched the file digest and count against `receipt.sha256` and `receipt.usage.svg_tokens`. The calculation gives 572.1 credits before rounding. Round up once, then apply the ceiling. The 427 credits below the ceiling stayed in the session. The operator still pays the upstream per-image cost, so shorter SVGs can earn fewer credits for the same expense.
 
 ## Live test — one Session API Key for chat and image generation
 
@@ -64,17 +99,17 @@ These are settled balances. While a purchase is pending, Clear402 may reserve th
 | Settle | Stage the validated image privately and durably before committing the charge. Link the settlement, receipt and result identifier so retries can finish delivery without a second purchase. Keep remaining credits in the session. |
 | Deliver | Taskwell displays a preview, a download action and a receipt for the saved version. Authorize retrieval against the original purchase. Disclose when the image expires and retain receipt metadata separately. |
 
-Use the existing session authorization, reservation and recovery rules. Media needs its own result handling because a text completion replay contains a message, while an image purchase must also recover the file. Keep image bytes, prompts, secrets and download credentials out of logs. Do not put bearer credentials in image URLs. Limit the pilot to a safe raster format and bounded output size.
+Use the existing session authorization, reservation and recovery rules. Media needs its own result handling because a text completion replay contains a message, while an image purchase must also recover the file. Keep image bytes, prompts, secrets and download credentials out of logs. Do not put bearer credentials in image URLs. Validate each format before settlement. The SVG pilot accepts a bounded path-based profile up to 512 KiB and rejects scripts, external references and embedded raster images.
 
 ## Pilot decisions
 
-Use GPT Image 2 via OpenRouter at low quality and a fixed square size. The
+The default PNG catalogue offers GPT Image 2 via OpenRouter at low quality and a fixed square size. The separate SVG catalogue offers Recraft V4 via Cheaper Inference. The
 operator explicitly sets the price. An authenticated image catalogue keeps
 the offer separate from chat model discovery. The session must hold Clear
 Brazil Inference Credits. A versioned offer and a required idempotency key
 bind the purchase to the reviewed settings and prompt.
 
-Clear402 stores an encrypted PNG alongside the payment intent before
+Clear402 stores the encrypted PNG or SVG alongside the payment intent before
 submitting proofs. Successful settlement gives the client 24 hours to
 retrieve the same bytes by repeating the original request while the session
 remains open. Save the image before closing. A failed or interrupted
@@ -90,9 +125,9 @@ a distinct credit with a sponsored rate for the same model offered to
 commercial customers. The rate applies to a particular model and credit
 identity. It does not establish a market exchange rate between credits.
 
-The image pilot accepts only Clear Brazil Inference Credits. It offers
-one pricing mode at a time. At 25 million credits per million output
-tokens, 196 output tokens cost 4,900 credits with free input. With a
+The image pilot accepts only Clear Brazil Inference Credits. Each offer specifies
+its own pricing mode. At the GPT Image 2 rate of 25 credits per output
+token, 196 output tokens cost 4,900 credits with free input. With a
 5,000-credit ceiling, the operator bears costs above 200 output tokens.
 Clear402 saves validated counts with the encrypted image. Recovery uses
 the original terms even if the current offer has changed. Missing or
