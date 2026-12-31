@@ -126,7 +126,7 @@ credits:
 # Keep the original Inference Credit session configuration. Pin ImagineIF
 # in CLEAR402_FUNDING_ROUTES and enable change for default:cmu-00edb0f368474cc2
 # with a limit of 1000. Append to the existing metered list. This publishes
-# a direct metered offer too. Each Session API Key uses one credit identity.
+# a direct metered offer too. Each Prepaid Key uses one credit identity.
 #   - source: "default:cmu-00edb0f368474cc2"
 #     route_id: metered-imagineif-qwen3-coder
 #     model: "openrouter://qwen/qwen3-coder"
@@ -155,7 +155,7 @@ credits:
 
 # Optional Claude Sonnet 4.6 for Inference Credits. Append to the metered list.
 # Requires CLEAR402_OPENROUTER_API_KEY and change on inference-mistral.
-# With Session API Key inference enabled this adds Claude to compatible keys.
+# With Prepaid Key inference enabled this adds Claude to compatible keys.
 # Standard metering only. The default call ceiling is 10,000 credits.
 # Optionally set max_charge_limit to an integer from 1 to 100,000.
 #   - source: inference-mistral

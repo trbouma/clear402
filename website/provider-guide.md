@@ -22,6 +22,19 @@ without creating 1,000 accounts or putting a reusable API key in firmware.
 
 [Inside the working Clear402 pilot](milestone-021.md) · Follow a real purchase from allowance to change.
 
+## Who should hold the change?
+
+The manufacturer in this example distributes **Credit Keys**. Each device
+holds transferable value and saves any change from its own purchases.
+
+For an app that already accepts an API key, a sponsor can deposit a Credit Key
+and give the app a **Prepaid Key**. This is a **Proof-Backed API Key (PBAK)**.
+The operator holds dedicated proofs and retains the change for that session.
+The sponsor keeps the **Recovery Key** to close the session and collect unused
+credits. A leaked Prepaid Key can consume later top-ups too.
+
+[Compare the three keys](concepts.md) · [See the Goose session test](milestone-029.md)
+
 ## What do you gain over provisioning API keys?
 
 An API account can already be prepaid. The extra benefit is that your
@@ -29,7 +42,7 @@ partner can divide and distribute the purchasing power independently.
 You agree on a price and service limits with one buyer. That buyer decides
 who gets credits, how many they receive and when to replenish them.
 
-| Provider task | With individually provisioned API keys | With prepaid credit packs |
+| Provider task | With conventional account API keys | With prepaid credit packs |
 | --- | --- | --- |
 | Make the sale | Set up accounts or key allocations for recipients. | Sell a batch to a dealer, sponsor or manufacturer before recipients are known. |
 | Reach customers | Arrange secure key delivery or support a partner’s proxy. | The partner handles retail checkout, token delivery and first-line support. |

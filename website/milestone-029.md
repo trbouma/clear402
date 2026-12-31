@@ -1,11 +1,11 @@
 ---
 title: Ecash-Backed Ephemeral API Sessions
-description: See how Goose Desktop switched from Google Gemini to self-hosted Qwen using the same Session API Key and spending the change from one prepaid balance.
+description: See how Goose Desktop switched from Google Gemini to self-hosted Qwen using the same Prepaid Key and spending the change from one prepaid balance.
 ---
 
 # 029 — Ecash-Backed Ephemeral API Sessions
 
-**One Session API Key. One prepaid balance. A choice of models and providers.**
+**One Prepaid Key. One prepaid balance. A choice of models and providers.**
 
 We used Google’s Gemini 3.1 Flash-Lite to build a Daily Dashboard in
 unmodified Goose Desktop. Then we selected Qwen3 8B on Boumster, our
@@ -26,7 +26,7 @@ with each provider.
 
 We asked Goose to make a single web page with a live clock, today’s date,
 a quotation, a three-item checklist and a light/dark switch. We selected
-**Gemini 3.1 Flash-Lite** and kept our existing prepaid Session API Key.
+**Gemini 3.1 Flash-Lite** and kept our existing Prepaid Key.
 Goose ran the tools on our computer. Clear402 sent the requests directly
 to Google and deducted each charge from our prepaid balance.
 
@@ -51,7 +51,7 @@ each day and forgot which tasks we checked when we reloaded the page.
 We asked Goose to build a clock in a single HTML file with glowing
 digits, a 12/24-hour switch and a choice of green, amber or cyan.
 We used the desktop app exactly as shipped. We pasted a prepaid
-Session API Key into its usual API key field and selected `qwen3:8b`.
+Prepaid Key into its usual API key field and selected `qwen3:8b`.
 
 Clear402 handled the payments. Qwen3 8B ran on Boumster, our own
 [Ollama server](milestone-027.md). Goose needed no payment plugin,
@@ -79,7 +79,7 @@ or timeout.
 
 ## Which models can my credits buy?
 
-**The credit you choose determines which models your Session API Key can use.**
+**The credit you choose determines which models your Prepaid Key can use.**
 When we offered Qwen3 8B on Boumster for a second type of credit, we
 checked what a client could discover with a newly funded key.
 
@@ -89,7 +89,7 @@ checked what a client could discover with a newly funded key.
 | ImagineIF Credits from Clear | Qwen3 8B on Boumster |
 
 We scanned a QR code in OakGate and paid **one ImagineIF Credit**.
-When we asked Clear402 for the model list using that Session API Key,
+When we asked Clear402 for the model list using that Prepaid Key,
 it returned just `qwen3:8b`. Checking the list cost nothing. We closed
 the session without asking the model a question and received **the full
 credit back** as a transferable Credit Key.
@@ -121,7 +121,7 @@ Trying to use a model that accepted other credits left all 85 untouched.
 
 The Recovery Key let us close the session and collect the full 85 as a
 Credit Key. If you keep a session open and a compatible model becomes
-available later, refresh the model list with the same Session API Key.
+available later, refresh the model list with the same Prepaid Key.
 
 Check the Sessions page before funding. It tells you when there are no
 compatible models. The ClearCare example used simulated funds and does
@@ -130,22 +130,22 @@ not promise a future service.
 ## Try it in Goose Desktop
 
 1. Open [Clear402 Sessions](https://compute.safebox.dev/sessions) and
-   choose **Session API Key**. For access to all three models below,
+   choose **Prepaid Key**. For access to all three models below,
    choose **Inference Credits**. Pay with OakGate or use a matching
-   Credit Key. Save the Session API Key and Recovery Key separately.
+   Credit Key. Save the Prepaid Key and Recovery Key separately.
 2. In Goose Desktop, add an **OpenAI Compatible** custom provider.
    Set the API URL to `https://compute.safebox.dev/v1`, leave the base
    path blank and enable streaming.
 3. For the dashboard, choose `gemini://gemini-3.1-flash-lite`. For the
    clock, choose `qwen3:8b` when Boumster is online. Paste only the
-   **Session API Key** (`sk-…`) into the API key field. Keep the
+   **Prepaid Key** (`sk-…`) into the API key field. Keep the
    **Recovery Key** (`rk-…`) for collecting your change.
 4. Select the provider and ask a short question. Return to Sessions
    and choose **Check balance or top up** to see what remains.
 
 In our [earlier Goose tests](milestone-026.md), we modified Goose to
 hold digital cash and save the change after each call. Here, **Clear402
-holds the change**. Goose can keep using the same Session API Key.
+holds the change**. Goose can keep using the same Prepaid Key.
 
 Goose’s **Low** thinking setting works with this Gemini offer. Clear402
 uses minimal thinking for the model. Google processes the prompts and
@@ -155,7 +155,7 @@ Use a sample project without sensitive data.
 ## Three models, one Inference Credit balance
 
 Copy the available model IDs from the Sessions page into the same
-Goose provider. Keep the same Session API Key when you switch. The
+Goose provider. Keep the same Prepaid Key when you switch. The
 limits below apply to each call. A single assignment can take several calls.
 
 | Model ID | Where it runs | Maximum credits per call |
@@ -182,7 +182,9 @@ We tracked spending and refunds in two separate trials using the
 unmodified Goose command-line app (version 1.64.0) on a private
 deployment. These trials used separate balances from the clock project.
 
-### Two questions, one Session API Key
+<a id="two-questions-one-session-api-key"></a>
+
+### Two questions, one Prepaid Key
 
 On 29 December 2026, we funded Goose with 100 Inference Credits and
 added another 100 after its first answer. Goose spent 19 credits and
@@ -199,7 +201,7 @@ follow each purchase. Each question triggered two paid calls.
 | Goose answered **14 × 15 = 210** for 7 credits | 181 |
 | We closed the session and collected 181 credits in OakGate | **0** |
 
-With just the Session API Key, we could check the balance and request
+With just the Prepaid Key, we could check the balance and request
 a top-up. The page showed the original 88 credits as **reserved** while
 we paid. Once Clear Brazil combined the funds, all 188 credits became
 available. Goose used the same key and session for the second question.
@@ -236,11 +238,11 @@ Brazil confirmed that all five digital notes in the refund were redeemed.
 - **Credit Key** gives you a transferable bearer token. Save the Recovery
   Key, pay the QR request in OakGate, then copy the resulting Credit Key.
   Keep both private. Anyone with either copy can access the same funds.
-- **Session API Key** lets Goose spend an allowance. Fund it by QR or
+- **Prepaid Key** lets Goose spend an allowance. Fund it by QR or
   choose **Use an existing Credit Key**. Review the mint and amount,
   save the new credentials separately and confirm redemption. The entire
   pasted token is exchanged. Its previous copies can no longer be spent.
-- **Already have both?** Open the session using its Session API Key,
+- **Already have both?** Open the session using its Prepaid Key,
   select **Top up with a Credit Key**, review the amount and confirm.
   Keep the same key in Goose. Only add funds to a session you trust.
 
@@ -253,17 +255,16 @@ Brazil confirmed that all five digital notes in the refund were redeemed.
    funds, and the page forgets your keys when you leave.
 3. **Scan once with OakGate.** Check the mint and amount, approve the
    payment and wait for the session to become active.
-4. **Connect the assistant.** Copy the base URL, model ID and Session API
-   Key into Goose. Keep the Recovery Key to yourself.
+4. **Connect the assistant.** Copy the base URL, model ID and Prepaid Key into Goose. Keep the Recovery Key to yourself.
 
 If you leave before payment finishes, reopen Sessions and enter the
 Recovery Key to check the same payment. Avoid paying twice. If you lose
-the Session API Key, the Recovery Key still lets you collect the balance.
+the Prepaid Key, the Recovery Key still lets you collect the balance.
 
 ## Check your balance or top up
 
 On the Sessions page, open **Check balance or top up** and paste
-your Session API Key. You can see the credit type, mint, available balance
+your Prepaid Key. You can see the credit type, mint, available balance
 and any credits reserved for a payment. Keep the Recovery Key private.
 
 Top-ups must match the original credit type and mint, even when the
@@ -279,7 +280,7 @@ Only the holder of the Recovery Key can close it and collect change.
 ## One allowance, two keys
 
 Imagine funding a nephew’s coding project. You can give his assistant
-the Session API Key and keep the Recovery Key yourself. Your nephew
+the Prepaid Key and keep the Recovery Key yourself. Your nephew
 doesn’t need your OpenRouter credentials or access to your wallet.
 
 | Who holds the key? | What can they do? |
@@ -300,7 +301,7 @@ answer on Boumster. In the live clock run, Ollama reported 3,365
 input tokens for that call.
 
 If a conversation still exceeds the model’s limit, try a fresh Goose conversation
-or disable tools you don’t need. The same Session API Key still works.
+or disable tools you don’t need. The same Prepaid Key still works.
 
 ## What if Goose sends several requests at once?
 

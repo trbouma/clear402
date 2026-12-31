@@ -18,9 +18,13 @@ What happens when the work finishes first? Goose built
 [The Curious Corner](#the-curious-corner) for **11,200 credits**.
 The user [took the remaining 88,800 back to OakGate](#taking-the-change-home).
 
+This experiment used a modified Goose client that held its own change.
+In the [later session test](milestone-029.md), unmodified Goose used a
+Prepaid Key and Clear402 held the change.
+
 ## The first 100,000 credits
 
-The user gave Goose a digital payment token from OakGate worth
+The user gave Goose a [Credit Key](concepts.md) from OakGate worth
 **100,000 Inference Credits**. Goose used it to buy answers from
 Qwen3 Coder through Clear402. Clear402 connected to OpenRouter, so
 Goose never needed the operator’s OpenRouter API key.
@@ -38,7 +42,7 @@ The allowance controlled the cost. The user still had to judge the game.
 ## How the change paid for the next answer
 
 The first answer cost **1,825 credits**. Clear402 returned the answer
-and a new payment token worth **98,175 credits** in change. Goose
+and a replacement Credit Key worth **98,175 credits** in change. Goose
 saved the change and used it to pay for the next answer. It repeated
 that process until there was no change left.
 
@@ -64,7 +68,7 @@ a key, change an account setting or watch for a bill.
 
 ## The second 100,000 credits
 
-The user supplied a new payment token from OakGate and asked Goose to
+The user supplied a new Credit Key from OakGate and asked Goose to
 fix the start screen, collisions and enemy movement. There was no need
 to restart Goose, repeat the original assignment or provide a new API key.
 

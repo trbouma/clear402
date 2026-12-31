@@ -18,11 +18,26 @@ title: Clear402
 
 </section>
 
+## Choose how to pay
+
+**Pay directly** with a Credit Key if your app can save the change.
+**Fund a session** if your app expects an API key. Give it the Prepaid Key
+and keep the Recovery Key to collect unused credits.
+
+[Concepts and Terminology](concepts.md) explains how a Prepaid Key
+works and who controls the balance after a purchase.
+
 ## For inference providers
 
 [Sell prepaid intelligence alongside API access](provider-guide.md).
 See how a neocloud could pre-sell 10,000 credits to one manufacturer
 without provisioning API keys for 1,000 devices.
+
+## 034 · Proof-Backed API Keys (PBAK)
+
+[Which key should you give an AI assistant?](milestone-034.md)
+Goose spent 19 of 200 Inference Credits. See how we kept withdrawal authority
+and collected the remaining 181 credits in OakGate.
 
 ## 033 · The Economics of Inference Failure, Retries and Settlement Risk
 
@@ -52,7 +67,7 @@ Qwen4 met the brief in 88 lines and led us to lower its price.
 
 [Can an agent switch providers and keep its prepaid balance?](milestone-029.md)
 Goose Desktop used Gemini 3.1 Flash-Lite through Google, then spent the
-change on Qwen3 8B running on our own server. **One Session API Key**
+change on Qwen3 8B running on our own server. **One Prepaid Key**
 worked for both.
 
 In a separate private live test, OakGate funded and replenished the same session.

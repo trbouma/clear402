@@ -411,7 +411,7 @@ class Sessions:
 def unauthorized():
     return error(
         401,
-        "An active Session API Key is required.",
+        "An active Prepaid Key is required.",
         "invalid_api_key",
         **{"WWW-Authenticate": "Bearer"},
     )

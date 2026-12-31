@@ -8,7 +8,7 @@ That reversal gave us a reason to change the Qwen4 rate. On 30 December we lower
 
 ## The assignment
 
-We extended the three-model test from 29 December with Claude Sonnet 4.6 and Qwen4 the following day. We matched the initial user message in five fresh Goose Desktop conversations. Each used the [Clear402 Session API Key interface](029-ecash-backed-ephemeral-api-sessions.md) and could choose its own tools.
+We extended the three-model test from 29 December with Claude Sonnet 4.6 and Qwen4 the following day. We matched the initial user message in five fresh Goose Desktop conversations. Each used the [Clear402 Prepaid Key interface](029-ecash-backed-ephemeral-api-sessions.md) and could choose its own tools.
 
 > Create a polished Pomodoro productivity timer in a single index.html file. Include a circular countdown progress indicator, a 25-minute work session, a 5-minute break, Start, Pause and Reset buttons, and a completed session counter. Include a 10-second demonstration mode so I can test it immediately. Use a minimalist dark theme with elegant typography and smooth animations. Everything must work offline without external dependencies. Keep the implementation under 150 lines. Save the file directly and confirm when finished.
 

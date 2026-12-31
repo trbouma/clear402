@@ -8,7 +8,7 @@ Goose Desktop made three attempts to review a document and produce a PDF. Clear4
 
 ## Three attempts at one assignment
 
-We used unmodified Goose Desktop, a prepaid Clear402 Session API Key and Claude Sonnet 4.6 through OpenRouter. The model could request tools to read the source and check local PDF software. Each completed model response could settle separately. The client then sent the tool results back for another turn.
+We used unmodified Goose Desktop, a Clear402 Prepaid Key and Claude Sonnet 4.6 through OpenRouter. The model could request tools to read the source and check local PDF software. Each completed model response could settle separately. The client then sent the tool results back for another turn.
 
 | Attempt | Per-call ceiling | Settled calls | Input tokens | Output tokens | Credits charged | Where work stopped |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |

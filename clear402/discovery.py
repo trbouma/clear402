@@ -342,7 +342,7 @@ def render(template, info, offers, credits, preview, stub, status, unavailable):
             f"<p>{offer['output_per_million']:,} Inference Credits per million delivered SVG tokens · "
             f"Free input · Up to {offer['max_charge']:,} credits per image</p>"
             "<p>Clear402 counts the entire SVG file, including metadata, with the Qwen3 tokenizer. "
-            "Requires a Clear Brazil Inference Credit Session API Key. Download for 24 hours while the session remains open.</p>"
+            "Requires a Prepaid Key funded with Clear Brazil Inference Credits. Download for 24 hours while the session remains open.</p>"
             f"<footer><code>GET {service['catalogue']}</code><code>POST {service['post']}</code></footer></section>"
         )
     if "images" in services:
@@ -358,7 +358,7 @@ def render(template, info, offers, credits, preview, stub, status, unavailable):
         sections.append(
             '<section id="images"><h2>Image generation</h2>'
             f"<p>{escape(offer['model'])} · OpenRouter · One 1,024 × 1,024 PNG · Low quality</p>"
-            f"<p>{price} · Clear Brazil Session API Key required. "
+            f"<p>{price} · Requires a Prepaid Key funded with Clear Brazil Inference Credits. "
             "Download for 24 hours while the session remains open.</p>"
             f"<footer><code>GET {service['catalogue']}</code><code>POST {service['post']}</code></footer></section>"
         )

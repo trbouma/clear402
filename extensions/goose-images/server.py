@@ -142,7 +142,7 @@ def fetch(client, path, request=None, payload=None):
             data.extend(block)
             check(len(data) <= (MAX_BYTES * 4 // 3 + 65536 if request else 65536))
         if response.status_code == 401:
-            raise Problem("Check the Clear402 Session API Key in Goose.")
+            raise Problem("Check the Clear402 Prepaid Key in Goose.")
         return response.status_code, json.loads(data)
 
 
@@ -373,7 +373,7 @@ def run(client, secret, home, prompt=None, variant=1, recover=None):
 def invoke(**kwargs):
     key = os.getenv("CUSTOM_COMPUTE_SAFEBOX_API_KEY", "")
     if not re.fullmatch("sk-[0-9a-f]{64}", key):
-        raise ValueError("Connect the existing Clear402 Session API Key in Goose.")
+        raise ValueError("Connect the existing Clear402 Prepaid Key in Goose.")
     try:
         with httpx.Client(
             base_url=ORIGIN,

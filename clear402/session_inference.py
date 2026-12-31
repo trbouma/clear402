@@ -66,7 +66,7 @@ def parse(data, meter):
     if type(usage) is not bool:
         raise SessionRequestError("stream_options.include_usage must be a boolean.")
     if "clear402_context" in data:
-        raise SessionRequestError("Omit clear402_context when using a Session API Key.")
+        raise SessionRequestError("Omit clear402_context when using a Prepaid Key.")
     data["stream"] = False
     # Goose can represent plain text using OpenAI content parts.
     messages = data.get("messages")

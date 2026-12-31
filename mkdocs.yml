@@ -1,5 +1,5 @@
 site_name: Clear402
-site_description: Pay for one AI request at a time with Lightning, Clear credits or Cashu sats.
+site_description: Pay for AI services directly with a Credit Key or use a Prepaid Key with a compatible client.
 site_url: https://trbouma.github.io/clear402/
 repo_url: https://github.com/trbouma/clear402
 repo_name: trbouma/clear402
@@ -36,6 +36,7 @@ theme:
 
 nav:
   - Home: index.md
+  - Concepts and Terminology: concepts.md
   - For inference providers: provider-guide.md
   - API reference:
       - Overview: api-reference/overview.md
@@ -48,6 +49,7 @@ nav:
       - HTTP API and retries: api.md
   - Policy briefs:
       - From one account to none: policy-briefs/accountless-inference.md
+  - "034 · Proof-Backed API Keys (PBAK)": milestone-034.md
   - "033 · The Economics of Inference Failure, Retries and Settlement Risk": milestone-033.md
   - "032 · Prepaid Generative Media": milestone-032.md
   - "031 · Token Estimation and Context Management": milestone-031.md

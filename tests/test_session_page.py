@@ -48,7 +48,13 @@ async def test_page_opt_in(setup, case):
         r = await c.get("/sessions")
         assert "no-store" in r.headers["Cache-Control"]
         assert "frame-ancestors 'none'" in r.headers["Content-Security-Policy"]
-        assert 'max="1000"' in await r.text()
+        html = await r.text()
+        assert 'max="1000"' in html
+        assert '<option value="api">Prepaid Key' in html
+        assert 'data-copy="sk">Copy Prepaid Key' in html
+        assert 'data-copy="rk">Copy Recovery Key' in html
+        assert 'Prepaid Key or Recovery Key' in html
+        assert 'Session API Key' not in html
         for body in [dict(NEW, amount=n) for n in (0, True, 1.5, 1001)] + [
             dict(NEW, api_key_hash=f.digest("a" * 64)),
             dict(NEW, token="bad"),

@@ -1,7 +1,11 @@
 # HTTP API and retries
 
 For OpenAI-compatible clients, start with the [API reference](api-reference/overview.md).
-This guide also covers the native chat, QR checkout, prepaid requests and recovery.
+This guide covers native chat, direct Credit Key payments, QR checkout,
+prepaid requests and recovery. For a reusable Prepaid Key, see
+[funded Inference Sessions](api-reference/overview.md#use-a-prepaid-key).
+A retry identifier such as `Idempotency-Key` is separate from a funder’s
+[Recovery Key](concepts.md).
 
 ## Request a quote
 

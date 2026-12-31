@@ -1,6 +1,6 @@
 ---
 title: Image generation
-description: Discover fixed or metered image pricing, authorize one PNG or SVG with a Session API Key and recover the same result after a disconnect.
+description: Discover fixed or metered image pricing, authorize one PNG or SVG with a Prepaid Key and recover the same result after a disconnect.
 ---
 
 # Image generation
@@ -8,7 +8,7 @@ description: Discover fixed or metered image pricing, authorize one PNG or SVG w
 **Opt-in pilot, disabled by default.** One approved purchase buys one
 1,024 × 1,024 image. GPT Image 2 through OpenRouter delivers a low-quality
 PNG. Recraft V4 through Cheaper Inference delivers a native SVG.
-It requires a Session API Key funded with Clear Brazil Inference Credits.
+It requires a Prepaid Key funded with Clear Brazil Inference Credits.
 The [Taskwell Image Wizard](../milestone-032.md) uses the PNG offer.
 
 ## Discover the price
@@ -16,7 +16,7 @@ The [Taskwell Image Wizard](../milestone-032.md) uses the PNG offer.
 1. Read `GET /info` at the gateway root. Look for `services.images`
    for PNG or `services.vectors` for SVG. Each offer can be enabled independently.
 2. Send `GET /v1/images/models` for PNG or `GET /v1/images/models?format=svg`
-   for SVG with `Authorization: Bearer <session-api-key>`.
+   for SVG with `Authorization: Bearer <prepaid-key>`.
    An empty `data` list means this key has no compatible offer for that format.
 3. Show the returned model, provider, settings, credit identity, fixed `price` or
    metered rate and `max_charge`, and download window before asking for approval. Check
@@ -68,7 +68,7 @@ prompt of up to 1,500 characters. The server fixes the generation settings.
 
 ```http
 POST /v1/images/generations HTTP/1.1
-Authorization: Bearer <session-api-key>
+Authorization: Bearer <prepaid-key>
 Idempotency-Key: <unique-random-request-id>
 Content-Type: application/json
 
@@ -93,10 +93,10 @@ Clear402 keeps the change in the session.
 
 ## Recover a result
 
-Repeat the identical POST with the same Session API Key and idempotency key
+Repeat the identical POST with the same Prepaid Key and idempotency key
 after a disconnect. Keep that key unique across chat and images. A replay
 of a settled purchase returns the same file and receipt within **24 hours**.
-Download before closing the session. Closing disables the spending key.
+Download before closing the session. Closing disables the Prepaid Key.
 
 | Result | Client action |
 | --- | --- |

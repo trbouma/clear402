@@ -13,7 +13,7 @@ After three attempts, we had **17 completed calls and no PDF**. Comparing the cu
 
 ## What each side paid
 
-The customer used a prepaid [Session API Key](milestone-029.md). Clear402 charged for completed responses, including the steps that helped Goose prepare the review. OpenRouter also recorded usage while the agent was trying to finish.
+The customer used a [Prepaid Key](milestone-029.md). Clear402 charged for completed responses, including the steps that helped Goose prepare the review. OpenRouter also recorded usage while the agent was trying to finish.
 
 | What stopped the attempt | Customer paid in Inference Credits | OpenRouter cost in USD |
 | --- | ---: | ---: |

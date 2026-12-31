@@ -298,7 +298,7 @@ and change journal. OpenRouter receives the conversation and tool results.
     max_tender: 100000
 ```
 
-For Session API Keys, keep the Qwen3 Coder base offer and session inference
+For Prepaid Keys, keep the Qwen3 Coder base offer and session inference
 enabled. Confirm that authenticated `GET /v1/models` lists
 `openrouter://anthropic/claude-sonnet-4.6`. Select that model in Goose
 using the existing Clear402 provider and an Inference Credit session.
@@ -316,7 +316,7 @@ tokens. Clear402 rounds the combined charge up once per call. For example,
 438 credits. The cache discount depends on reported usage.
 
 Claude allows **600 seconds** for each OpenRouter inference. Set Nginx
-`proxy_read_timeout 690s` for the shared Session API Key inference location
+`proxy_read_timeout 690s` for the shared Prepaid Key inference location
 and the direct `metered-openrouter-claude-sonnet-4-6` route. The extra
 90 seconds allow for queueing and settlement. Clients with shorter timeouts
 may disconnect first. Other models keep their own inference timeouts.
@@ -808,7 +808,7 @@ metered:
     max_tender: 100000
 ```
 
-Discover the offer through `/v1/models?operation=metered-coding`. Clear402 sets `reasoning_effort=none` upstream and returns structured tool calls for the client to approve and execute. Use standard mode and a compact tool list. Direct Credit Key requests count canonical request bytes plus 256. Session API Key requests use the Qwen3 tokenizer plus the same margin. Clear402 checks the 8,192-token window and reserves room for the answer before accepting payment. Start a fresh session if history no longer fits.
+Discover the offer through `/v1/models?operation=metered-coding`. Clear402 sets `reasoning_effort=none` upstream and returns structured tool calls for the client to approve and execute. Use standard mode and a compact tool list. Direct Credit Key requests count canonical request bytes plus 256. Prepaid Key requests use the Qwen3 tokenizer plus the same margin. Clear402 checks the 8,192-token window and reserves room for the answer before accepting payment. Start a fresh session if history no longer fits.
 
 Input and cached input are free. Each answer costs one credit per two output tokens, rounded up, with two supported profiles selected by `output_limit` for this model.
 
@@ -817,7 +817,7 @@ Input and cached input are free. Each answer costs one credit per two output tok
 | 2,048 | 1,024 | 180 seconds |
 | 4,096 | 2,048 | 480 seconds |
 
-For the larger profile, use a 570-second Nginx read timeout for direct requests to this route. Keep the shared Session API Key timeout at 690 seconds when Claude is enabled. Allow client time for queueing and settlement. The timeout and credit ceiling follow the profile in Clear402 code. Other providers retain their own limits. A smaller spending ceiling reduces the answer limit. For recovery, retain the same route and set `paused: true` to stop new purchases while preserving existing receipts.
+For the larger profile, use a 570-second Nginx read timeout for direct requests to this route. Keep the shared Prepaid Key timeout at 690 seconds when Claude is enabled. Allow client time for queueing and settlement. The timeout and credit ceiling follow the profile in Clear402 code. Other providers retain their own limits. A smaller spending ceiling reduces the answer limit. For recovery, retain the same route and set `paused: true` to stop new purchases while preserving existing receipts.
 
 ## Direct Google Gemini for Goose
 
@@ -847,7 +847,7 @@ journal. Only Google receives the inference request.
 
 With session inference enabled, retain the Qwen3 Coder base offer.
 Select `gemini://gemini-3.1-flash-lite` in the existing OpenAI-compatible
-Goose provider using your Session API Key. Check the Sessions page or
+Goose provider using your Prepaid Key. Check the Sessions page or
 authenticated `GET /v1/models` for availability. Each completed call costs
 one credit per reported completion token. The answer limit is the smallest
 of 8,192 tokens, the requested output and the available credits. Clear402
@@ -877,7 +877,7 @@ configured funding limits and other credit identities keep their existing limits
 
 ## Optional Recraft V4 vector images
 
-Clear402 can sell one native SVG through Cheaper Inference to a Session API Key
+Clear402 can sell one native SVG through Cheaper Inference to a Prepaid Key
 funded with Clear Brazil Inference Credits. The pilot is disabled by default.
 With session inference, Inference Credit change support and
 `CLEAR402_CHEAPERINFERENCE_API_KEY` configured, set both values to enable it.

@@ -3,7 +3,9 @@
 **Opt-in pilot · Multiple Clear mints and credit types**
 
 A harness can collect a top-up before buying inference. The gateway returns a
-bearer token for the application to store. Funding never runs a model or
+[Credit Key](../concepts.md) for the application to store. This flow gives
+the client transferable value. To add funds to an Inference Session,
+use the [session top-up flow](overview.md#use-a-prepaid-key). Funding never runs a model or
 changes an assignment budget. Existing tokens can still
 [pay directly](chat-completions.md).
 

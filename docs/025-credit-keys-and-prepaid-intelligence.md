@@ -12,7 +12,7 @@ Use **Prepaid Intelligence** for the commercial offer. A person, agent
 or device can buy AI services from a prepaid allowance. Use **Credit Key**
 for the spendable instrument a client presents to Clear402.
 
-This gives developers a precise way to describe the exchange. The client
+In the original direct-payment example, the client
 presents a Credit Key. The model processes inference tokens. Clear402
 calculates the price in Inference Credits and returns any change as a
 replacement Credit Key.
@@ -25,13 +25,17 @@ and API field names in protocol specifications, code and examples.
 
 | Term | Meaning in Clear402 |
 | --- | --- |
-| API Key | A credential a service recognizes to authorize requests under a configured account, project or policy. |
+| Conventional API key | A credential a service recognizes to authorize requests under a configured account, project or policy. |
 | Credit Key | A bearer instrument containing spendable value. In the Clear pilot, it is a Cashu token containing proofs for a specific credit identity. |
-| Inference Credit | A whole unit of purchasing power accepted for a particular offer. |
+| Proof-Backed API Key (PBAK) | The Prepaid Key introduced in [029](029-ecash-backed-ephemeral-api-sessions.md). It authorizes spending against dedicated proofs held by Clear402. |
+| Recovery Key | The funder’s separate authority to reconcile a pending purchase, close the session and collect unused value. |
+| Inference Credit | One whole unit of a specific credit issued through Clear Brazil. Other credit identities can have different rates. |
 | Inference token | A unit the model processes as input or generates as output. Cached input is a subset of total input. |
 | Rate sheet | The provider’s accepted credit identities and prices for fixed services or metered usage. |
-| Change | The unspent portion of the value presented for a settled purchase. A positive remainder comes back in a replacement Credit Key on change-enabled routes. |
+| Change | The unspent portion of the value presented for a settled purchase. Direct payment returns any change as a replacement Credit Key. A funded session retains change for the next purchase. |
 | Funded Agent / Funded Thing | Software or a device given purchasing power to buy services within its allowance. |
+
+[Current terminology](../website/concepts.md) · [034 — Proof-Backed API Keys](034-proof-backed-api-keys.md)
 
 ## Where the spending authority lives
 
@@ -46,7 +50,7 @@ that client. The provider chooses which mint, unit and keyset it accepts.
 Matching a friendly credit name alone is insufficient. A funded client can
 use its remaining credits elsewhere only if another offer accepts them.
 
-Both mechanisms can appear in the same purchase. Goose pays Clear402 with
+In the direct-payment experiment, the modified Goose client paid Clear402 with
 a Credit Key. Clear402 can use the operator’s API Key to buy inference from
 OpenRouter. Taskwell can also require sign-in to protect a workspace while
 keeping payment separate from login.

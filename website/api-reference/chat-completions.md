@@ -2,7 +2,12 @@
 
 <span class="api-method api-post">POST</span> `/v1/chat/completions`
 
-Buy one text answer or [coding turn](#coding-conversations) or [request a free quote](overview.md#quickstart) by omitting payment. The gateway uses its own provider credentials. Your token pays for this request only.
+This endpoint supports two payment paths.
+
+- **Funded session.** Send the [Prepaid Key](overview.md#use-a-prepaid-key) as a bearer credential without query parameters or direct payment headers. Choose a model from authenticated discovery. The key stays the same across calls. Clear402 keeps change in the session.
+- **Direct payment.** [Request a free quote](overview.md#quickstart) by omitting payment, then pay for one answer or [coding turn](#coding-conversations) with a Credit Key.
+
+The request rules, quotes and change examples below describe **direct payment**. Session clients follow the [session guide](../milestone-029.md).
 
 ## Request
 
@@ -159,7 +164,7 @@ A `tool_calls` finish is a completed, billable turn. Verify settlement and
 save change first. The harness checks arguments and permissions before
 running any tool locally. Append the returned assistant message and one
 `tool` result per call with its matching `tool_call_id`. Request a fresh
-quote and use a new payment key for the next turn. Stop at the assignment
+quote and use a new `Idempotency-Key` for the next turn. Stop at the assignment
 budget. Clear402 never executes tools.
 
 For an interrupted turn, retry the original payment unchanged or use

@@ -2,7 +2,13 @@
 
 <span class="api-method">GET</span> `/v1/models`
 
-Discover the models available through this gateway and the payment options for each one. This request requires no credentials or payment.
+Discover the models available through this gateway and the payment options for each one. The public catalogue below requires no credentials or payment.
+
+For an [Inference Session](overview.md#use-a-prepaid-key), send
+`Authorization: Bearer <prepaid-key>` to the same path without query
+parameters. The result is filtered by the session’s credit identity and
+available offers. An empty list can coexist with a funded balance.
+The query selectors below apply to public discovery.
 
 ```bash
 curl -sS https://compute.safebox.dev/v1/models

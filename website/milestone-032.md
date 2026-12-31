@@ -13,7 +13,7 @@ description: See how Clear402 priced a Recraft V4 vector illustration at 573 Inf
 
 ## How Clear402 calculated the charge
 
-We ordered one illustration through the Clear402 API with an existing Session API Key. Cheaper Inference bills per image. Clear402 offered us a price based on the contents of the finished file, with a maximum of **1,000 credits**.
+We ordered one illustration through the Clear402 API with an existing Prepaid Key. Cheaper Inference bills per image. Clear402 offered us a price based on the contents of the finished file, with a maximum of **1,000 credits**.
 
 An SVG is a text file that describes shapes. Anyone with the original file and the same counting tool can check the bill.
 
@@ -41,7 +41,7 @@ For GPT Image 2, Clear402 used the output token count supplied by the provider. 
 In a live test, we asked Claude Sonnet 4.6 in Goose Desktop for a vintage
 travel poster of a snowy Canadian village at dusk. A moment later, the
 illustration opened in macOS Preview. We stayed in the same chat and used
-the same Clear402 Session API Key throughout.
+the same Clear402 Prepaid Key throughout.
 
 ## How Claude called an illustrator
 

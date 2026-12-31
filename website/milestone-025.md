@@ -30,7 +30,7 @@ change as a new key for its next purchase.
 We call this way of buying AI services **Prepaid Intelligence**. You can
 fund a single answer, a week of morning briefings or help writing software.
 
-| | API Key | Credit Key |
+| | Conventional API key | Credit Key |
 | --- | --- | --- |
 | What do I give the assistant? | Permission to use a service under an account or project. | A specific amount of spendable credit. |
 | Where is the budget? | The provider tracks the account balance, bill or quota. | The assistant holds the value it can spend. |
@@ -39,6 +39,16 @@ fund a single answer, a week of morning briefings or help writing software.
 
 An API Key can have a prepaid budget and spending limits too. The useful
 question is **who holds the remaining value after each purchase?**
+
+## Where does a Proof-Backed API Key fit?
+
+The experiment above used direct payment. We later added a way for a
+funder to deposit a Credit Key and give an app a **Prepaid Key**.
+That key is a **Proof-Backed API Key (PBAK)**. The app can spend the
+allowance while Clear402 holds the change. The funder keeps the separate
+**Recovery Key** to close the session and collect unused credits.
+
+[Compare the three keys](concepts.md) · [Follow 200 credits through Goose](milestone-034.md)
 
 ## How much work does one credit buy?
 
@@ -60,8 +70,8 @@ would buy a different amount of work with the same allowance.
 
 ## Can both kinds of key work together?
 
-Yes. Goose can pay Clear402 with a Credit Key while Clear402 uses its own
-API Key to reach OpenRouter. The operator keeps that account credential
+Yes. The modified Goose client can pay Clear402 with a Credit Key while
+Clear402 uses its upstream provider API key to reach OpenRouter. The operator keeps that account credential
 private. A service like Taskwell can still ask you to sign in to see your
 saved work.
 

@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Credit Keys and Session API Keys · Clear402</title>
+    <title>Credit Keys and Prepaid Keys · Clear402</title>
     <style nonce="__NONCE__">
       * {
         box-sizing: border-box;
@@ -258,13 +258,13 @@
       </nav>
     </header>
     <main>
-      <h1>Get a Credit Key or Session API Key</h1>
-      <p>Carry the credits yourself or give an assistant a prepaid allowance.</p>
+      <h1>Get a Credit Key or a Prepaid Key</h1>
+      <p>Spend or send a Credit Key directly. Use a Prepaid Key in the API key field of a compatible app.</p>
       <section class="banner">
         <label for="denomination">Session credit</label>
         <select id="denomination" class="wide">__CREDITS__</select>
         <p id="issuer"></p>
-        <p>Each Session API Key holds one credit type. Only matching Credit Keys can top it up.
+        <p>Each Prepaid Key uses one credit type. Only matching Credit Keys can top it up.
           One prompt can trigger several paid calls.</p>
         <small>Credits per million tokens</small>
         __RATES__
@@ -273,10 +273,10 @@
         <h2>Choose a key</h2>
         <label for="kind">What do you need?</label>
         <select id="kind" class="wide">
-          <option value="api">Session API Key · for Goose</option>
+          <option value="api">Prepaid Key · for apps and agents</option>
           <option value="credit">Credit Key · transferable credits</option>
         </select>
-        <p id="explain">Clear402 holds the credits. Anyone with the Session API Key can spend them.
+        <p id="explain">Clear402 holds the credits. Anyone with the Prepaid Key can spend them.
           The Recovery Key lets you close the session and collect change.</p>
         <div id="qrStart">
         <label for="amount">Credits</label>
@@ -297,8 +297,8 @@
       </section>
       <section id="restore">
         <h2>Check balance or top up</h2>
-        <p>Use your Session API Key to check or add credits. Only the Recovery Key can close the session and collect change.</p>
-        <label for="restoreKey">Session API Key or Recovery Key</label>
+        <p>Use your Prepaid Key or Recovery Key to check your balance or start a top-up. Only the Recovery Key can close the session and collect change.</p>
+        <label for="restoreKey">Prepaid Key or Recovery Key</label>
         <div class="field">
           <input id="restoreKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-… or rk-…" /><button
             id="resume"
@@ -311,7 +311,7 @@
       <section id="deposit" hidden>
         <h2 id="depositTitle">Fund with a Credit Key</h2>
         <p>Review sends this bearer token to Clear402 to read the amount. Only confirmation redeems it.
-          Anyone holding the session’s spending or recovery key can use the added funds.</p>
+          Anyone with the Prepaid Key can spend the added credits. Anyone with the Recovery Key can close the session and collect the balance.</p>
         <label for="incoming">Credit Key · Bech32m or cashuB</label>
         <input id="incoming" type="password" class="wide" autocomplete="off" spellcheck="false" maxlength="8192" />
         <button id="review" class="wide">Review Credit Key</button>
@@ -323,28 +323,28 @@
         <h2 id="saveHeading">Save both keys before paying</h2>
         <p id="saveHint">
           Save them separately in a password manager. This page keeps keys in memory only. The Recovery Key can
-          retrieve funds, but cannot recreate a lost Session API Key.
+          retrieve funds, but cannot recreate a lost Prepaid Key.
         </p>
         <label for="rk">Recovery Key · keep private</label>
         <div class="field">
           <input id="rk" type="password" readonly autocomplete="off" /><button class="secondary" data-show="rk">
             Show</button
-          ><button data-copy="rk">Copy recovery key</button>
+          ><button data-copy="rk">Copy Recovery Key</button>
         </div>
       </section>
       <section id="access" hidden>
         <h2>Assistant settings</h2>
-        <label for="sk">Session API Key · for your assistant</label>
+        <label for="sk">Prepaid Key · for your assistant</label>
         <div class="field">
           <input id="sk" type="password" readonly autocomplete="off" /><button class="secondary" data-show="sk">
             Show</button
-          ><button data-copy="sk">Copy API key</button>
+          ><button data-copy="sk">Copy Prepaid Key</button>
         </div>
         <p id="lost" hidden>
-          Use the Session API Key you saved earlier. If it’s lost, close the session to collect the balance.
+          Use the Prepaid Key you saved earlier. If it’s lost, use your Recovery Key to close the session and collect the balance.
         </p>
         <div id="settings" hidden>
-          <p>In Goose Desktop, add a custom OpenAI Compatible provider. Use the Session API Key,
+          <p>In Goose Desktop, add a custom OpenAI Compatible provider. Paste your Prepaid Key into the API key field,
             leave API Base Path blank and enable streaming. Keep the Recovery Key outside Goose.</p>
           <label for="base">Base URL</label>
           <div class="field">
@@ -387,7 +387,7 @@
         <div id="addFunds" hidden>
           <h3>Top up this key</h3>
           <p>Spending pauses until payment or expiry is confirmed. Keep this page open or return with either key.
-            Anyone with the Session API Key can spend the added credits.</p>
+            Anyone with the Prepaid Key can spend the added credits.</p>
           <label for="extra">Credits to add</label>
           <div class="row">
             <input type="number" id="extra" min="1" step="1" required />
@@ -515,7 +515,7 @@
         el("generate").textContent = creditOnly ? "Get a Credit Key" : "Generate keys";
         el("explain").textContent = creditOnly
           ? "Pay with OakGate and copy a transferable Credit Key. Anyone with a copy can spend it."
-          : "Clear402 holds the credits. Anyone with the Session API Key can spend them. The Recovery Key lets you close the session and collect change.";
+          : "Clear402 holds the credits. Anyone with the Prepaid Key can spend them. The Recovery Key lets you close the session and collect change.";
       };
       function enterDeposit(existing) {
         adding = existing;
@@ -524,7 +524,7 @@
         el("incoming").value = "";
         el("restoreKey").value = "";
         el("preview").textContent = "";
-        el("depositTitle").textContent = adding ? "Add credits to this session" : "Fund a new Session API Key";
+        el("depositTitle").textContent = adding ? "Add credits to this session" : "Fund a new Prepaid Key";
         el("incoming").readOnly = false;
         for (const id of ["apply", "start", "restore", "session", "access", "retry"]) show(id, false);
         for (const id of ["deposit","review","clear"]) show(id);
@@ -566,7 +566,7 @@
         el("preview").textContent = number(info.amount) + " " + creditName() + " · " + info.unit + " · " + info.mint +
           (hasModels() ? "" : ". No compatible models are available for this credit.") +
           ". Confirmation spends the entire Credit Key. The mint verifies the funds during redemption.";
-        el("apply").textContent = adding ? "Confirm top-up of " + number(info.amount) : "Generate session keys";
+        el("apply").textContent = adding ? "Confirm top-up of " + number(info.amount) : "Generate both keys";
       });
       el("apply").onclick = () => {
         show("deposit", false);
@@ -655,7 +655,7 @@
             duplicate_credit: "These credits are already in this session.",
             existing_unavailable: "Proofs are spent or pending. Check the balance before trying again.",
             invalid_key: "Check the key. A closed session requires the Recovery Key.",
-            invalid_api_key: "This key cannot access the session. Ask the funder to check its status.",
+            invalid_api_key: "This Prepaid Key cannot access the session. Ask the funder to check its status.",
             combined_limit: "Refresh the balance and choose a smaller top-up.",
             purchase_pending: "A purchase is pending. Refresh the balance before adding credits.",
             operation_unavailable: "Top-ups are unavailable at the mint. Refresh the balance and try again later.",
@@ -733,8 +733,8 @@
           : data.reserved
             ? "A payment is reserved. Wait for it to finish or recover the original payment."
             : data.available
-              ? "Use your saved Session API Key with your assistant."
-              : "Top up to continue using the same Session API Key.";
+              ? "Use your saved Prepaid Key with your assistant."
+              : "Top up to continue using the same Prepaid Key.";
         if (active && !data.reserved && !hasModels())
           el("detail").textContent = "No compatible models are available. Keep your Recovery Key to collect your balance.";
         if (data.topup_pending) el("detail").textContent = "Top-up pending. Spending is paused.";
@@ -858,7 +858,7 @@
         }
         const key = el("restoreKey").value.trim();
         if (!/^(sk|rk)-[0-9a-f]{64}$/.test(key)) {
-          say("Enter a Session API Key (sk-) or Recovery Key (rk-).");
+          say("Enter a Prepaid Key (sk-) or Recovery Key (rk-).");
           return;
         }
         credential = key;

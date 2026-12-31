@@ -1,11 +1,19 @@
 ---
 title: API reference
-description: Discover Clear402 models, request an HTTP 402 quote and pay for a chat completion with Clear credits or Cashu sats.
+description: Choose direct payment with a Credit Key or a Prepaid Key for a compatible OpenAI client.
 ---
 
 # API reference
 
-Clear402 lets an app or agent buy one AI answer at a time. Choose a model, check its price and send a Cashu token with the request. The caller needs no Clear402 account or provider API key.
+## Choose an access method
+
+| | Direct payment | Funded Inference Session |
+| --- | --- | --- |
+| What the client sends | A **Credit Key** (Cashu token) for one purchase | A reusable **Prepaid Key**, also called a Proof-Backed API Key (PBAK) |
+| Who holds the change | The client saves the replacement token when change is due | Clear402 keeps the remaining proofs in the session |
+| Where to start | [Request a free quote](#quickstart) | [Use a Prepaid Key](#use-a-prepaid-key) |
+
+The operator keeps any upstream provider API key private. See [Concepts and Terminology](../concepts.md) for the difference between spending and recovery authority.
 
 [Get a free quote](#quickstart){ .md-button .md-button--primary }
 [Try a paid cURL request](#try-it-with-an-oakgate-token){ .md-button }
@@ -14,7 +22,7 @@ Clear402 lets an app or agent buy one AI answer at a time. Choose a model, check
 Need credits first? The optional [funding gateway](funding.md) lets
 a harness collect a Clear Brazil top-up and save the token for later use.
 
-The optional [image generation pilot](images.md) uses a Session API Key
+The optional [image generation pilot](images.md) uses a Prepaid Key
 funded with Clear Brazil Inference Credits. Check `/info` for availability.
 
 ## Base URL
@@ -27,6 +35,19 @@ Use this base URL with an OpenAI client. Native endpoints such as `/api/terms` u
 
 !!! info "OpenAI compatibility"
     Clear402 supports a subset of Chat Completions. Use a coding offer for system instructions and structured tool calls. Check the offer before sending a request.
+
+<a id="use-a-session-api-key"></a>
+
+## Use a Prepaid Key
+
+On a gateway with sessions enabled, [fund a session](../milestone-029.md#choose-a-key) and save the two credentials separately. Configure the client with the base URL above and **only** the Prepaid Key (`sk-…`). Keep the Recovery Key (`rk-…`) out of inference clients, prompts and logs.
+
+1. Call `GET /v1/models` with `Authorization: Bearer <prepaid-key>` to see compatible models. Omit public catalogue selectors.
+2. Send the same authorization header to `POST /v1/chat/completions` with the selected model and messages. Omit direct payment headers and route selectors. Clear402 returns the completion and retains any change in the session.
+3. Check `GET /v1/session/balance` with either session credential. A 402 for insufficient credits means the session needs funds. Check available and reserved amounts before topping up.
+4. Where enabled, either credential can initiate `POST /v1/session/topup`. Only the Recovery Key can reconcile a pending payment through `POST /v1/session/recover` or close and collect the remainder through `POST /v1/session/close`.
+
+An `Idempotency-Key` identifies a request for retries. When supplied, reuse it with the identical request after an interruption. A new purchase needs its own identifier. The Prepaid Key stays the same.
 
 ## Discover services
 
@@ -44,6 +65,7 @@ Skip missing services and ignore unknown fields.
 | Service key | What to read |
 | --- | --- |
 | `fixed`, `metered`, `metered-coding` | GET the `catalogue` for models, payment options and rates. Use `post` for inference. |
+| `images`, `vectors` | Use the authenticated `catalogue` for PNG or SVG offers and the advertised `post` path for a funded purchase. |
 | `decisions`, `briefings`, `collections` | GET the `catalogue` for the packaged service. Collections returns Daily Mix terms directly. |
 | `funding` | Follow the local JSON pointer `#/funding_credits`. Check the mint, unit, keyset, limits and supported operations on the individual credit. |
 | `chat`, `prepaid`, `checkout`, `payments`, `resources` | Read each method and path in `endpoints`. Only invoke an operation when needed. |
@@ -69,6 +91,10 @@ See the [opt-in decisions pilot](decisions.md) for a structured yes/no assessmen
 For browser chat, Lightning invoices, OakGate QR checkout and prepaid requests, see the [native HTTP API](../api.md).
 
 ## Quickstart
+
+The remaining examples cover **direct payment**. A Cashu token in an SDK’s
+API key field still represents one payment. For a reusable credential, follow
+[the session instructions](#use-a-prepaid-key).
 
 This example requests a quote for Mistral using Inference Credits from Clear Brazil. It sends no funds and runs no inference. Check the [live catalog](https://compute.safebox.dev/v1/models) for current model and route IDs.
 
@@ -142,7 +168,7 @@ recover the same change in standard form.
 
 ## Authentication and payment
 
-The token itself carries spendable value. Check the [offer and challenge](models.md#verify-an-offer) before paying. Repeat the same request with **one** of these headers.
+For direct payment, the Credit Key itself carries spendable value. Check the [offer and challenge](models.md#verify-an-offer) before paying. Repeat the same request with **one** of these headers.
 
 === "OpenAI client"
 
@@ -187,7 +213,7 @@ Use only one payment header. When sending `X-Cashu`, omit `Authorization`.
 
 ## Response format
 
-**HTTP 200 OK** · The answer is in `choices[0].message.content`. The spendable change is in **`payment.change_token`**.
+**HTTP 200 OK** · The answer is in `choices[0].message.content`. For a direct payment with change, save **`payment.change_token`** as the replacement Credit Key. A session completion leaves the change with Clear402.
 
 ```json
 {

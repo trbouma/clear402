@@ -40,7 +40,7 @@ the model on its graphics card. On a second computer, Beelink, Clear402
 published the price, accepted payment and returned change. We could
 sell answers from our own hardware without going through an AI broker.
 
-Goose paid with a [Credit Key](milestone-025.md). Think of it as
+In this experiment, the modified Goose client paid with a [Credit Key](milestone-025.md). Think of it as
 digital cash that an AI service agrees to accept. You can give an agent
 a limited allowance and keep your provider account credentials private.
 Protect the key as you would cash. Someone who copies it could spend it.
@@ -53,6 +53,10 @@ Protect the key as you would cash. Someone who copies it could spend it.
 **Two answers cost 184 credits.** The first purchase returned a new
 Credit Key worth 410 credits. Goose used it for the second purchase
 and kept the remaining 379 for another job.
+
+Later, [unmodified Goose used a Prepaid Key](milestone-029.md).
+The [three-key guide](concepts.md) explains how the funder could keep
+withdrawal authority while Goose spent the allowance.
 
 ## Why did the second answer need a smaller limit?
 

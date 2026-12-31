@@ -1,7 +1,7 @@
 # Clear402 Images for Goose Desktop
 
 Keep your usual chat model in Goose. This local macOS extension adds GPT Image 2
-as a tool. Chat and image purchases draw from the same Clear402 Session API Key.
+as a tool. Chat and image purchases draw from the same Clear402 Prepaid Key.
 Only Clear402 talks to OpenRouter. The tool needs no Recovery Key or wallet access.
 
 ## Try it
@@ -46,8 +46,8 @@ If Preview fails to launch, open the saved path manually. No retry is needed.
   purchase. Use variant 1 by default. Never change it to resolve an uncertain result.
 - Keep the original key and `~/.clear402-images/requests.sqlite3` until all
   requests settle. Request bodies are encrypted using a key derived from the
-  Session API Key. The database holds request IDs and state in plaintext.
-  No credentials are saved by the extension. Anyone who holds the Session API Key
+  Prepaid Key. The database holds request IDs and state in plaintext.
+  No credentials are saved by the extension. Anyone who holds the Prepaid Key
   can spend from the balance independently of the local confirmation dialog.
 
 ## Install from source

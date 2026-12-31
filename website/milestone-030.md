@@ -14,7 +14,7 @@ Build a timer for 25 minutes of work followed by a five-minute break.
 Include a progress ring, controls, a session counter and a ten-second
 demo. Save it as one offline file called `index.html` in fewer than 150 lines.
 
-Goose used [prepaid Session API Keys](milestone-029.md) to pay for the work.
+Goose used [Prepaid Keys](milestone-029.md) to pay for the work.
 All 27 calls settled. Then we pressed Start.
 
 ## What the buyer got

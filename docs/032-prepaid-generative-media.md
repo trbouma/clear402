@@ -2,7 +2,7 @@
 
 **Status** — Recraft V4 delivered a native SVG through the session API for **573 Inference Credits**. Live PNG generation demonstrated with Goose Desktop and the [Clear402 Images MCP extension](../extensions/goose-images/README.md). Taskwell Image Wizard was the first client. The opt-in [image API pilot](../website/api-reference/images.md) supports fixed and metered offers and remains disabled by default.
 
-[Visitor overview](../website/milestone-032.md) · [Session API Keys](029-ecash-backed-ephemeral-api-sessions.md) · [Usage-based settlement](019-metered-inference-and-usage-based-settlement.md) · [Cost of successful work](030-the-economics-of-successful-task-completion.md)
+[Visitor overview](../website/milestone-032.md) · [Prepaid Keys](029-ecash-backed-ephemeral-api-sessions.md) · [Usage-based settlement](019-metered-inference-and-usage-based-settlement.md) · [Cost of successful work](030-the-economics-of-successful-task-completion.md)
 
 ## Decision
 
@@ -12,7 +12,7 @@ Use an existing Clear402 Inference Session for the pilot. Each session retains i
 
 ## Live test — metering the delivered Recraft V4 SVG
 
-An existing Session API Key paid **573 Clear Brazil Inference Credits** for a red canoe emblem. We ordered directly through Clear402 using `cheaperinference://recraft-v4`. The request returned HTTP 200 in 14.4 seconds, including settlement.
+An existing Prepaid Key paid **573 Clear Brazil Inference Credits** for a red canoe emblem. We ordered directly through Clear402 using `cheaperinference://recraft-v4`. The request returned HTTP 200 in 14.4 seconds, including settlement.
 
 Cheaper Inference bills Recraft per image. Its upstream test reported zero input, output and image tokens. Clear402 therefore offered a separate unit the buyer could verify from the file. An **SVG token** is a unit of the delivered SVG text measured with the tokenizer specified in the offer. It measures file content, including provenance metadata, and says nothing about the model’s internal computation.
 
@@ -45,11 +45,13 @@ assert (count, charge) == (5_721, 573)
 
 The client matched the file digest and count against `receipt.sha256` and `receipt.usage.svg_tokens`. The calculation gives 572.1 credits before rounding. Round up once, then apply the ceiling. The 427 credits below the ceiling stayed in the session. The operator still pays the upstream per-image cost, so shorter SVGs can earn fewer credits for the same expense.
 
-## Live test — one Session API Key for chat and image generation
+<a id="live-test--one-session-api-key-for-chat-and-image-generation"></a>
+
+## Live test — one Prepaid Key for chat and image generation
 
 A user asked **Claude Sonnet 4.6** in an unmodified Goose Desktop client to create a vintage travel poster of a snowy Canadian village at dusk. Claude called the **Clear402 Images** extension through the Model Context Protocol (MCP). **GPT Image 2** generated the illustration. The PNG opened in macOS Preview and Goose completed the conversation without the earlier context error.
 
-Goose supplied its existing Clear402 Session API Key to the extension by referencing the provider’s saved credential. Both requests used the same Clear Brazil Inference Credit balance. Clear402 held the upstream OpenRouter credentials. The extension needed no Recovery Key.
+Goose supplied its existing Clear402 Prepaid Key to the extension by referencing the provider’s saved credential. Both requests used the same Clear Brazil Inference Credit balance. Clear402 held the upstream OpenRouter credentials. The extension needed no Recovery Key.
 
 | Step | What happened |
 | --- | --- |
@@ -94,7 +96,7 @@ These are settled balances. While a purchase is pending, Clear402 may reserve th
 | --- | --- |
 | Discover | Clear402 advertises image generation through `/info`. The authenticated catalogue returns compatible offers for the session. Taskwell shows the Wizard only when an eligible offer exists and identifies which balance can pay. |
 | Quote | Bind the offer version, model, provider, credit identity, dimensions, quality, output format, image count and fixed price or metered rate and ceiling. Recheck availability and funds at submission. A changed price requires fresh approval. |
-| Submit | Taskwell persists a request identifier before sending the approved request to the pilot `POST /v1/images/generations` route. Clear402 authenticates the Session API Key, checks the spending ceiling and records the reservation before contacting the upstream provider. |
+| Submit | Taskwell persists a request identifier before sending the approved request to the pilot `POST /v1/images/generations` route. Clear402 authenticates the Prepaid Key, checks the spending ceiling and records the reservation before contacting the upstream provider. |
 | Generate | Clear402 holds the upstream credential. It submits one bounded request, records the provider request ID when available and checks the returned image count, media type, dimensions, byte limit and decodability. |
 | Settle | Stage the validated image privately and durably before committing the charge. Link the settlement, receipt and result identifier so retries can finish delivery without a second purchase. Keep remaining credits in the session. |
 | Deliver | Taskwell displays a preview, a download action and a receipt for the saved version. Authorize retrieval against the original purchase. Disclose when the image expires and retain receipt metadata separately. |

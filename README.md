@@ -1,21 +1,33 @@
 # Clear402
 
-Clear402 is a Mainstay family HTTP 402 pilot for paying per AI request.
-It accepts Lightning and Clear Mint Notes through a dedicated Safebox-Acorn
+Clear402 is a Mainstay family HTTP 402 pilot for prepaid AI services.
+
+- **Direct payment.** A payment-aware client presents a **Credit Key** and saves any change as a replacement Credit Key.
+- **Funded session.** Paste a **Prepaid Key** into a compatible client’s API key field. Its technical name is **Proof-Backed API Key (PBAK)**. Clear402 holds the proofs and keeps change in the session. The funder keeps the separate **Recovery Key** to resolve pending purchases, close the session and collect unused credits.
+
+[Concepts and Terminology](website/concepts.md) · [API access methods](website/api-reference/overview.md)
+
+## Payment options
+
+Clear402 accepts Lightning and Clear Mint Notes through a dedicated Safebox-Acorn
 receiving wallet. The Chat Completions API also supports opt-in
 [Cashu sat payments with change](website/api.md#cashu-sats-with-change). The gateway needs no mint secrets or treasury credentials.
 
+## Project milestones
+
+[034 · Proof-Backed API Keys (PBAK)](docs/034-proof-backed-api-keys.md) — [Which key should you give an agent?](website/milestone-034.md) Learn how a Credit Key funds a session, a Prepaid Key spends from it and a Recovery Key lets the funder collect the remainder.
+
 [033 · The Economics of Inference Failure, Retries and Settlement Risk](docs/033-the-economics-of-inference-failure-retries-and-settlement-risk.md) — [Who pays when the answer never arrives?](website/milestone-033.md) Compare 17 Clear402 settlements with OpenRouter’s bill for three attempts to create one PDF.
 
-[032 · Prepaid Generative Media](docs/032-prepaid-generative-media.md) — [One Session API Key for chat and images](website/milestone-032.md). In Goose Desktop, Claude Sonnet 4.6 used [Clear402 Images](extensions/goose-images/README.md) to generate a winter poster with GPT Image 2 for 4,900 Inference Credits. The illustration opened in macOS Preview.
+[032 · Prepaid Generative Media](docs/032-prepaid-generative-media.md) — [One Prepaid Key for chat and images](website/milestone-032.md). In Goose Desktop, Claude Sonnet 4.6 used [Clear402 Images](extensions/goose-images/README.md) to generate a winter poster with GPT Image 2 for 4,900 Inference Credits. The illustration opened in macOS Preview.
 
 [031 · Token Estimation and Context Management](docs/031-token-estimation-and-context-management.md) — [Why did a short request almost fill the model’s context window?](website/milestone-031.md) Follow the Retro Digital Clock request and see how providers could choose a counting method for each model.
 
 [030 · The Economics of Successful Task Completion](docs/030-the-economics-of-successful-task-completion.md) — [Compare five Pomodoro timers](website/milestone-030.md). All 27 calls settled. Qwen4 passed the core checks for $0.001422 in upstream fees. See how changing its rate affects what a credit buys.
 
-[029 · Ecash-Backed Ephemeral API Sessions](docs/029-ecash-backed-ephemeral-api-sessions.md) — [Switch models and providers on one prepaid balance](website/milestone-029.md). Unmodified Goose Desktop used the same Session API Key to switch from Google’s Gemini 3.1 Flash-Lite to self-hosted Qwen3 8B and spend the remaining credits through Clear402.
+[029 · Ecash-Backed Ephemeral API Sessions](docs/029-ecash-backed-ephemeral-api-sessions.md) — [Switch models and providers on one prepaid balance](website/milestone-029.md). Unmodified Goose Desktop used the same Prepaid Key to switch from Google’s Gemini 3.1 Flash-Lite to self-hosted Qwen3 8B and spend the remaining credits through Clear402.
 
-In a separate private live test, unmodified Goose 1.64.0 kept the same Session API Key through an OakGate QR top-up. Four Qwen3 Coder calls through OpenRouter cost 19 of 200 Inference Credits. OakGate received 181 back.
+In a separate private live test, unmodified Goose 1.64.0 kept the same Prepaid Key through an OakGate QR top-up. Four Qwen3 Coder calls through OpenRouter cost 19 of 200 Inference Credits. OakGate received 181 back.
 
 [028 · Prepaid Intelligence: What We’ve Accomplished and What We’ve Learned](docs/028-prepaid-intelligence-what-weve-accomplished-and-what-weve-learned.md) — [Start with the countdown timer](website/milestone-028.md). See how models, tools and payments fit together, what we tested with SmartThing, Taskwell and Goose, and what remains open.
 

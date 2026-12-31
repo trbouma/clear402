@@ -54,8 +54,8 @@ nor a customer API key.
 
 Suppose the service took payment but the answer never reached the
 assistant. The SDK saves the unfinished purchase and pauses spending.
-The harness can resume the same step using a private recovery key the
-SDK saved before payment. If the connection dropped while exchanging
+The harness can resume the same step using the private retry key
+(`Idempotency-Key`) the SDK saved before payment. If the connection dropped while exchanging
 change, the SDK resumes that exchange without buying the answer again.
 
 ## What we tested separately

@@ -1,6 +1,6 @@
 # 029 — Ecash-Backed Ephemeral API Sessions
 
-**An agent can switch models and inference providers between calls while keeping the same Session API Key and prepaid balance.**
+**An agent can switch models and inference providers between calls while keeping the same Prepaid Key and prepaid balance.**
 
 Sessions remain disabled by default on new installations.
 
@@ -18,7 +18,7 @@ provider while the funder retains the right to close the session.
 We used unmodified Goose Desktop to build the Daily Dashboard with
 Gemini 3.1 Flash-Lite, then selected Qwen3 8B for the same assignment.
 The provider changed from Google to our Ollama server on Boumster.
-The Clear402 endpoint, Session API Key and Clear Brazil Inference Credit
+The Clear402 endpoint, Prepaid Key and Clear Brazil Inference Credit
 balance stayed with the session.
 
 | Settled calls on the same key | Opening credits | Output tokens | Credits charged | Balance after settlement |
@@ -34,7 +34,7 @@ for the second dashboard run.
 
 ### How an agent chooses the next model
 
-1. Use the Session API Key to call `GET /v1/models`. Check available
+1. Use the Prepaid Key to call `GET /v1/models`. Check available
    models, capabilities, limits and rates for this session.
 2. Keep the same bearer credential and `POST /v1/chat/completions`
    endpoint. Set `model` to the selected ID, for example
@@ -52,7 +52,7 @@ to share with the next provider.
 
 ## Live test · Daily Dashboard · 29 December 2026
 
-We kept the existing prepaid Session API Key in Goose Desktop and selected
+We kept the existing Prepaid Key in Goose Desktop and selected
 `gemini://gemini-3.1-flash-lite`. Clear402 on Beelink sent requests directly
 to Google. Goose used its standard OpenAI-compatible provider and ran the
 local tools that wrote `index.html`. Only Clear402 needed the Google API key.
@@ -104,7 +104,7 @@ the generated page still needed those two refinements.
 
 We selected `qwen3:8b` in unmodified Goose Desktop and asked it to
 build a single-file HTML clock with a 12/24-hour toggle and three
-display colours. Goose used its existing Session API Key to call
+display colours. Goose used its existing Prepaid Key to call
 Clear402 on Beelink. Ollama on Boumster handled all four requests.
 The clock run used no OpenRouter inference.
 
@@ -146,7 +146,7 @@ measure time spent waiting in the queue.
 ## Goose Desktop setup over public HTTPS
 
 The operator confirmed that an unmodified Goose Desktop client received
-a model response using a Session API Key from the
+a model response using a Prepaid Key from the
 [public Sessions page](https://compute.safebox.dev/sessions). The client
 connected directly to Clear402 over HTTPS without an SSH tunnel, a
 Clear402 plugin or the operator’s OpenRouter credentials.
@@ -162,7 +162,7 @@ in Goose Desktop using the settings shown on the Sessions page.
 | Model for the dashboard | `gemini://gemini-3.1-flash-lite` |
 | Model for the clock | `qwen3:8b` |
 | Model for the initial connection test | `openrouter://qwen/qwen3-coder` |
-| API key | Session API Key (`sk-…`) |
+| API key | Prepaid Key (`sk-…`) |
 | Streaming | Enabled |
 
 Goose sends the same bearer credential on each request. Clear402
@@ -186,7 +186,7 @@ background work. That limit belonged to the test setup.
    recorded the request via `wss://spurline.safebox.dev` as `CLAIMED`.
    Clear402 showed 100 available and zero reserved.
 2. The official, unmodified **Goose CLI 1.64.0** used its built-in
-   `openai` provider, the private base URL and only the Session API Key.
+   `openai` provider, the private base URL and only the Prepaid Key.
    Authenticated `GET /v1/models` returned `openrouter://qwen/qwen3-coder`.
    We asked for 17 × 23 in digits without tools. Goose returned **391**.
 3. One prompt generated two `POST /v1/chat/completions` requests. Both
@@ -201,7 +201,7 @@ background work. That limit belonged to the test setup.
 
 The Recovery Key closed the idle session with **93 credits refunded**
 and zero available or reserved. Repeating the close returned the identical
-Bech32m Credit Key. The former Session API Key then received HTTP 401
+Bech32m Credit Key. The former Prepaid Key then received HTTP 401
 from model discovery.
 
 OakGate accepted the refund once. We matched the exact token to the
@@ -220,7 +220,7 @@ Later on 29 December 2026, the first session was already closed.
 We funded a fresh session on the private Beelink pilot to test whether an assistant could keep using
 its original key after someone added funds. We verified the official
 Goose CLI 1.64.0 binary against the release archive and used its built-in
-OpenAI provider. Both runs used the same Session API Key and Clear402
+OpenAI provider. Both runs used the same Prepaid Key and Clear402
 session ID. Only the funder held the Recovery Key.
 
 ### Funding and balance inspection
@@ -229,7 +229,7 @@ session ID. Only the funder held the Recovery Key.
    Credits. Both keys returned the same balance from
    `GET /v1/session/balance` for `cmu-008057f10479383f`.
 2. Goose answered **12 × 13 = 156**. Its two calls cost 12 credits.
-   Opening the Sessions page with only the Session API Key showed
+   Opening the Sessions page with only the Prepaid Key showed
    88 available, the mint and credit unit. Withdrawal controls were hidden.
 3. We requested another 100 credits using **Top up with OakGate**.
    While the second QR was outstanding, the page showed zero available
@@ -271,11 +271,11 @@ depletion and interruption recovery have separate synthetic tests.
 
 | Step | Native Clear402 today | Funded session pilot |
 | --- | --- | --- |
-| Present authority | Client supplies a Credit Key in `X-Cashu` | Client supplies a Session API Key as a bearer credential |
+| Present authority | Client supplies a Credit Key in `X-Cashu` | Client supplies a Prepaid Key as a bearer credential |
 | Obtain payment proofs | Read the tender from the request | Load the session’s reserved proofs |
 | Price and settle | Apply the selected offer, validate the answer and settle the charge | Use the same offer and settlement path |
 | Keep the change | Client stores the replacement Credit Key | Clear402 stores the replacement proofs for this session |
-| Spend again | Present the replacement key | Present the same Session API Key |
+| Spend again | Present the replacement key | Present the same Prepaid Key |
 
 **The session is a temporary custodial ecash wallet.** Clear402 holds
 a dedicated set of proofs and can spend them. The funder depends on the
@@ -293,7 +293,7 @@ a spend independently of the proofs.
 A **Credit Key** carries spendable Cashu value. The two session credentials
 grant different permissions over that value while Clear402 holds it.
 
-| Operation | Session API Key | Recovery Key |
+| Operation | Prepaid Key | Recovery Key |
 | --- | :---: | :---: |
 | Discover compatible models and buy inference | Yes | No |
 | Inspect available and reserved value | Yes | Yes |
@@ -302,7 +302,7 @@ grant different permissions over that value while Clear402 holds it.
 
 Generate independent, high-entropy credentials and store only their hashes
 for authentication. Keep the Recovery Key outside the inference client.
-Anyone holding the Session API Key can consume the remaining allowance.
+Anyone holding the Prepaid Key can consume the remaining allowance.
 Anyone holding the Recovery Key can close the session and collect the
 remainder. Neither credential grants local file or shell permissions.
 
@@ -345,7 +345,7 @@ as a substitute. Completed creation retries cannot reopen a closed session.
 
 With the same private pilot enabled, configure Goose’s built-in `openai`
 provider with `OPENAI_BASE_URL` set to the test server’s `/v1` URL and
-`OPENAI_API_KEY` set to the Session API Key. Keep the Recovery Key and
+`OPENAI_API_KEY` set to the Prepaid Key. Keep the Recovery Key and
 deposit outside Goose. Use synthetic credits only.
 
 `GET /v1/models` with `Authorization: Bearer sk-…` returns an OpenAI
@@ -360,7 +360,7 @@ reserve credits or guarantee the balance can pay for a given request.
   routes, paused offers and monitored models until they are online.
 - Omit ambiguous model IDs even when only one of two coding offers is
   currently online. Never infer a pricing preference from availability.
-- Invalid, pending or closed Session API Keys and Recovery Keys receive
+- Invalid, pending or closed Prepaid Keys and Recovery Keys receive
   HTTP 401. Mixing session and direct payment headers or using catalogue
   selectors with a session returns HTTP 400. Public discovery still works
   without a key.
@@ -384,7 +384,7 @@ locking. Leave the pilot private until live settlement and operational
 recovery have been verified.
 
 Use Goose's standard `openai` provider with the Phase 2 settings.
-The same Session API Key draws on one Clear Brazil Inference Credit
+The same Prepaid Key draws on one Clear Brazil Inference Credit
 balance across all supported coding routes. The OpenRouter route
 remains required. The metered Boumster and direct Google Gemini
 coding offers are optional. Each joins session discovery when configured. Chat-only and fixed-price offers
@@ -409,7 +409,7 @@ three whole credits after rounding.
    sends no Cashu payment headers, route selector or spending parameters.
 2. Reserve the session's current token before dispatch. Only one purchase
    may be in flight. Up to four distinct requests can wait for that
-   Session API Key across all models. Each gets a new budget based
+   Prepaid Key across all models. Each gets a new budget based
    on the change left by earlier purchases.
 3. Apply the configured standard rates and cap each purchase at the lesser
    of the remaining allowance and the selected model’s credit limit. Reduce the output limit
@@ -449,7 +449,7 @@ quotes. Recovery uses the original receipt and requires no tokenizer.
 ### Concurrent Goose requests
 
 Goose can submit background work while a response is settling. Each
-Session API Key has one active turn and four waiting places in the
+Prepaid Key has one active turn and four waiting places in the
 Clear402 process. Distinct requests enter in arrival order after
 authentication and parsing. Waiting requests hold no credits and
 expire after 45 seconds. The deadline applies only to waiting. It
@@ -524,7 +524,7 @@ a refund.
 | Already closed | HTTP 200, `closed` | Retrieve the same refund again if the first response was lost. |
 
 The first authorized close during a purchase commits `closing` before
-responding. The Session API Key immediately loses access to discovery,
+responding. The Prepaid Key immediately loses access to discovery,
 balance, inference and answer replay. A queued turn cannot spend the
 change. The reserved call may still finish and incur a charge.
 `GET /v1/session/balance` with the Recovery Key shows the reserved
@@ -582,7 +582,7 @@ payments are outstanding.
    Phase 1 journal. The browser receives no mint claim secret or deposit
    token. There is no automatic replacement quote or background polling
    after the page closes.
-4. Use the saved Session API Key with the displayed base URL and model.
+4. Use the saved Prepaid Key with the displayed base URL and model.
    The browser keeps keys in memory only. Clipboard copies are outside
    its control. After a reload, paste the Recovery Key to resume funding,
    inspect the balance, reconcile a purchase or close the session. Resume
@@ -600,7 +600,9 @@ mint and a temporary profile. It exercises QR display, reload, Recovery
 Key resumption, model discovery, closure and retrieval in both formats.
 Both live trials above used real OakGate payments and refunds.
 
-## One credit identity per Session API Key
+<a id="one-credit-identity-per-session-api-key"></a>
+
+## One credit identity per Prepaid Key
 
 Clear402 accepts multiple types of Clear credit across sessions. Each key
 is bound to one mint, CMU ID and keyset. Qwen3 8B on Boumster accepts
@@ -617,7 +619,7 @@ tested the authenticated API at `https://compute.safebox.dev/v1`.
    `POST /v1/session/fund` and paid the QR request in OakGate. The
    session became active with one available and zero reserved. The mint
    was `https://clear.safebox.dev` and the unit was `cmu-00edb0f368474cc2`.
-2. **Discover.** With the new Session API Key, `GET /v1/models` returned
+2. **Discover.** With the new Prepaid Key, `GET /v1/models` returned
    exactly one model, `qwen3:8b`, and one matching offer,
    `metered-boumster-qwen3-8b-secondary`. Qwen3 Coder through OpenRouter
    and Gemini 3.1 Flash-Lite remained available for Inference Credits
@@ -780,7 +782,7 @@ an agent using an existing key.
 
 ## Inspect and replenish an existing session
 
-The Sessions page also accepts a saved Session API Key. The balance
+The Sessions page also accepts a saved Prepaid Key. The balance
 endpoint is read-only. It identifies the mint, unit and keyset and
 distinguishes available credits from reserved credits. A depleted session
 has zero spendable credits and remains discoverable. New purchases
@@ -800,7 +802,7 @@ to recover an interrupted one.
   The ordinary public Funding Gateway combined-claim limit is unchanged.
 - The encrypted journal retains the checkout and mint retry keys. Clear
   consolidates a paid top-up with existing proofs, or refreshes the
-  incoming proofs for a depleted session. The same Session API Key can
+  incoming proofs for a depleted session. The same Prepaid Key can
   spend the resulting balance. A timed-out browser alone cannot release
   the reservation. Reopen the page to resume polling.
 - Closing during checkout immediately revokes spending. Use the Recovery
@@ -814,7 +816,7 @@ expiry, interrupted settlement and closure during checkout.
 ## Credit Key issuance and redemption
 
 On the [public Sessions page](https://compute.safebox.dev/sessions), the
-funder can request a standalone Credit Key or a funded Session API Key.
+funder can request a standalone Credit Key or a funded Prepaid Key.
 The private pilot has separate storage. Its keys do not transfer.
 
 - For a standalone token, use `POST /v1/session/fund` with a Recovery Key
@@ -845,11 +847,11 @@ outside the agent harness.
 | `GET /v1/session/balance` | Either session credential returns the state, unit, available value and any reserved value. Never return proofs here. |
 | `POST /v1/session/recover` | Recovery Key reconciles a pending purchase without buying another answer. |
 | `POST /v1/session/close` | Recovery Key freezes spending and returns the remainder once any reserved payment is resolved. |
-| `GET /v1/models` | With a Session API Key, list compatible active offers for the session. Preserve public discovery for existing clients. |
-| `POST /v1/chat/completions` | With a Session API Key, select an eligible offer, reserve funds and return an ordinary completion. Keep change inside the session. |
+| `GET /v1/models` | With a Prepaid Key, list compatible active offers for the session. Preserve public discovery for existing clients. |
+| `POST /v1/chat/completions` | With a Prepaid Key, select an eligible offer, reserve funds and return an ordinary completion. Keep change inside the session. |
 
 Configure the public client with `https://compute.safebox.dev/v1`
-and `Authorization: Bearer <session-api-key>`.
+and `Authorization: Bearer <prepaid-key>`.
 Keep session credentials out of URLs, model context, upstream requests and
 logs. Reject ambiguous requests containing both a session credential and
 a direct payment. Preserve existing authentication and payment semantics

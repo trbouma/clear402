@@ -139,5 +139,5 @@ new balance. Keep the exact original request and quote for recovery.
 `GET /api/terms?route=daily-mix` exposes the current terms without selecting
 a new date. Retries of a completed purchase retrieve its original cards and
 change after midnight. A new payment for an expired edition is refused.
-The device enforces the daily spending limit. A different payment key and
+The device enforces the daily spending limit. A different `Idempotency-Key` and
 new funds constitute a separate purchase.
