@@ -506,3 +506,44 @@ async def test_session_inventory_changes_without_rerouting(setup, case, monkeypa
         gen.assert_not_awaited()
         assert (await c.post(CHAT, json=TEXT, headers=SPEND)).status == 200
         assert await balance(c) == (70, 0)
+
+
+async def test_completed_lookup_cannot_purchase_or_settle(setup, case, monkeypatch):
+    from clear402 import change as journal
+
+    generate = AsyncMock(return_value=output())
+    monkeypatch.setattr(metered.Pilot, "generate", generate)
+    pay = setup[1].accept_clear_payment_with_change
+    pay.return_value = change()
+    data = dict(TEXT, stream=False, max_tokens=100)
+    binding = journal.digest(data)
+    lookup = {"clear402_lookup": binding}
+    async with start(setup, case) as c:
+        await fund(c)
+        assert (await c.post(CHAT, headers=KEY, json=lookup)).status == 404
+        assert (await c.post(CHAT, headers=SPEND, json=lookup)).status == 400
+        assert (await c.post(CHAT, headers=KEY, json={**data, **lookup})).status == 400
+        assert (
+            await c.post(CHAT, headers=KEY, json={"clear402_lookup": True})
+        ).status == 400
+        generate.assert_not_awaited()
+        pay.assert_not_called()
+        original = await c.post(CHAT, headers=KEY, json=data)
+        assert original.status == 200, await original.text()
+        other = {**KEY, "Idempotency-Key": "different"}
+        assert (await c.post(CHAT, headers=other, json=lookup)).status == 404
+        wrong = {"clear402_lookup": "0" * 64}
+        assert (await c.post(CHAT, headers=KEY, json=wrong)).status == 409
+        for _ in range(2):
+            found = await c.post(CHAT, headers=KEY, json=lookup)
+            assert found.status == 200
+            assert "no-store" in found.headers["Cache-Control"]
+            assert await found.json() == {
+                "binding": binding,
+                "answer": await original.json(),
+            }
+        assert await balance(c) == (70, 0)
+        assert (await c.post(CLOSE, headers=OWNER)).status == 200
+        assert (await c.post(CHAT, headers=KEY, json=lookup)).status == 401
+        generate.assert_awaited_once()
+        pay.assert_called_once()

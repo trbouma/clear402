@@ -562,6 +562,19 @@ class SessionInference:
             require(result is not None, 409, "purchase_not_charged")
             return result
 
+    def completed_answer(self, spend, key, binding):
+        # A lookup must never enter the purchase queue, even on a cache miss.
+        with closing(sqlite3.connect(self.store.gateway.db)) as db:
+            db.execute("PRAGMA query_only=ON")
+            db.execute("BEGIN")
+            job = self.store.load(db, "spend", spend)
+            require(job and job["state"] == "active", 401, "invalid_api_key")
+            answer = self.replay(db, job["creation"], key, binding)
+            require(answer is not None, 404, "answer_not_found")
+            return web.json_response(
+                {"binding": binding, "answer": answer}, headers=metered.PRIVATE
+            )
+
     async def complete(self, request):
         try:
             require(
@@ -594,6 +607,15 @@ class SessionInference:
                     f"Send a JSON object up to {limit} bytes with unique fields.",
                     "invalid_messages",
                 )
+            if "clear402_lookup" in data:
+                binding = data["clear402_lookup"]
+                require(
+                    keys
+                    and set(data) == {"clear402_lookup"}
+                    and isinstance(binding, str)
+                    and re.fullmatch(r"[0-9a-f]{64}", binding)
+                )
+                return self.completed_answer(spend, key, binding)
             model = data.get("model")
             if not isinstance(model, str) or model not in group:
                 return error(

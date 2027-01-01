@@ -49,6 +49,12 @@ On a gateway with sessions enabled, [fund a session](../milestone-029.md#choose-
 
 An `Idempotency-Key` identifies a request for retries. When supplied, reuse it with the identical request after an interruption. A new purchase needs its own identifier. The Prepaid Key stays the same.
 
+### Retrieve a completed chat answer after a timeout
+
+Send only `{"clear402_lookup":"<binding>"}` to `POST /v1/chat/completions` with the same active Prepaid Key and `Idempotency-Key`. The binding is the lowercase SHA-256 hex digest of the normalized request. For Taskwell’s non-streaming JSON requests, compute it with `hashlib.sha256(json.dumps([payload], sort_keys=True).encode()).hexdigest()` in Python. Include `stream: false`. Other clients must account for server normalization before hashing.
+
+A match returns `binding` and `answer` with HTTP 200. A missing answer returns 404 and a different binding returns 409. Neither proves that the original purchase failed. Keep the original recovery information. This lookup never runs inference, initiates payment or continues a pending settlement.
+
 ### Muse Spark 1.3 with ClearCare
 
 This optional Cheaper Inference offer accepts ClearCare from `https://clear.safebox.dev` (unit `cmu-000f9493cb4bc7f6` and the configured ClearCare keyset). Check the authenticated model list for `cheaperinference://muse-spark-1.3`. A funded ClearCare key can exist even when the offer is offline.
