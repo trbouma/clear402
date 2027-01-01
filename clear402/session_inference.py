@@ -77,7 +77,7 @@ def parse(data, meter):
             raise SessionRequestError("Each message must be an object with a role.")
         content = message.get("content")
         if isinstance(content, list):
-            if meter.route == lingsante.ROUTE and any(
+            if meter.route in lingsante.ROUTES and any(
                 isinstance(p, dict) and p.get("type") == "image_url" for p in content
             ):
                 continue
@@ -110,14 +110,14 @@ def parse(data, meter):
                 + ". "
                 + policy
             )
-    elif meter.route in (metered.CHEAPER_ROUTE, lingsante.ROUTE):
+    elif meter.route in (metered.CHEAPER_ROUTE, *lingsante.ROUTES):
         # Goose may include an effort preference and a large client default.
         # Keep the provider default and let the signed offer bound generation.
         request_limit = 262144
         effort = data.pop("reasoning_effort", "none")
         if not isinstance(effort, str) or effort.lower() not in CLIENT_EFFORTS:
-            if meter.route == lingsante.ROUTE:
-                raise SessionRequestError("Invalid reasoning_effort for LingSante.")
+            if meter.route in lingsante.ROUTES:
+                raise SessionRequestError("Invalid reasoning_effort for ClearCare.")
             raise SessionRequestError("Invalid reasoning_effort for Cheaper Inference.")
     elif "reasoning_effort" in data:
         raise SessionRequestError("Omit reasoning_effort for this session model.")
@@ -131,8 +131,10 @@ def parse(data, meter):
             f"max_tokens or max_completion_tokens must be an integer from 1 to {request_limit}."
         )
     _, canonical, _ = coding.parse(
-        data, request_limit=request_limit, extended=meter.extended,
-        vision=meter.route == lingsante.ROUTE,
+        data,
+        request_limit=request_limit,
+        extended=meter.extended,
+        vision=meter.route in lingsante.ROUTES,
     )
     return json.loads(canonical), stream, usage
 
@@ -352,7 +354,7 @@ class SessionInference:
                 raise Failure(400, "call_limit_exceeded") from None
             raise Failure(402, "insufficient_credits") from None
         except ValueError:
-            if meter.route == lingsante.ROUTE:
+            if meter.route in lingsante.ROUTES:
                 raise Failure(400, "context_length_exceeded") from None
             raise Failure(402, "insufficient_credits") from None
         retry = secrets.token_hex(32)
@@ -574,10 +576,17 @@ class SessionInference:
             key = digest(keys[0]) if keys else secrets.token_hex(32)
             spend = digest(request.headers["Authorization"].partition(" ")[2][3:])
             group = self.group(request[SESSION_CREDIT])
-            limit = lingsante.REQUEST_BYTES if lingsante.MODEL in group else coding.EXTENDED_BYTES
+            limit = (
+                lingsante.REQUEST_BYTES
+                if any(m in group for m in (lingsante.MODEL, hosted.MUSE_MODEL))
+                else coding.EXTENDED_BYTES
+            )
             try:
                 data = await funding.read(request.content, limit)
-                if data.get("model") != lingsante.MODEL and request.content.total_bytes > coding.EXTENDED_BYTES:
+                if (
+                    data.get("model") not in (lingsante.MODEL, hosted.MUSE_MODEL)
+                    and request.content.total_bytes > coding.EXTENDED_BYTES
+                ):
                     raise ValueError
             except (ValueError, TypeError, RecursionError):
                 return error(

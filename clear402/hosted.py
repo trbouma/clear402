@@ -16,6 +16,7 @@ APIS = {
     "numes-btc": "https://api.numes.ai/api/v1",
 }
 CHEAPER_MODEL = "cheaperinference://qwen4-35b-a3b"
+MUSE_MODEL = "cheaperinference://muse-spark-1.3"
 CHEAPER_ENDPOINT = "https://api.cheaperinference.com/v1"
 GEMINI_MODEL = "gemini://gemini-3.1-flash-lite"
 GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/openai"
@@ -59,7 +60,7 @@ def check_availability(provider, status, *, server_errors=False):
 
 
 def provider_for(model):
-    if model == CHEAPER_MODEL:
+    if model in (CHEAPER_MODEL, MUSE_MODEL):
         return "cheaperinference"
     if model == GEMINI_MODEL:
         return "gemini"

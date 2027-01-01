@@ -49,9 +49,9 @@ On a gateway with sessions enabled, [fund a session](../milestone-029.md#choose-
 
 An `Idempotency-Key` identifies a request for retries. When supplied, reuse it with the identical request after an interruption. A new purchase needs its own identifier. The Prepaid Key stays the same.
 
-### LingSante 3.1 Air VL with ClearCare
+### Muse Spark 1.3 with ClearCare
 
-This optional OpenRouter offer accepts ClearCare from `https://clear.safebox.dev` (unit `cmu-000f9493cb4bc7f6` and the configured ClearCare keyset). Check the authenticated model list for `openrouter://inclusionai/lingsante-3.1-air-vl`. A funded ClearCare key can exist even when the offer is offline.
+This optional Cheaper Inference offer accepts ClearCare from `https://clear.safebox.dev` (unit `cmu-000f9493cb4bc7f6` and the configured ClearCare keyset). Check the authenticated model list for `cheaperinference://muse-spark-1.3`. A funded ClearCare key can exist even when the offer is offline.
 
 **Use synthetic examples only.** OpenRouter and the upstream provider receive prompts, tool results and any attached image, including embedded metadata. Keep personal health information out of this pilot. Clinical performance has not been evaluated.
 
@@ -59,7 +59,7 @@ Use the usual chat endpoint with a text message or send one image with a questio
 
 ```json
 {
-  "model": "openrouter://inclusionai/lingsante-3.1-air-vl",
+  "model": "cheaperinference://muse-spark-1.3",
   "messages": [
     {
       "role": "user",
@@ -73,13 +73,13 @@ Use the usual chat endpoint with a text message or send one image with a questio
 }
 ```
 
-The entire conversation can include one static PNG or JPEG, up to 2 MiB decoded and 1,024 pixels on each side. External links and file paths are rejected. LingSante allows a 3 MiB JSON request and 3,145,728 canonical characters, including the base64 image. Allow 3 MiB at both the chat endpoint and its session proxy. Other models retain their existing application limits. The gateway estimates text conservatively and reserves 8,192 context tokens for an image within the 131,072-token window.
+The entire conversation can include one static PNG or JPEG, up to 2 MiB decoded and 1,024 pixels on each side. External links and file paths are rejected. Clear402 allows a 3 MiB JSON request and 3,145,728 canonical characters, including the base64 image. Allow 3 MiB at both the chat endpoint and its session proxy. Other models retain their existing application limits. The gateway estimates text conservatively and reserves 8,192 context tokens for an image within the 131,072-token window.
 
 Structured function calls use the usual `tools` array. The client decides whether to execute a tool. Return the assistant call and a matching `role: tool` message with its `tool_call_id` on the next request. Each completed turn is metered separately.
 
-Input, cached input and image input are free. The pilot charges 5,000 ClearCare credits per million output tokens, rounding up per call. The example allows at most two credits. A 4,096-token reply costs 21 credits. The 8,192-token profile allows up to 41 credits per answer. The 4,096-token profile remains supported. A 1,000-credit tender limit controls how much can be presented for payment.
+Input, cached input and image input are free. The pilot charges 5,000 ClearCare credits per million output tokens, rounding up per call. The example allows at most two credits. A 4,096-token reply costs 21 credits. The 8,192-token profile allows up to 41 credits per answer. Reported completion tokens include reasoning. Truncated or over-limit responses do not settle. A 1,000-credit tender limit controls how much can be presented for payment.
 
-Operators can enable the commented `clearcare` row in `rates.example.yaml` with the existing OpenRouter key, durable Clear change journal and matching ClearCare funding backend. This also publishes the direct metered route `metered-openrouter-lingsante-3-1-air-vl`. Keep the row with `paused: true` to stop new requests while preserving recovery.
+Operators can enable the Muse Spark row in `rates.example.yaml` with the Cheaper Inference key, durable Clear change journal and matching ClearCare funding backend. This also publishes the direct metered route `metered-cheaperinference-muse-spark-1-3`. Clear402 requests low reasoning effort and zero data retention on every Muse call. Use synthetic examples only. Keep any previous LingSante row with `paused: true` to stop new requests while preserving recovery.
 
 ## Discover services
 

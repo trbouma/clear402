@@ -1,4 +1,4 @@
-"""ClearCare-only OpenRouter profile and bounded inline image input."""
+"""Shared ClearCare vision profiles and bounded inline image input."""
 
 import base64
 import io
@@ -10,6 +10,8 @@ from .routes import Policy
 
 MODEL = "openrouter://inclusionai/lingsante-3.1-air-vl"
 ROUTE = "metered-openrouter-lingsante-3-1-air-vl"
+MUSE_ROUTE = "metered-cheaperinference-muse-spark-1-3"
+ROUTES = (ROUTE, MUSE_ROUTE)
 CREDIT = Policy(
     "https://clear.safebox.dev",
     "cmu-000f9493cb4bc7f6",

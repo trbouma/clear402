@@ -132,7 +132,7 @@ def measure(body, terms, payload=None):
             "function_call" not in message or message["function_call"] is None
         )
         names, seen = coding.conversation(
-            payload, vision=terms.get("route_id") == lingsante.ROUTE
+            payload, vision=terms.get("route_id") in lingsante.ROUTES
         )
         answer = coding.Pilot.validate_choice(body, payload, names, seen)
     else:
@@ -320,7 +320,8 @@ def configure(
                 or not 1 <= call_ceiling <= MAX_INFERENCE_TENDER
             ):
                 raise ValueError("Claude max_charge_limit must be between 1 and 100000")
-        care = isinstance(row, dict) and row.get("model") == lingsante.MODEL
+        care_model = row.get("model") if isinstance(row, dict) else None
+        care = care_model in (lingsante.MODEL, hosted.MUSE_MODEL)
         hosted_profile = qwen or mistral_chat or google or claude or cheaper or care
         if hosted_profile:
             row = row.copy()
@@ -370,7 +371,8 @@ def configure(
             or route in used
             or (route in BOUMSTER_MODELS) != boumster
             or (route == gemini.ROUTE) != google
-            or (route == lingsante.ROUTE) != care
+            or (route == lingsante.ROUTE) != (care_model == lingsante.MODEL)
+            or (route == lingsante.MUSE_ROUTE) != (care_model == hosted.MUSE_MODEL)
             or (route == CHEAPER_ROUTE) != cheaper
             or (route == CLAUDE_ROUTE) != claude
             or route in (ROUTE, CODING_ROUTE)
@@ -390,10 +392,17 @@ def configure(
                 or row["output_per_million"] != 5000
                 or row["prompt_overhead"] != 256
                 or row["output_limit"] not in (lingsante.LEGACY_LIMIT, lingsante.LIMIT)
+                or (
+                    care_model == hosted.MUSE_MODEL
+                    and (
+                        row["output_limit"] != lingsante.LIMIT
+                        or row.get("max_tender") != 1000
+                    )
+                )
                 or "response_model" in row
             ):
-                raise ValueError("Invalid LingSante ClearCare profile")
-            p, model = lingsante.CREDIT, lingsante.MODEL
+                raise ValueError("Invalid ClearCare profile")
+            p, model = lingsante.CREDIT, care_model
             base_offer = change.Offer.build(p, model, 1000, journal)
         else:
             if not isinstance(source, str) or len(sources.get(source, [])) != 1:
@@ -404,8 +413,8 @@ def configure(
                     "Metered source requires a Clear route with change enabled"
                 )
             model, base_offer = routes[p], changes[p]
-            if model == lingsante.MODEL:
-                raise ValueError("LingSante requires the ClearCare profile")
+            if model in (lingsante.MODEL, hosted.MUSE_MODEL):
+                raise ValueError("Health model requires the ClearCare profile")
         if row["operation"] not in ("chat", "coding"):
             raise ValueError("Expected chat or coding metered operation")
         secondary = (p.mint, p.unit, p.keyset) != (MINT, UNIT, KEYSET)
@@ -649,14 +658,14 @@ class Pilot:
                 gemini.ROUTE,
                 CLAUDE_ROUTE,
                 CHEAPER_ROUTE,
-                lingsante.ROUTE,
+                *lingsante.ROUTES,
             )
             or self.qwen
         )
 
     @property
     def context_bytes(self):
-        if self.route == lingsante.ROUTE and not self.legacy_image_limits:
+        if self.route in lingsante.ROUTES and not self.legacy_image_limits:
             return lingsante.REQUEST_BYTES
         return coding.EXTENDED_BYTES if self.dedicated_coding else None
 
@@ -694,7 +703,7 @@ class Pilot:
             terms["max_charge_limit"] = self.call_ceiling
         if self.structured:
             terms["coding"] = coding.capabilities(self.limit)
-            if self.route == lingsante.ROUTE:
+            if self.route in lingsante.ROUTES:
                 terms["max_charge_limit"] = (
                     self.limit * self.output_rate + SCALE - 1
                 ) // SCALE
@@ -726,7 +735,7 @@ class Pilot:
             if self.extended:
                 terms["coding"].update(
                     max_chars=lingsante.REQUEST_BYTES
-                    if self.route == lingsante.ROUTE and not self.legacy_image_limits
+                    if self.route in lingsante.ROUTES and not self.legacy_image_limits
                     else coding.EXTENDED_CHARS,
                     max_bytes=self.context_bytes or coding.EXTENDED_BYTES,
                     sealed_tool_context=self.route == CODING_ROUTE,
@@ -776,7 +785,7 @@ class Pilot:
             ):
                 raise ValueError("Invalid session token count")
             bound = self.overhead + session_tokens
-        elif self.route == lingsante.ROUTE:
+        elif self.route in lingsante.ROUTES:
             bound = lingsante.input_bound(messages, self.overhead, self.limit)
         elif structured:
             bound = self.overhead + len(
@@ -867,14 +876,14 @@ class Pilot:
                 model, canonical, _ = coding.parse(
                     data,
                     request_limit=request_limit,
-                    vision=self.route == lingsante.ROUTE,
+                    vision=self.route in lingsante.ROUTES,
                     extended=self.dedicated_coding
                     and (self.extended or QUOTE in request.headers),
                 )
                 if (
                     self.qwen
                     or self.route
-                    in (gemini.ROUTE, CLAUDE_ROUTE, CHEAPER_ROUTE, lingsante.ROUTE)
+                    in (gemini.ROUTE, CLAUDE_ROUTE, CHEAPER_ROUTE, *lingsante.ROUTES)
                 ) and "clear402_context" in data:
                     raise ValueError
                 messages = json.loads(canonical)

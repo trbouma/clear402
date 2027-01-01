@@ -239,13 +239,18 @@ async def generate(
             await hosted.verify_btc_key(headers)
         if provider == "cheaperinference":
             endpoint = hosted.CHEAPER_ENDPOINT
-            require(model == hosted.CHEAPER_MODEL and 1 <= limit <= provider_limit)
+            require(
+                model in (hosted.CHEAPER_MODEL, hosted.MUSE_MODEL)
+                and 1 <= limit <= provider_limit
+            )
         elif provider == "gemini":
             endpoint = hosted.GEMINI_ENDPOINT
         else:
             endpoint = hosted.APIS[provider]
         upstream = model.partition("://")[2]
     body = dict(payload, model=upstream, stream=False)
+    if model == hosted.MUSE_MODEL:
+        body.update(zdr=True, reasoning={"effort": "low"})
     requested_limit = body.pop("max_completion_tokens", body.get("max_tokens", limit))
     body["max_tokens"] = min(limit, requested_limit)
     async with (

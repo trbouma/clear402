@@ -1,4 +1,4 @@
-"""Local OpenRouter, wallet and ClearCare mint doubles only."""
+"""Local OpenRouter, Cheaper Inference, wallet and ClearCare mint doubles only."""
 
 import base64
 import io
@@ -31,15 +31,19 @@ ROW = yaml.safe_load(
     .replace("\n#     ", "\n")
 )
 ROW["source"] = "clearcare"
+MUSE = yaml.safe_load(
+    EXAMPLE.rsplit("#   - source: clearcare", 1)[1].replace("\n#     ", "\n")
+)
+MUSE["source"] = "clearcare"
 PATH = pilot.CHAT + "?route=" + ling.ROUTE
 
 
-def start(setup, case, row=ROW):
+def start(setup, case, row=ROW, *extra):
     case.exchange_credit = case.qr_credit = CARE
     group = mint.group(case.path, CARE, None)
     group["credits"][0]["session_funding"] = OPTION
     return setup[0](
-        [pilot.ROW, row],
+        [pilot.ROW, row, *extra],
         {pilot.discovery.sheet.MISTRAL: hosted.MISTRAL_SMALL},
         funding_socket=case.path + ".brazil",
         funding_routes=json.dumps([group]),
@@ -80,15 +84,25 @@ def change(amount, charge, label):
     return result
 
 
+@pytest.mark.parametrize("muse", [False, True])
 async def test_session_vision_tools_followup_replay_and_refund(
-    setup, case, monkeypatch
+    setup, case, monkeypatch, muse
 ):
     seen = []
+    model = hosted.MUSE_MODEL if muse else ling.MODEL
+    monkeypatch.setenv("CLEAR402_CHEAPERINFERENCE_API_KEY", "MUSE")
+    rows = [dict(ROW, paused=True), MUSE] if muse else [ROW]
 
     async def upstream(r):
         data = await r.json()
-        assert data["model"] == "inclusionai/lingsante-3.1-air-vl"
-        assert r.headers["Authorization"] == "Bearer OPENROUTER"
+        assert data["model"] == model.partition("://")[2]
+        assert r.headers["Authorization"] == (
+            "Bearer MUSE" if muse else "Bearer OPENROUTER"
+        )
+        if muse:
+            assert data["zdr"] is True and data["reasoning"] == {"effort": "low"}
+        else:
+            assert "zdr" not in data and "reasoning" not in data
         assert data["max_tokens"] == 8192 and not data["stream"]
         seen.append(data)
         return web.json_response(
@@ -104,23 +118,35 @@ async def test_session_vision_tools_followup_replay_and_refund(
         change(75, 1, "first"),
         change(74, 2, "second"),
     ]
-    async with TestServer(provider) as server, start(setup, case) as c:
+    async with TestServer(provider) as server, start(setup, case, *rows) as c:
+        if muse:
+            monkeypatch.setattr(
+                hosted, "CHEAPER_ENDPOINT", str(server.make_url("/")).rstrip("/")
+            )
+            assert "Muse Spark 1.3" in await (await c.get("/sessions")).text()
+            direct = dict(request(picture()), model=model, max_charge=41)
+            url = pilot.CHAT + "?route=" + ling.MUSE_ROUTE
+            r = await c.post(url, json=direct)
+            assert r.status == 402, await r.text()
+            assert (await r.json())["terms"]["max_tokens"] == 8192
+            assert (await c.post(url, json=dict(direct, max_charge=42))).status == 400
         monkeypatch.setitem(
             hosted.APIS, "openrouter", str(server.make_url("/")).rstrip("/")
         )
         await create(c, CARE)
-        (model,) = (await (await c.get("/v1/models", headers=SPEND)).json())["data"]
-        assert model["id"] == ling.MODEL and model["architecture"][
-            "input_modalities"
-        ] == ["text", "image"]
-        (offer,) = model["clear402"]
+        (entry,) = (await (await c.get("/v1/models", headers=SPEND)).json())["data"]
+        assert entry["id"] == model and entry["architecture"]["input_modalities"] == [
+            "text",
+            "image",
+        ]
+        (offer,) = entry["clear402"]
         assert offer["max_charge_limit"] == 41 and offer["unit"] == CARE.unit
         assert (
             offer["coding"]["tools"]
             and offer["coding"]["image_input"]["max_images"] == 1
         )
         assert (await c.post(pilot.CHAT, headers=SPEND, json=pilot.TEXT)).status == 400
-        data = request(picture())
+        data = dict(request(picture()), model=model)
         r = await c.post(pilot.CHAT, headers=pilot.KEY, json=data)
         assert r.status == 200, await r.text()
         answer = await r.json()
@@ -132,7 +158,11 @@ async def test_session_vision_tools_followup_replay_and_refund(
             == answer
         )
         assert (
-            await c.post(pilot.CHAT, headers=pilot.KEY, json=request(picture("JPEG")))
+            await c.post(
+                pilot.CHAT,
+                headers=pilot.KEY,
+                json=dict(request(picture("JPEG")), model=model),
+            )
         ).status == 409
         follow = dict(data, messages=data["messages"] + [ASSISTANT, RESULT])
         r = await c.post(pilot.CHAT, headers=SPEND, json=follow)
@@ -239,7 +269,8 @@ async def test_paused_recovery_no_redispatch(setup, case, monkeypatch):
         await create(c, CARE)
         assert (await c.post(pilot.CHAT, json=data, headers=pilot.KEY)).status == 503
         assert await pilot.balance(c) == (0, 75)
-    async with start(setup, case, dict(ROW, paused=True)) as c:
+    monkeypatch.setenv("CLEAR402_CHEAPERINFERENCE_API_KEY", "MUSE")
+    async with start(setup, case, dict(ROW, paused=True), MUSE) as c:
         assert (await c.post(pilot.RECOVER, headers=OWNER)).status == 200
         assert await pilot.balance(c) == (54, 0)
         assert (await c.post(pilot.CHAT, json=data, headers=pilot.KEY)).status == 200
@@ -338,3 +369,22 @@ async def test_legacy_image_quote_still_settles(
         assert await pilot.balance(c) == (74, 0)
         gen.assert_awaited_once()
         assert gen.await_args.args[-1] == 4096
+
+
+@pytest.mark.parametrize("finish", ["length", "stop"])
+async def test_muse_overrun_is_never_charged(setup, case, monkeypatch, finish):
+    monkeypatch.setenv("CLEAR402_CHEAPERINFERENCE_API_KEY", "MUSE")
+    result = dict(pilot.output(8258), model="muse-spark-1.3")
+    result["choices"][0]["finish_reason"] = finish
+    result["usage"]["completion_tokens_details"] = {"reasoning_tokens": 545}
+    monkeypatch.setattr(metered.Pilot, "generate", AsyncMock(return_value=result))
+    async with start(setup, case, MUSE) as c:
+        await create(c, CARE)
+        r = await c.post(
+            pilot.CHAT,
+            json=dict(request(picture()), model=hosted.MUSE_MODEL),
+            headers=pilot.KEY,
+        )
+        assert r.status == 502, await r.text()
+        assert await pilot.balance(c) == (75, 0)
+        setup[1].accept_clear_payment_with_change.assert_not_called()

@@ -101,6 +101,13 @@ class SessionPage:
                     name = "Claude Sonnet 4.6 · OpenRouter"
                 elif meter.route == metered.CHEAPER_ROUTE:
                     name = "Qwen4 35B A3B · Cheaper Inference"
+                elif meter.route == lingsante.MUSE_ROUTE:
+                    name = "Muse Spark 1.3 · Cheaper Inference"
+                    prices.append(
+                        "<p>For educational use with synthetic examples only. Cheaper Inference and its "
+                        "provider receive text, images and tool results. Clear402 requests zero data "
+                        "retention. Keep personal health information out.</p>"
+                    )
                 elif meter.route == lingsante.ROUTE:
                     name = "LingSante 3.1 Air VL · OpenRouter"
                     prices.append(
