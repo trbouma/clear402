@@ -73,7 +73,7 @@ Use the usual chat endpoint with a text message or send one image with a questio
 }
 ```
 
-The entire conversation can include one static PNG or JPEG, up to 128 KiB decoded and 1,024 pixels on each side. External links and file paths are rejected. The 384 KiB request limit and 262,144-character canonical limit include the encoded image. The gateway estimates text conservatively and reserves 8,192 context tokens for an image within the 131,072-token window.
+The entire conversation can include one static PNG or JPEG, up to 2 MiB decoded and 1,024 pixels on each side. External links and file paths are rejected. LingSante allows a 3 MiB JSON request and 3,145,728 canonical characters, including the base64 image. Allow 3 MiB at both the chat endpoint and its session proxy. Other models retain their existing application limits. The gateway estimates text conservatively and reserves 8,192 context tokens for an image within the 131,072-token window.
 
 Structured function calls use the usual `tools` array. The client decides whether to execute a tool. Return the assistant call and a matching `role: tool` message with its `tool_call_id` on the next request. Each completed turn is metered separately.
 

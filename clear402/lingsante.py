@@ -19,7 +19,9 @@ CREDIT = Policy(
 )
 LIMIT = 4096
 CONTEXT = 131072
-MAX_BYTES = 128 * 1024
+MAX_BYTES = 2 * 1024 * 1024
+# Base64 expands 2 MiB to 2,796,204 bytes. Leave room for JSON and tools.
+REQUEST_BYTES = 3 * 1024 * 1024
 SIDE = 1024
 FORMATS = {"image/jpeg": "JPEG", "image/png": "PNG"}
 

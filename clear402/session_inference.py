@@ -573,16 +573,19 @@ class SessionInference:
             )
             key = digest(keys[0]) if keys else secrets.token_hex(32)
             spend = digest(request.headers["Authorization"].partition(" ")[2][3:])
+            group = self.group(request[SESSION_CREDIT])
+            limit = lingsante.REQUEST_BYTES if lingsante.MODEL in group else coding.EXTENDED_BYTES
             try:
-                data = await funding.read(request.content, coding.EXTENDED_BYTES)
+                data = await funding.read(request.content, limit)
+                if data.get("model") != lingsante.MODEL and request.content.total_bytes > coding.EXTENDED_BYTES:
+                    raise ValueError
             except (ValueError, TypeError, RecursionError):
                 return error(
                     400,
-                    f"Send a JSON object up to {coding.EXTENDED_BYTES} bytes with unique fields.",
+                    f"Send a JSON object up to {limit} bytes with unique fields.",
                     "invalid_messages",
                 )
             model = data.get("model")
-            group = self.group(request[SESSION_CREDIT])
             if not isinstance(model, str) or model not in group:
                 return error(
                     400,

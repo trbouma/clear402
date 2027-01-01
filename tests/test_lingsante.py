@@ -224,3 +224,75 @@ async def test_vision_does_not_extend_other_models(setup, case):
         assert r.status == 400
         assert "Image input" in await (await c.get("/services")).text()
         assert "LingSante 3.1 Air VL" in await (await c.get("/sessions")).text()
+
+
+def sized_png(size):
+    # Valid private ancillary chunk to hit the byte boundary exactly.
+    import zlib
+
+    buf = io.BytesIO()
+    Image.new("RGB", (32, 32), "green").save(buf, format="PNG")
+    png = buf.getvalue()
+    n = size - len(png) - 12
+    payload = b"paDd" + bytes(n)
+    chunk = n.to_bytes(4, "big") + payload + zlib.crc32(payload).to_bytes(4, "big")
+    return (
+        "data:image/png;base64,"
+        + base64.b64encode(png[:-12] + chunk + png[-12:]).decode()
+    )
+
+
+async def test_image_boundary_direct_and_session(setup, case, monkeypatch):
+    gen = AsyncMock(
+        return_value=dict(pilot.output(200), model=ling.MODEL.split("://")[1])
+    )
+    monkeypatch.setattr(metered.Pilot, "generate", gen)
+    setup[1].accept_clear_payment_with_change.return_value = change(75, 1, "first")
+    async with start(setup, case) as c:
+        await create(c, CARE)
+        over = request(sized_png(2097153))
+        assert (await c.post(PATH, json=dict(over, max_charge=21))).status == 400
+        assert (await c.post(pilot.CHAT, headers=SPEND, json=over)).status == 400
+        gen.assert_not_awaited()
+        data = request(sized_png(2097152))
+        quote = await c.post(PATH, json=dict(data, max_charge=21))
+        assert quote.status == 402
+        terms = (await quote.json())["terms"]
+        assert terms["coding"]["image_input"]["max_bytes"] == 2097152
+        assert terms["coding"]["max_bytes"] == 3145728
+        assert terms["input_bound"] < 12000
+        r = await c.post(pilot.CHAT, headers=pilot.KEY, json=data)
+        assert r.status == 200, await r.text()
+        assert await pilot.balance(c) == (74, 0)
+        gen.assert_awaited_once()
+
+
+async def test_legacy_image_quote_still_settles(setup, case, monkeypatch):
+    from dataclasses import replace
+
+    from clear402.session_inference import SessionInference
+
+    reserve = SessionInference.reserve
+
+    def old_reserve(*args):
+        with monkeypatch.context() as patch:
+            describe = metered.Pilot.describe
+            patch.setattr(
+                metered.Pilot,
+                "describe",
+                lambda self: describe(replace(self, legacy_image_limits=True)),
+            )
+            return reserve(*args)
+
+    monkeypatch.setattr(SessionInference, "reserve", old_reserve)
+    gen = AsyncMock(
+        return_value=dict(pilot.output(200), model=ling.MODEL.split("://")[1])
+    )
+    monkeypatch.setattr(metered.Pilot, "generate", gen)
+    setup[1].accept_clear_payment_with_change.return_value = change(75, 1, "first")
+    async with start(setup, case) as c:
+        await create(c, CARE)
+        r = await c.post(pilot.CHAT, headers=pilot.KEY, json=request(picture()))
+        assert r.status == 200, await r.text()
+        assert await pilot.balance(c) == (74, 0)
+        gen.assert_awaited_once()

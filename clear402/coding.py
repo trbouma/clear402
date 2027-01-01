@@ -194,7 +194,14 @@ def parse(data, *, request_limit=8192, extended=False, vision=False):
     # tool definitions, call IDs, arguments, results and sampling options.
     return (
         data["model"],
-        canonical(data, max_chars=EXTENDED_CHARS if extended else MAX_CHARS),
+        canonical(
+            data,
+            max_chars=lingsante.REQUEST_BYTES
+            if vision
+            else EXTENDED_CHARS
+            if extended
+            else MAX_CHARS,
+        ),
         [],
     )
 

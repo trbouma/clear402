@@ -632,6 +632,7 @@ class Pilot:
     monitor: Boumster | None = None
     call_ceiling: int = MAX_CALL_CHARGE
     claude_timeout: int = CLAUDE_TIMEOUT_SECONDS
+    legacy_image_limits: bool = False
 
     @property
     def available(self):
@@ -655,6 +656,8 @@ class Pilot:
 
     @property
     def context_bytes(self):
+        if self.route == lingsante.ROUTE and not self.legacy_image_limits:
+            return lingsante.REQUEST_BYTES
         return coding.EXTENDED_BYTES if self.dedicated_coding else None
 
     @property
@@ -700,7 +703,9 @@ class Pilot:
                     image_input={
                         "formats": list(lingsante.FORMATS),
                         "max_images": 1,
-                        "max_bytes": lingsante.MAX_BYTES,
+                        "max_bytes": 128 * 1024
+                        if self.legacy_image_limits
+                        else lingsante.MAX_BYTES,
                         "max_side": lingsante.SIDE,
                         "transport": "data_url",
                     },
@@ -720,8 +725,10 @@ class Pilot:
                 terms["max_charge_limit"] = gemini.LIMIT
             if self.extended:
                 terms["coding"].update(
-                    max_chars=coding.EXTENDED_CHARS,
-                    max_bytes=coding.EXTENDED_BYTES,
+                    max_chars=lingsante.REQUEST_BYTES
+                    if self.route == lingsante.ROUTE and not self.legacy_image_limits
+                    else coding.EXTENDED_CHARS,
+                    max_bytes=self.context_bytes or coding.EXTENDED_BYTES,
                     sealed_tool_context=self.route == CODING_ROUTE,
                 )
         if self.response_model:
@@ -1073,6 +1080,13 @@ class Pilot:
                     terms = self.terms(messages, cap, expiry, **options)
             else:
                 terms = self.terms(messages, cap, expiry, **options)
+            if self.route == lingsante.ROUTE and not hmac.compare_digest(
+                quote, self.quote(terms)
+            ):
+                # Existing signed quotes include the old upload and canonical limits.
+                terms = replace(self, legacy_image_limits=True).terms(
+                    messages, cap, expiry, **options
+                )
             if (
                 self.route == BOUMSTER_CODING
                 and self.limit == 4096
