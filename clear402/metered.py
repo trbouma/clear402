@@ -389,7 +389,7 @@ def configure(
                 or row.get("cached_input_per_million") != 0
                 or row["output_per_million"] != 5000
                 or row["prompt_overhead"] != 256
-                or row["output_limit"] != lingsante.LIMIT
+                or row["output_limit"] not in (lingsante.LEGACY_LIMIT, lingsante.LIMIT)
                 or "response_model" in row
             ):
                 raise ValueError("Invalid LingSante ClearCare profile")
@@ -777,7 +777,7 @@ class Pilot:
                 raise ValueError("Invalid session token count")
             bound = self.overhead + session_tokens
         elif self.route == lingsante.ROUTE:
-            bound = lingsante.input_bound(messages, self.overhead)
+            bound = lingsante.input_bound(messages, self.overhead, self.limit)
         elif structured:
             bound = self.overhead + len(
                 coding.canonical(
@@ -1053,7 +1053,27 @@ class Pilot:
         expiry = int(quote.split(".")[0])
         try:
             options = {"passthrough": passthrough, "session_tokens": session_tokens}
-            if self.route == CLAUDE_ROUTE:
+            if self.route == lingsante.ROUTE:
+                # Only the original signed profile can settle an older purchase.
+                # Try the smaller context reservation even if the new one would overflow.
+                candidates = [self]
+                if self.limit == lingsante.LIMIT:
+                    candidates.append(replace(self, limit=lingsante.LEGACY_LIMIT))
+                candidates.append(
+                    replace(
+                        self, limit=lingsante.LEGACY_LIMIT, legacy_image_limits=True
+                    )
+                )
+                for candidate in candidates:
+                    try:
+                        terms = candidate.terms(messages, cap, expiry, **options)
+                    except ValueError:
+                        continue
+                    if hmac.compare_digest(quote, self.quote(terms)):
+                        break
+                else:
+                    raise ValueError("Unrecognized LingSante quote")
+            elif self.route == CLAUDE_ROUTE:
                 # Timeout is part of the signed rate version. Reconstruct
                 # existing offers only for matching, unexpired signatures.
                 ceilings = [self.call_ceiling]
@@ -1080,13 +1100,6 @@ class Pilot:
                     terms = self.terms(messages, cap, expiry, **options)
             else:
                 terms = self.terms(messages, cap, expiry, **options)
-            if self.route == lingsante.ROUTE and not hmac.compare_digest(
-                quote, self.quote(terms)
-            ):
-                # Existing signed quotes include the old upload and canonical limits.
-                terms = replace(self, legacy_image_limits=True).terms(
-                    messages, cap, expiry, **options
-                )
             if (
                 self.route == BOUMSTER_CODING
                 and self.limit == 4096

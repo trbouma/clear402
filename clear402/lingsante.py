@@ -17,7 +17,8 @@ CREDIT = Policy(
     route_id="clearcare",
     lightning_sats=None,
 )
-LIMIT = 4096
+LEGACY_LIMIT = 4096
+LIMIT = 8192
 CONTEXT = 131072
 MAX_BYTES = 2 * 1024 * 1024
 # Base64 expands 2 MiB to 2,796,204 bytes. Leave room for JSON and tools.
@@ -63,7 +64,7 @@ def validate_parts(parts):
         raise ValueError from exc
 
 
-def input_bound(payload, overhead):
+def input_bound(payload, overhead, output_limit):
     # Charge no input. Exclude base64 from the text estimate only, never the
     # request digest. Reserve 8192 prompt tokens for a bounded image.
     messages = []
@@ -77,6 +78,6 @@ def input_bound(payload, overhead):
         dict(payload, messages=messages), ensure_ascii=False, separators=(",", ":")
     )
     bound = len(text.encode()) + overhead + allowance
-    if bound + LIMIT > CONTEXT:
+    if bound + output_limit > CONTEXT:
         raise ValueError("LingSante context exceeded")
     return bound

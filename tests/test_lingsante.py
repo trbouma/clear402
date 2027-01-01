@@ -89,7 +89,7 @@ async def test_session_vision_tools_followup_replay_and_refund(
         data = await r.json()
         assert data["model"] == "inclusionai/lingsante-3.1-air-vl"
         assert r.headers["Authorization"] == "Bearer OPENROUTER"
-        assert data["max_tokens"] == 4096 and not data["stream"]
+        assert data["max_tokens"] == 8192 and not data["stream"]
         seen.append(data)
         return web.json_response(
             dict(
@@ -114,7 +114,7 @@ async def test_session_vision_tools_followup_replay_and_refund(
             "input_modalities"
         ] == ["text", "image"]
         (offer,) = model["clear402"]
-        assert offer["max_charge_limit"] == 21 and offer["unit"] == CARE.unit
+        assert offer["max_charge_limit"] == 41 and offer["unit"] == CARE.unit
         assert (
             offer["coding"]["tools"]
             and offer["coding"]["image_input"]["max_images"] == 1
@@ -163,12 +163,12 @@ async def test_quotes_and_untrusted_images(setup, case):
         assert await pilot.balance(c) == (75, 0)
         terms = []
         for url in [picture(), picture("JPEG")]:
-            r = await c.post(PATH, json=dict(request(url), max_charge=21))
+            r = await c.post(PATH, json=dict(request(url), max_charge=41))
             assert r.status == 402, await r.text()
             terms.append((await r.json())["terms"])
         assert terms[0]["request_digest"] != terms[1]["request_digest"]
-        assert terms[0]["max_tokens"] == 4096
-        assert (await c.post(PATH, json=dict(data, max_charge=22))).status == 400
+        assert terms[0]["max_tokens"] == 8192
+        assert (await c.post(PATH, json=dict(data, max_charge=42))).status == 400
         assert (await c.post(PATH, json=dict(data, max_charge=1))).status == 402
         assert (
             await c.post(PATH, json=dict(pilot.TEXT, model=ling.MODEL, max_charge=1))
@@ -185,7 +185,7 @@ async def test_quotes_and_untrusted_images(setup, case):
         {"max_tender": 1001},
         {"output_per_million": 5001},
         {"input_per_million": 1},
-        {"output_limit": 8192},
+        {"output_limit": 8193},
         {"route_id": "other"},
         {"pass_through": True},
     ],
@@ -193,6 +193,38 @@ async def test_quotes_and_untrusted_images(setup, case):
 async def test_profile_rejects_mismatch(setup, case, fields):
     with pytest.raises(ValueError):
         start(setup, case, dict(ROW, **fields))
+
+
+async def test_full_output_charge_and_small_budget(setup, case, monkeypatch):
+    gen = AsyncMock(
+        return_value=dict(pilot.output(8192), model=ling.MODEL.split("://")[1])
+    )
+    monkeypatch.setattr(metered.Pilot, "generate", gen)
+    setup[1].accept_clear_payment_with_change.return_value = change(75, 41, "full")
+    async with start(setup, case) as c:
+        await create(c, CARE)
+        data = request(picture())
+        small = await c.post(PATH, json=dict(data, max_charge=2))
+        assert (await small.json())["terms"]["max_tokens"] == 400
+        r = await c.post(pilot.CHAT, json=data, headers=pilot.KEY)
+        assert r.status == 200, await r.text()
+        assert await pilot.balance(c) == (34, 0)
+        assert (await c.post(pilot.CHAT, json=data, headers=pilot.KEY)).status == 200
+        gen.assert_awaited_once()
+
+
+async def test_truncated_answer_releases_full_balance(setup, case, monkeypatch):
+    result = dict(pilot.output(8192), model=ling.MODEL.split("://")[1])
+    result["choices"][0]["finish_reason"] = "length"
+    gen = AsyncMock(return_value=result)
+    monkeypatch.setattr(metered.Pilot, "generate", gen)
+    async with start(setup, case) as c:
+        await create(c, CARE)
+        r = await c.post(pilot.CHAT, json=request(picture()), headers=pilot.KEY)
+        assert r.status == 502
+        assert (await r.json())["error"]["code"] == "coding_output_limit"
+        assert await pilot.balance(c) == (75, 0)
+        setup[1].accept_clear_payment_with_change.assert_not_called()
 
 
 async def test_paused_recovery_no_redispatch(setup, case, monkeypatch):
@@ -203,7 +235,7 @@ async def test_paused_recovery_no_redispatch(setup, case, monkeypatch):
     pay = setup[1].accept_clear_payment_with_change
     pay.side_effect = [TimeoutError(), change(75, 21, "final")]
     data = request(picture("JPEG"))
-    async with start(setup, case) as c:
+    async with start(setup, case, dict(ROW, output_limit=4096)) as c:
         await create(c, CARE)
         assert (await c.post(pilot.CHAT, json=data, headers=pilot.KEY)).status == 503
         assert await pilot.balance(c) == (0, 75)
@@ -267,7 +299,10 @@ async def test_image_boundary_direct_and_session(setup, case, monkeypatch):
         gen.assert_awaited_once()
 
 
-async def test_legacy_image_quote_still_settles(setup, case, monkeypatch):
+@pytest.mark.parametrize("legacy_images", [False, True])
+async def test_legacy_image_quote_still_settles(
+    setup, case, monkeypatch, legacy_images
+):
     from dataclasses import replace
 
     from clear402.session_inference import SessionInference
@@ -276,11 +311,17 @@ async def test_legacy_image_quote_still_settles(setup, case, monkeypatch):
 
     def old_reserve(*args):
         with monkeypatch.context() as patch:
-            describe = metered.Pilot.describe
+            group = SessionInference.group
             patch.setattr(
-                metered.Pilot,
-                "describe",
-                lambda self: describe(replace(self, legacy_image_limits=True)),
+                SessionInference,
+                "group",
+                lambda self, credit: {
+                    ling.MODEL: replace(
+                        group(self, credit)[ling.MODEL],
+                        limit=4096,
+                        legacy_image_limits=legacy_images,
+                    )
+                },
             )
             return reserve(*args)
 
@@ -296,3 +337,4 @@ async def test_legacy_image_quote_still_settles(setup, case, monkeypatch):
         assert r.status == 200, await r.text()
         assert await pilot.balance(c) == (74, 0)
         gen.assert_awaited_once()
+        assert gen.await_args.args[-1] == 4096

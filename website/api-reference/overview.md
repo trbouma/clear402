@@ -77,7 +77,7 @@ The entire conversation can include one static PNG or JPEG, up to 2 MiB decoded 
 
 Structured function calls use the usual `tools` array. The client decides whether to execute a tool. Return the assistant call and a matching `role: tool` message with its `tool_call_id` on the next request. Each completed turn is metered separately.
 
-Input, cached input and image input are free. The pilot charges 5,000 ClearCare credits per million output tokens, rounding up per call. The example allows at most two credits. A full 4,096-token reply costs 21. A 1,000-credit tender limit controls how much can be presented for payment.
+Input, cached input and image input are free. The pilot charges 5,000 ClearCare credits per million output tokens, rounding up per call. The example allows at most two credits. A 4,096-token reply costs 21 credits. The 8,192-token profile allows up to 41 credits per answer. The 4,096-token profile remains supported. A 1,000-credit tender limit controls how much can be presented for payment.
 
 Operators can enable the commented `clearcare` row in `rates.example.yaml` with the existing OpenRouter key, durable Clear change journal and matching ClearCare funding backend. This also publishes the direct metered route `metered-openrouter-lingsante-3-1-air-vl`. Keep the row with `paused: true` to stop new requests while preserving recovery.
 
