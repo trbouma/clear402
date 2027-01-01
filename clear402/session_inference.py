@@ -18,6 +18,13 @@ from .completions import error
 from .funding import Failure, digest, require
 from .sessions import SESSION_CREDIT, describe, identity, policy
 
+# Keep successful lookup events separate from access logs. The reference is
+# random per lookup, never a session, request, content or payment identifier.
+LOOKUPS = logging.getLogger(__name__ + ".lookup")
+LOOKUPS.setLevel(logging.INFO)
+if not LOOKUPS.hasHandlers():
+    LOOKUPS.addHandler(logging.StreamHandler())
+
 # Per spending key, across all models. Leave time for inference and
 # settlement within the shared proxy's 690-second response window.
 MAX_WAITERS = 4
@@ -571,9 +578,17 @@ class SessionInference:
             require(job and job["state"] == "active", 401, "invalid_api_key")
             answer = self.replay(db, job["creation"], key, binding)
             require(answer is not None, 404, "answer_not_found")
-            return web.json_response(
-                {"binding": binding, "answer": answer}, headers=metered.PRIVATE
+            reference = secrets.token_hex(12)
+            response = web.json_response(
+                {"binding": binding, "answer": answer},
+                headers={
+                    **metered.PRIVATE,
+                    "X-Clear402-Delivery": "lookup",
+                    "X-Clear402-Lookup-ID": reference,
+                },
             )
+            LOOKUPS.info("clear402 completed_answer_found lookup_id=%s", reference)
+            return response
 
     async def complete(self, request):
         try:
@@ -636,7 +651,9 @@ class SessionInference:
             result = await self.run(spend, data, key, request)
             if isinstance(result, web.Response):
                 return result
-            return deliver(result, stream, usage)
+            response = deliver(result, stream, usage)
+            response.headers["X-Clear402-Delivery"] = "completion"
+            return response
         except Failure as exc:
             if exc.code == "call_limit_exceeded":
                 return error(

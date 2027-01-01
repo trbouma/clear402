@@ -508,7 +508,7 @@ async def test_session_inventory_changes_without_rerouting(setup, case, monkeypa
         assert await balance(c) == (70, 0)
 
 
-async def test_completed_lookup_cannot_purchase_or_settle(setup, case, monkeypatch):
+async def test_completed_lookup_cannot_purchase_or_settle(setup, case, monkeypatch, caplog):
     from clear402 import change as journal
 
     generate = AsyncMock(return_value=output())
@@ -530,12 +530,19 @@ async def test_completed_lookup_cannot_purchase_or_settle(setup, case, monkeypat
         pay.assert_not_called()
         original = await c.post(CHAT, headers=KEY, json=data)
         assert original.status == 200, await original.text()
+        assert original.headers["X-Clear402-Delivery"] == "completion"
+        assert "X-Clear402-Lookup-ID" not in original.headers
         other = {**KEY, "Idempotency-Key": "different"}
         assert (await c.post(CHAT, headers=other, json=lookup)).status == 404
         wrong = {"clear402_lookup": "0" * 64}
         assert (await c.post(CHAT, headers=KEY, json=wrong)).status == 409
+        references = []
         for _ in range(2):
             found = await c.post(CHAT, headers=KEY, json=lookup)
+            assert found.headers["X-Clear402-Delivery"] == "lookup"
+            reference = found.headers["X-Clear402-Lookup-ID"]
+            assert len(reference) == 24 and bytes.fromhex(reference)
+            references.append(reference)
             assert found.status == 200
             assert "no-store" in found.headers["Cache-Control"]
             assert await found.json() == {
@@ -545,5 +552,9 @@ async def test_completed_lookup_cannot_purchase_or_settle(setup, case, monkeypat
         assert await balance(c) == (70, 0)
         assert (await c.post(CLOSE, headers=OWNER)).status == 200
         assert (await c.post(CHAT, headers=KEY, json=lookup)).status == 401
+        assert len(set(references)) == 2
+        assert [r.message for r in caplog.records if r.name.endswith(".lookup")] == [
+            f"clear402 completed_answer_found lookup_id={ref}" for ref in references
+        ]
         generate.assert_awaited_once()
         pay.assert_called_once()

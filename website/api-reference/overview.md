@@ -55,6 +55,8 @@ Send only `{"clear402_lookup":"<binding>"}` to `POST /v1/chat/completions` with 
 
 A match returns `binding` and `answer` with HTTP 200. A missing answer returns 404 and a different binding returns 409. Neither proves that the original purchase failed. Keep the original recovery information. This lookup never runs inference, initiates payment or continues a pending settlement.
 
+Successful chat responses carry `X-Clear402-Delivery: completion` for the standard request path (including idempotent retries) or `X-Clear402-Delivery: lookup` for a read-only retrieval. Each successful lookup gets a fresh random `X-Clear402-Lookup-ID`. The `completed_answer_found` log event contains only this reference. It means the gateway found an answer. Only the client can confirm that it saved the answer or distinguish an automatic lookup from a manual one.
+
 ### Muse Spark 1.3 with ClearCare
 
 This optional Cheaper Inference offer accepts ClearCare from `https://clear.safebox.dev` (unit `cmu-000f9493cb4bc7f6` and the configured ClearCare keyset). Check the authenticated model list for `cheaperinference://muse-spark-1.3`. A funded ClearCare key can exist even when the offer is offline.
