@@ -9,7 +9,7 @@ from pathlib import Path
 
 from aiohttp import web
 
-from . import change, metered
+from . import change, lingsante, metered
 from . import funding as f
 from .funding import Failure, digest, require, verified
 from .qr import matrix
@@ -101,6 +101,12 @@ class SessionPage:
                     name = "Claude Sonnet 4.6 · OpenRouter"
                 elif meter.route == metered.CHEAPER_ROUTE:
                     name = "Qwen4 35B A3B · Cheaper Inference"
+                elif meter.route == lingsante.ROUTE:
+                    name = "LingSante 3.1 Air VL · OpenRouter"
+                    prices.append(
+                        "<p>For educational demos with synthetic data. OpenRouter and its provider "
+                        "receive the text, image and tool results. Keep personal health information out.</p>"
+                    )
                 elif meter.qwen:
                     name = "Qwen3 Coder · OpenRouter"
                 if rates["provider"] == "gemini":

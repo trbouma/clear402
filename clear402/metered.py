@@ -13,7 +13,16 @@ from dataclasses import dataclass, replace
 
 from aiohttp import ClientConnectionError, web
 
-from . import change, coding, completions, continuation, conversation, gemini, hosted
+from . import (
+    change,
+    coding,
+    completions,
+    continuation,
+    conversation,
+    gemini,
+    hosted,
+    lingsante,
+)
 from .availability import TIMEOUT, Boumster
 from .routes import Policy
 from .settlement import fingerprint
@@ -122,7 +131,9 @@ def measure(body, terms, payload=None):
         coding.require(
             "function_call" not in message or message["function_call"] is None
         )
-        names, seen = coding.conversation(payload)
+        names, seen = coding.conversation(
+            payload, vision=terms.get("route_id") == lingsante.ROUTE
+        )
         answer = coding.Pilot.validate_choice(body, payload, names, seen)
     else:
         answer = message["content"]
@@ -309,7 +320,8 @@ def configure(
                 or not 1 <= call_ceiling <= MAX_INFERENCE_TENDER
             ):
                 raise ValueError("Claude max_charge_limit must be between 1 and 100000")
-        hosted_profile = qwen or mistral_chat or google or claude or cheaper
+        care = isinstance(row, dict) and row.get("model") == lingsante.MODEL
+        hosted_profile = qwen or mistral_chat or google or claude or cheaper or care
         if hosted_profile:
             row = row.copy()
             row.pop("model")
@@ -358,19 +370,42 @@ def configure(
             or route in used
             or (route in BOUMSTER_MODELS) != boumster
             or (route == gemini.ROUTE) != google
+            or (route == lingsante.ROUTE) != care
             or (route == CHEAPER_ROUTE) != cheaper
             or (route == CLAUDE_ROUTE) != claude
             or route in (ROUTE, CODING_ROUTE)
         ):
             raise ValueError("Invalid or conflicting metered route ID")
         source = row["source"]
-        if not isinstance(source, str) or len(sources.get(source, [])) != 1:
-            raise ValueError("Expected one metered source route")
-        p = sources[source][0]
-        if p not in changes or changes[p].cash:
-            raise ValueError(
-                "Metered source requires a Clear route with change enabled"
-            )
+        if care:
+            # ClearCare has no fixed-price source. Reuse only the shared Clear
+            # journal, never another offer's credit identity or tender limit.
+            journal = next((o.journal for o in changes.values() if not o.cash), None)
+            if (
+                source != "clearcare"
+                or journal is None
+                or not extra_session
+                or row["input_per_million"] != 0
+                or row.get("cached_input_per_million") != 0
+                or row["output_per_million"] != 5000
+                or row["prompt_overhead"] != 256
+                or row["output_limit"] != lingsante.LIMIT
+                or "response_model" in row
+            ):
+                raise ValueError("Invalid LingSante ClearCare profile")
+            p, model = lingsante.CREDIT, lingsante.MODEL
+            base_offer = change.Offer.build(p, model, 1000, journal)
+        else:
+            if not isinstance(source, str) or len(sources.get(source, [])) != 1:
+                raise ValueError("Expected one metered source route")
+            p = sources[source][0]
+            if p not in changes or changes[p].cash:
+                raise ValueError(
+                    "Metered source requires a Clear route with change enabled"
+                )
+            model, base_offer = routes[p], changes[p]
+            if model == lingsante.MODEL:
+                raise ValueError("LingSante requires the ClearCare profile")
         if row["operation"] not in ("chat", "coding"):
             raise ValueError("Expected chat or coding metered operation")
         secondary = (p.mint, p.unit, p.keyset) != (MINT, UNIT, KEYSET)
@@ -383,7 +418,6 @@ def configure(
             raise ValueError(
                 "Expected a separate standard coding route for another Clear credit"
             )
-        model = routes[p]
         cached_rate = row.get("cached_input_per_million")
         if "cached_input_per_million" in row and (
             type(cached_rate) is not int
@@ -508,7 +542,7 @@ def configure(
                 maximum = hosted.MISTRAL_CHAT_LIMIT
             elif not structured or provider != "openrouter":
                 maximum = provider_limit
-        tender = row.get("max_tender", changes[p].limit)
+        tender = row.get("max_tender", base_offer.limit)
         for name, value, upper in [
             ("input_per_million", row["input_per_million"], 999_999_999),
             ("output_per_million", row["output_per_million"], 999_999_999),
@@ -519,7 +553,7 @@ def configure(
                 tender,
                 MAX_INFERENCE_TENDER
                 if (hosted_profile or boumster) and not extra_session
-                else min(changes[p].limit, 10_000),
+                else min(base_offer.limit, 10_000),
             ),
         ]:
             # Only explicit three-rate offers can make all input free.
@@ -529,19 +563,21 @@ def configure(
         pilots[route] = Pilot(
             route=route,
             policy=p,
-            offer=change.Offer.build(p, model, tender, changes[p].journal)
+            offer=change.Offer.build(p, model, tender, base_offer.journal)
             if hosted_profile or boumster
-            else changes[p],
+            else base_offer,
             boumster=boumster,
             mistral_chat=mistral_chat,
             qwen=qwen,
             extra_session=extra_session,
-            extended=qwen or google or claude or cheaper,
+            extended=qwen or google or claude or cheaper or care,
             call_ceiling=call_ceiling,
             allow_passthrough=passthrough if qwen else False,
             database=database,
             key=secret.encode(),
-            friendly_name=names.get(p) or p.unit,
+            friendly_name="ClearCare - for Healthcare"
+            if care
+            else names.get(p) or p.unit,
             input_rate=row["input_per_million"],
             cached_input_rate=cached_rate,
             output_rate=row["output_per_million"],
@@ -606,7 +642,14 @@ class Pilot:
     @property
     def dedicated_coding(self):
         return (
-            self.route in (CODING_ROUTE, gemini.ROUTE, CLAUDE_ROUTE, CHEAPER_ROUTE)
+            self.route
+            in (
+                CODING_ROUTE,
+                gemini.ROUTE,
+                CLAUDE_ROUTE,
+                CHEAPER_ROUTE,
+                lingsante.ROUTE,
+            )
             or self.qwen
         )
 
@@ -648,6 +691,20 @@ class Pilot:
             terms["max_charge_limit"] = self.call_ceiling
         if self.structured:
             terms["coding"] = coding.capabilities(self.limit)
+            if self.route == lingsante.ROUTE:
+                terms["max_charge_limit"] = (
+                    self.limit * self.output_rate + SCALE - 1
+                ) // SCALE
+                terms["coding"].update(
+                    context_tokens=lingsante.CONTEXT,
+                    image_input={
+                        "formats": list(lingsante.FORMATS),
+                        "max_images": 1,
+                        "max_bytes": lingsante.MAX_BYTES,
+                        "max_side": lingsante.SIDE,
+                        "transport": "data_url",
+                    },
+                )
             if self.route == CLAUDE_ROUTE:
                 terms["coding"]["timeout_seconds"] = self.claude_timeout
             if self.boumster:
@@ -712,6 +769,8 @@ class Pilot:
             ):
                 raise ValueError("Invalid session token count")
             bound = self.overhead + session_tokens
+        elif self.route == lingsante.ROUTE:
+            bound = lingsante.input_bound(messages, self.overhead)
         elif structured:
             bound = self.overhead + len(
                 coding.canonical(
@@ -801,12 +860,14 @@ class Pilot:
                 model, canonical, _ = coding.parse(
                     data,
                     request_limit=request_limit,
+                    vision=self.route == lingsante.ROUTE,
                     extended=self.dedicated_coding
                     and (self.extended or QUOTE in request.headers),
                 )
                 if (
                     self.qwen
-                    or self.route in (gemini.ROUTE, CLAUDE_ROUTE, CHEAPER_ROUTE)
+                    or self.route
+                    in (gemini.ROUTE, CLAUDE_ROUTE, CHEAPER_ROUTE, lingsante.ROUTE)
                 ) and "clear402_context" in data:
                     raise ValueError
                 messages = json.loads(canonical)

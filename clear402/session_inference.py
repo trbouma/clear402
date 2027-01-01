@@ -13,7 +13,7 @@ from dataclasses import replace
 
 from aiohttp import web
 
-from . import change, coding, funding, gemini, hosted, metered, qwen3
+from . import change, coding, funding, gemini, hosted, lingsante, metered, qwen3
 from .completions import error
 from .funding import Failure, digest, require
 from .sessions import SESSION_CREDIT, describe, identity, policy
@@ -77,6 +77,10 @@ def parse(data, meter):
             raise SessionRequestError("Each message must be an object with a role.")
         content = message.get("content")
         if isinstance(content, list):
+            if meter.route == lingsante.ROUTE and any(
+                isinstance(p, dict) and p.get("type") == "image_url" for p in content
+            ):
+                continue
             if not all(
                 isinstance(p, dict)
                 and set(p) == {"type", "text"}
@@ -106,12 +110,14 @@ def parse(data, meter):
                 + ". "
                 + policy
             )
-    elif meter.route == metered.CHEAPER_ROUTE:
+    elif meter.route in (metered.CHEAPER_ROUTE, lingsante.ROUTE):
         # Goose may include an effort preference and a large client default.
         # Keep the provider default and let the signed offer bound generation.
         request_limit = 262144
         effort = data.pop("reasoning_effort", "none")
         if not isinstance(effort, str) or effort.lower() not in CLIENT_EFFORTS:
+            if meter.route == lingsante.ROUTE:
+                raise SessionRequestError("Invalid reasoning_effort for LingSante.")
             raise SessionRequestError("Invalid reasoning_effort for Cheaper Inference.")
     elif "reasoning_effort" in data:
         raise SessionRequestError("Omit reasoning_effort for this session model.")
@@ -125,7 +131,8 @@ def parse(data, meter):
             f"max_tokens or max_completion_tokens must be an integer from 1 to {request_limit}."
         )
     _, canonical, _ = coding.parse(
-        data, request_limit=request_limit, extended=meter.extended
+        data, request_limit=request_limit, extended=meter.extended,
+        vision=meter.route == lingsante.ROUTE,
     )
     return json.loads(canonical), stream, usage
 
@@ -345,6 +352,8 @@ class SessionInference:
                 raise Failure(400, "call_limit_exceeded") from None
             raise Failure(402, "insufficient_credits") from None
         except ValueError:
+            if meter.route == lingsante.ROUTE:
+                raise Failure(400, "context_length_exceeded") from None
             raise Failure(402, "insufficient_credits") from None
         retry = secrets.token_hex(32)
         return {

@@ -49,6 +49,38 @@ On a gateway with sessions enabled, [fund a session](../milestone-029.md#choose-
 
 An `Idempotency-Key` identifies a request for retries. When supplied, reuse it with the identical request after an interruption. A new purchase needs its own identifier. The Prepaid Key stays the same.
 
+### LingSante 3.1 Air VL with ClearCare
+
+This optional OpenRouter offer accepts ClearCare from `https://clear.safebox.dev` (unit `cmu-000f9493cb4bc7f6` and the configured ClearCare keyset). Check the authenticated model list for `openrouter://inclusionai/lingsante-3.1-air-vl`. A funded ClearCare key can exist even when the offer is offline.
+
+**Use synthetic examples only.** OpenRouter and the upstream provider receive prompts, tool results and any attached image, including embedded metadata. Keep personal health information out of this pilot. Clinical performance has not been evaluated.
+
+Use the usual chat endpoint with a text message or send one image with a question. Replace the placeholder with standard base64 data for a synthetic chart.
+
+```json
+{
+  "model": "openrouter://inclusionai/lingsante-3.1-air-vl",
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        {"type": "text", "text": "Which day has the highest step count in this sample chart?"},
+        {"type": "image_url", "image_url": {"url": "data:image/png;base64,<base64>"}}
+      ]
+    }
+  ],
+  "max_tokens": 400
+}
+```
+
+The entire conversation can include one static PNG or JPEG, up to 128 KiB decoded and 1,024 pixels on each side. External links and file paths are rejected. The 384 KiB request limit and 262,144-character canonical limit include the encoded image. The gateway estimates text conservatively and reserves 8,192 context tokens for an image within the 131,072-token window.
+
+Structured function calls use the usual `tools` array. The client decides whether to execute a tool. Return the assistant call and a matching `role: tool` message with its `tool_call_id` on the next request. Each completed turn is metered separately.
+
+Input, cached input and image input are free. The pilot charges 5,000 ClearCare credits per million output tokens, rounding up per call. The example allows at most two credits. A full 4,096-token reply costs 21. A 1,000-credit tender limit controls how much can be presented for payment.
+
+Operators can enable the commented `clearcare` row in `rates.example.yaml` with the existing OpenRouter key, durable Clear change journal and matching ClearCare funding backend. This also publishes the direct metered route `metered-openrouter-lingsante-3-1-air-vl`. Keep the row with `paused: true` to stop new requests while preserving recovery.
+
 ## Discover services
 
 Open [Services](https://compute.safebox.dev/services) for a human-readable guide.

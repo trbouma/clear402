@@ -281,6 +281,8 @@ def offer_row(name, row, names, simulated, status):
     tags = [status[route]] if route in status else []
     if coding.get("tools"):
         tags.append("Tool calls")
+        if coding.get("image_input"):
+            tags.append("Image input")
     elif name in ("metered", "fixed") and not simulated:
         tags.append("Chat only")
     if name == "briefings":

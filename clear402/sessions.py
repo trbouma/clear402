@@ -463,6 +463,8 @@ def coding_models(pilot, changes, meters, retired, terms=f.TERMS):
             "supported_parameters": ["tools"],
             "clear402": [offer],
         }
+        if offer["coding"].get("image_input"):
+            entry["architecture"]["input_modalities"].append("image")
         if context := offer["coding"].get("context_tokens"):
             entry["context_length"] = context
         models.append(entry)

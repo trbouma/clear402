@@ -5,7 +5,7 @@ import re
 
 from aiohttp import ClientSession, ClientTimeout
 
-from . import hosted
+from . import hosted, lingsante
 
 NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 CALL_ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
@@ -116,7 +116,8 @@ def calls(items, names, seen, *, continuity=False):
     return pending
 
 
-def conversation(payload):
+def conversation(payload, *, vision=False):
+    image_seen = False
     names = tool_names(payload.get("tools", []))
     require(
         "tool_choice" not in payload
@@ -147,7 +148,13 @@ def conversation(payload):
                 continuity=payload.get("clear402_context") is True,
             )
         else:
-            require(set(msg) == {"role", "content"} and text(content))
+            require(set(msg) == {"role", "content"})
+            if vision and role == "user" and isinstance(content, list):
+                require(not image_seen)
+                lingsante.validate_parts(content)
+                image_seen = True
+            else:
+                require(text(content))
             if role in ("system", "developer"):
                 require(i == 0)
             elif role != "user":
@@ -157,7 +164,7 @@ def conversation(payload):
     return names, seen
 
 
-def parse(data, *, request_limit=8192, extended=False):
+def parse(data, *, request_limit=8192, extended=False, vision=False):
     if "clear402_context" in data:
         require(extended and data["clear402_context"] is True)
     require(
@@ -182,7 +189,7 @@ def parse(data, *, request_limit=8192, extended=False):
     require(type(limit) is int and 1 <= limit <= request_limit)
     temp = data.get("temperature", 1)
     require(type(temp) in (int, float) and 0 <= temp <= 2)
-    conversation(data)
+    conversation(data, vision=vision)
     # Use canonical JSON as the existing journal's message, including the full
     # tool definitions, call IDs, arguments, results and sampling options.
     return (
